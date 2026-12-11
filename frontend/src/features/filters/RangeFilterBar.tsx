@@ -1,6 +1,6 @@
 import type { Movement } from '../../api/types';
 import { MonthRangeChip } from './MonthRangeChip';
-import { rangeOptions } from './rangeOptions';
+import { rangeOptions, type RangeOption } from './rangeOptions';
 import type { RangeFilter } from './RangeFilter';
 
 interface Props {
@@ -9,7 +9,7 @@ interface Props {
   onChange: (filter: RangeFilter) => void;
   allLabel?: string;
   oneMonthLabel?: string;
-  historicalAndCurrentMonthOnly?: boolean;
+  historicalAndRecentMonthsOnly?: boolean;
 }
 
 // Cada instancia controla el rango de su propio grupo de paneles.
@@ -19,27 +19,37 @@ export function RangeFilterBar({
   onChange,
   allLabel = 'Todo',
   oneMonthLabel = 'Mes',
-  historicalAndCurrentMonthOnly = false,
+  historicalAndRecentMonthsOnly = false,
 }: Props) {
-  const options = historicalAndCurrentMonthOnly
-    ? [{ label: allLabel, type: 'all' as const }, { label: oneMonthLabel, type: '1m' as const }]
+  const now = new Date();
+  const previousMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const previousYm = `${previousMonth.getFullYear()}-${String(previousMonth.getMonth() + 1).padStart(2, '0')}`;
+  const options: RangeOption[] = historicalAndRecentMonthsOnly
+    ? [
+      { label: allLabel, type: 'all' },
+      { label: oneMonthLabel, type: '1m' },
+      { label: 'Mes pasado', type: 'custom', fromYm: previousYm, toYm: previousYm },
+    ]
     : rangeOptions(data);
 
   return (
     <div className="filter-bar">
-      {options.map((opt) => {
-        const active = filter.type === opt.type && (opt.year === undefined || opt.year === filter.year);
+      {options.map(({ label, ...option }) => {
+        const active = filter.type === option.type
+          && filter.year === option.year
+          && filter.fromYm === option.fromYm
+          && filter.toYm === option.toYm;
         return (
           <button
-            key={`${opt.type}-${opt.year ?? ''}`}
+            key={`${option.type}-${option.year ?? ''}`}
             className={`fbtn ${active ? 'active' : ''}`}
-            onClick={() => onChange(opt.year !== undefined ? { type: opt.type, year: opt.year } : { type: opt.type })}
+            onClick={() => onChange(option)}
           >
-            {opt.label}
+            {label}
           </button>
         );
       })}
-      {!historicalAndCurrentMonthOnly && (
+      {!historicalAndRecentMonthsOnly && (
         <MonthRangeChip
           key={filter.type}
           active={filter.type === 'custom'}

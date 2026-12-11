@@ -56,12 +56,14 @@ def test_transferencia_enlaza_patas_y_borrar_una_borra_la_otra(repository, ledge
     TransferBetweenAccountsUseCase(repository, ledger, {origen.id, destino.id}).execute(
         {"origen": origen.id, "destino": destino.id, "total": 200, "fecha": "2026-12-01"}
     )
-    out = repository.load(origen.id)[-1]
-    inn = repository.load(destino.id)[-1]
+    origin_movements = repository.load(origen.id)
+    out_index = next(i for i, m in enumerate(origin_movements) if m.type == "Transferencia")
+    out = origin_movements[out_index]
+    inn = next(m for m in repository.load(destino.id) if m.type == "Ingreso")
     assert out.transfer_link_id is not None
     assert out.transfer_link_id == inn.transfer_link_id
 
-    DeleteMovementUseCase(repository, ledger).execute(origen.id)
+    DeleteMovementUseCase(repository, ledger).execute(origen.id, out_index)
     assert all(m.type != "Transferencia" for m in repository.load(origen.id))
     assert all(m.transfer_link_id is None for m in repository.load(destino.id))
     assert repository.load(destino.id)[-1].balance == 100

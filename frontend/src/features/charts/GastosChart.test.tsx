@@ -214,4 +214,30 @@ describe('GastosChart', () => {
     expect(traces[0].y.reduce((sum, count) => sum + count, 0)).toBe(120);
     expect(layout.yaxis.dtick).toBeGreaterThan(1);
   });
+
+  it('compara el mes seleccionado sin incluir meses posteriores en totales ni medias', () => {
+    const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
+    const movements = [
+      { Fecha: '2026-10-10', Tipo: 'Gasto', Total: 20, Subconcepto: 'Cena' },
+      { Fecha: '2026-11-10', Tipo: 'Gasto', Total: 40, Subconcepto: 'Cena' },
+      { Fecha: '2026-12-01', Tipo: 'Gasto', Total: 100, Subconcepto: 'Cena' },
+      { Fecha: '2026-12-31 23:59:59', Tipo: 'Devolución', Total: 30, Subconcepto: 'Cena' },
+      { Fecha: '2026-12-15', Tipo: 'Devolución', Total: 10, Subconcepto: null },
+      { Fecha: '2027-01-01', Tipo: 'Gasto', Total: 900, Subconcepto: 'Cena' },
+    ].map((item, _idx) => ({ ...item, Concepto: 'Salida', Saldo: 0, _idx }));
+    const ranking = { ...source, hoverSuffix: '€', entries: [{
+      ...source.entries[0], concepto: 'Salida', recurrente: true, valor: 60,
+    }] };
+    const { container } = render(<GastosChart ranking={ranking} movements={movements} showDailyDetails={false} showMonthComparison comparisonMonth="2026-12" />);
+
+    const chips = container.querySelectorAll('.gastos-comparison-inline .gastos-comparison-chip');
+    expect(chips[0]).toHaveTextContent('Media histórica 30.00€/mes+30.00€');
+    expect(chips[1]).toHaveTextContent('Mes anterior 40.00€+20.00€');
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar desglose de Salida' }));
+    const dinner = screen.getByText('Cena').closest('.gastos-subconcept-row')!;
+    expect(dinner.querySelector('strong')).toHaveTextContent('70.00€');
+    expect(dinner.querySelector('.gastos-comparison-chip')).toHaveTextContent('30.00€/mes+40.00€');
+    expect(screen.getByText('Otros').closest('.gastos-subconcept-row')?.querySelector('strong')).toHaveTextContent('-10.00€');
+    expect(screen.queryByText('900.00€')).not.toBeInTheDocument();
+  });
 });

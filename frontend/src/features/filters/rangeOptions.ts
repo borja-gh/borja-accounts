@@ -1,4 +1,5 @@
 import type { Movement } from '../../api/types';
+import type { RangeFilter } from './RangeFilter';
 
 // Meses de calendario: 1m = este mes; 3m = mes actual + 2 anteriores; 6m = mes actual + 5 anteriores.
 function calendarMonthStart(monthsBack: number): string {
@@ -9,10 +10,8 @@ function calendarMonthStart(monthsBack: number): string {
   return `${y}-${m}-01`;
 }
 
-export interface RangeOption {
+export interface RangeOption extends RangeFilter {
   label: string;
-  type: 'all' | '6m' | '3m' | '1m' | 'year';
-  year?: number;
 }
 
 /** Deriva los botones de rango disponibles a partir del histórico de la cuenta. */
