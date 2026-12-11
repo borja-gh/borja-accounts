@@ -44,9 +44,9 @@ def test_misma_divisa_no_exige_tipo_de_cambio(repository, accounts):
     )
     assert saldo_origen == 900
     assert saldo_destino == 600
-    movs_destino = repository.load(eur_account_2.id)
-    assert movs_destino[-1].amount == 100
-    assert movs_destino[-1].exchange_rate is None
+    transfer = next(m for m in repository.load(eur_account_2.id) if m.transfer_link_id is not None)
+    assert transfer.amount == 100
+    assert transfer.exchange_rate is None
 
 
 def test_subconcepto_de_transferencia_se_asigna_a_los_dos_movimientos(repository, accounts):
@@ -57,8 +57,8 @@ def test_subconcepto_de_transferencia_se_asigna_a_los_dos_movimientos(repository
         "fecha": "2026-12-01T14:25", "subconcepto": "Ahorro viaje",
     })
 
-    origen = repository.load(eur_account.id)[-1]
-    destino = repository.load(eur_account_2.id)[-1]
+    origen = next(m for m in repository.load(eur_account.id) if m.transfer_link_id is not None)
+    destino = next(m for m in repository.load(eur_account_2.id) if m.transfer_link_id is not None)
     assert origen.subconcept == destino.subconcept == "Ahorro viaje"
     assert origen.occurred_at.strftime("%Y-%m-%d %H:%M") == "2026-12-01 14:25"
 
@@ -79,8 +79,8 @@ def test_distinta_divisa_aplica_conversion_y_persiste_el_rate(repository, accoun
     assert saldo_origen == 900
     assert saldo_destino == 1110  # 1000 + 100*1.1
 
-    mov_origen = repository.load(eur_account.id)[-1]
-    mov_destino = repository.load(usd_account.id)[-1]
+    mov_origen = next(m for m in repository.load(eur_account.id) if m.transfer_link_id is not None)
+    mov_destino = next(m for m in repository.load(usd_account.id) if m.transfer_link_id is not None)
     assert mov_origen.amount == 100
     assert mov_origen.exchange_rate == 1.1
     assert mov_destino.amount == 110.0
