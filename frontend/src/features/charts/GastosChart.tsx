@@ -22,14 +22,12 @@ function previousMonth(value: string) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
-function comparison(movements: Movement[], concept: string, recurrente: boolean, subconcept?: string | null) {
+function comparison(movements: Movement[], concept: string, recurrente: boolean, selectedMonth: string, subconcept?: string | null) {
   const conceptExpenses = movements.filter((movement) => (movement.Tipo === 'Gasto' || movement.Tipo === 'Devolución') && movement.Concepto === concept);
   const expenses = subconcept === undefined
     ? conceptExpenses
     : conceptExpenses.filter((movement) => movement.Subconcepto === subconcept);
-  const current = new Date();
-  const currentMonth = `${current.getFullYear()}-${String(current.getMonth() + 1).padStart(2, '0')}`;
-  const lastMonth = previousMonth(currentMonth);
+  const lastMonth = previousMonth(selectedMonth);
   const firstConceptMonth = conceptExpenses.reduce<string | null>((first, movement) => {
     const month = movement.Fecha.slice(0, 7);
     return first === null || month < first ? month : first;
@@ -50,18 +48,18 @@ function comparison(movements: Movement[], concept: string, recurrente: boolean,
     .filter((movement) => movement.Fecha.startsWith(month))
     .reduce((total, movement) => total + expenseAmount(movement), 0);
   return {
-    thisMonth: totalInMonth(currentMonth),
+    thisMonth: totalInMonth(selectedMonth),
     lastMonth: totalInMonth(lastMonth),
     historicalAverage: historicalMonths ? historicalTotal / historicalMonths : null,
   };
 }
 
-function monthlySubconcepts(movements: Movement[], concept: string, recurrente: boolean) {
+function monthlySubconcepts(movements: Movement[], concept: string, recurrente: boolean, selectedMonth: string) {
   const subconcepts = [...new Set(movements
     .filter((movement) => (movement.Tipo === 'Gasto' || movement.Tipo === 'Devolución') && movement.Concepto === concept)
     .map((movement) => movement.Subconcepto))];
   return subconcepts.map((subconcepto) => {
-    const metrics = comparison(movements, concept, recurrente, subconcepto);
+    const metrics = comparison(movements, concept, recurrente, selectedMonth, subconcepto);
     return {
       subconcepto,
       valor: metrics.thisMonth,
@@ -86,11 +84,13 @@ export function GastosChart({
   movements = [],
   showDailyDetails = true,
   showMonthComparison = false,
+  comparisonMonth,
 }: {
   ranking: GastosRankingSection;
   movements?: Movement[];
   showDailyDetails?: boolean;
   showMonthComparison?: boolean;
+  comparisonMonth?: string;
 }) {
   const [openConcepts, setOpenConcepts] = useState<Set<string>>(() => new Set());
   const [openBreakdowns, setOpenBreakdowns] = useState<Set<string>>(() => new Set());
@@ -102,6 +102,8 @@ export function GastosChart({
   const signedBars = ranking.entries.some((entry) => entry.valor < 0);
   const symbol = ranking.hoverSuffix.charAt(0) || '€';
   const showMonthlyMetrics = !showMonthComparison && ranking.hoverSuffix.endsWith('/mes');
+  const now = new Date();
+  const selectedMonth = comparisonMonth ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const base = baseLayout();
   const histogramYAxisStep = (maxCount: number) => Math.max(1, Math.ceil(maxCount / 5));
   const dailyLayout: Partial<Layout> = {
@@ -220,9 +222,9 @@ export function GastosChart({
         const isOpen = openConcepts.has(entry.concepto);
         const isBreakdownOpen = openBreakdowns.has(entry.concepto);
         const barWidth = (Math.abs(entry.valor) / maxValue) * (signedBars ? 50 : 100);
-        const currentComparison = comparison(movements, entry.concepto, entry.recurrente);
+        const currentComparison = comparison(movements, entry.concepto, entry.recurrente, selectedMonth);
         const breakdown = showMonthComparison
-          ? monthlySubconcepts(movements, entry.concepto, entry.recurrente)
+          ? monthlySubconcepts(movements, entry.concepto, entry.recurrente, selectedMonth)
           : entry.desglose;
         const signedBreakdown = breakdown.some((group) => group.valor < 0);
         const maxSubgroupValue = Math.max(0, ...breakdown.map((group) => Math.abs(group.valor))) || 1;
@@ -302,7 +304,7 @@ export function GastosChart({
                   const percentage = signedBreakdown
                     ? (Math.abs(group.valor) / maxSubgroupValue) * 50
                     : entry.valor > 0 ? Math.min(100, (group.valor / entry.valor) * 100) : 0;
-                  const subgroupComparison = comparison(movements, entry.concepto, entry.recurrente, group.subconcepto);
+                  const subgroupComparison = comparison(movements, entry.concepto, entry.recurrente, selectedMonth, group.subconcepto);
                   return (
                     <div className={`gastos-subconcept-row ${showMonthComparison ? 'is-current-month' : ''}`} key={group.subconcepto ?? '__otros__'}>
                       <span className="gastos-subconcept-name">{group.subconcepto ?? 'Otros'}</span>

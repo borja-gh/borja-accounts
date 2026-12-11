@@ -60,7 +60,7 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
     [account.id],
   );
   const { report: gastosRanking, reload: reloadGastosRanking } = useRangeReport(
-    (f) => fetchGastosRanking(account.id, f, f.type === '1m' ? 'total' : gastosMode),
+    (f) => fetchGastosRanking(account.id, f, f.type === 'all' ? gastosMode : 'total'),
     gastosRange,
     [account.id, gastosMode],
   );
@@ -172,9 +172,9 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
                       onChange={setGastosRange}
                       allLabel="Histórico"
                       oneMonthLabel="Este mes"
-                      historicalAndCurrentMonthOnly
+                      historicalAndRecentMonthsOnly
                     />}
-                    {gastosRange.type === '1m'
+                    {gastosRange.type !== 'all'
                       ? <span className="gastos-current-total-label">Total del mes</span>
                       : <RankingModeToggle mode={gastosMode} onChange={setGastosMode} btnClass="gastos-mode-btn" />}
                   </div>
@@ -183,7 +183,8 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
                   ranking={gastosRanking.ranking}
                   movements={data ?? []}
                   showDailyDetails={gastosRange.type === 'all'}
-                  showMonthComparison={gastosRange.type === '1m'}
+                  showMonthComparison={gastosRange.type !== 'all'}
+                  comparisonMonth={gastosRange.fromYm}
                 />
               </div>
             )}
