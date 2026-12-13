@@ -24,19 +24,17 @@ import { useGastosMesActual } from '../gastos/useGastosMesActual';
 import { ExpenseRecurrenceSection } from '../gastos/ExpenseRecurrenceSection';
 import { CashBudgetSection } from '../presupuestos/CashBudgetSection';
 import { ViewCustomizer } from '../accounts/ViewCustomizer';
-import { AssistantVisibilityToggle } from '../accounts/AssistantVisibilityToggle';
 import { defaultVisiblePanels } from '../accounts/viewPanels';
 import type { AccountViewHandle } from '../shared/viewHandle';
 import type { AccountSummary, KpiPeriodFilter, RankingMode } from '../../api/types';
 
 interface Props {
   account: AccountSummary;
-  assistantEnabled: boolean;
   onDataChanged: () => void;
 }
 
 export const CashAccountView = forwardRef<AccountViewHandle, Props>(function CashAccountView(
-  { account, assistantEnabled, onDataChanged }, ref,
+  { account, onDataChanged }, ref,
 ) {
   const [period, setPeriod] = useState<KpiPeriodFilter>({ type: 'mes' });
   const [desgloseRange, setDesgloseRange] = useState<RangeFilter>(DEFAULT_RANGE_FILTER);
@@ -101,14 +99,6 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
           <p>Día a día · gastos, nómina y apuestas</p>
         </div>
         <div className="account-hero-actions">
-          {assistantEnabled && (
-            <AssistantVisibilityToggle
-              accountId={account.id}
-              kind={account.kind}
-              visiblePanels={account.visiblePanels}
-              onSaved={onDataChanged}
-            />
-          )}
           <ViewCustomizer
             accountId={account.id}
             kind={account.kind}

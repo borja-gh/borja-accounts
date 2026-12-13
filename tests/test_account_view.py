@@ -49,17 +49,20 @@ def test_movement_entry_and_total_panels_are_independently_configurable(reposito
     assert repository.get_account(account.id).visible_panels == ["add_movement"]
 
 
-def test_assistant_panel_visibility_is_saved_per_account(repository):
+@pytest.mark.parametrize("kind", ["CASH", "INVESTMENT"])
+def test_legacy_assistant_panel_is_ignored_when_saving_view(repository, kind):
     account = CreateAccountUseCase(repository, LedgerService()).execute(
-        {"name": "Cash", "kind": "CASH"}
+        {"name": "Legacy view", "kind": kind}
+    )
+    repository.update_account_view(account.id, ["assistant", "overview", "add_movement"])
+    reopened = SQLiteMovementRepository(repository.db_path)
+
+    updated = UpdateAccountViewUseCase(reopened).execute(
+        account.id, {"visiblePanels": reopened.get_account(account.id).visible_panels}
     )
 
-    updated = UpdateAccountViewUseCase(repository).execute(
-        account.id, {"visiblePanels": ["assistant"]}
-    )
-
-    assert updated.visible_panels == ["assistant"]
-    assert repository.get_account(account.id).visible_panels == ["assistant"]
+    assert updated.visible_panels == ["overview", "add_movement"]
+    assert reopened.get_account(account.id).visible_panels == ["overview", "add_movement"]
 
 
 def test_legacy_account_without_view_column_keeps_default_panels(repository):
@@ -78,6 +81,7 @@ def test_legacy_account_without_view_column_keeps_default_panels(repository):
     ["overview", "overview"],
     ["holdings"],
     [1],
+    ["assistant", "unknown"],
 ])
 def test_account_view_rejects_invalid_or_wrong_kind_panels(repository, visible_panels):
     account = CreateAccountUseCase(repository, LedgerService()).execute(
@@ -107,7 +111,7 @@ def test_http_account_view_round_trip_and_validation(tmp_path, monkeypatch):
     account_id = account["id"]
 
     saved = client.put(
-        f"/api/accounts/{account_id}/view", json={"visiblePanels": ["overview", "expense_evolution"]}
+        f"/api/accounts/{account_id}/view", json={"visiblePanels": ["assistant", "overview", "expense_evolution"]}
     )
 
     assert saved.status_code == 200

@@ -2,7 +2,7 @@
 
 Interfaz web local para llevar cuentas de ahorro (CASH) e inversión (INVESTMENT). Las cuentas se crean desde la interfaz; los movimientos se guardan en una base SQLite local. Los CSV solo se usan para importar o exportar movimientos.
 
-La aplicación está pensada para un único usuario, sin autenticación, y solo escucha en `127.0.0.1`. El uso básico no requiere Google Cloud ni credenciales.
+La aplicación está pensada para un único usuario, sin autenticación, y solo escucha en `127.0.0.1`.
 
 Consulta [Contribuir](CONTRIBUTING.md) para preparar el entorno de desarrollo y [LICENSE](LICENSE) para los términos de uso.
 
@@ -37,7 +37,7 @@ No existe un directorio `backend/`. El layout hexagonal vive en la raíz.
 
 ## Instalar y arrancar
 
-Requisitos: [uv](https://docs.astral.sh/uv/), Bash 3.2 o posterior y Node.js 24.15 o posterior, dentro de la serie 24. `npm` se instala con Node.js; `uv` instala Python 3.13 para la aplicación. No hace falta instalar Google Cloud CLI ni configurar credenciales para el uso básico.
+Requisitos: [uv](https://docs.astral.sh/uv/), Bash 3.2 o posterior y Node.js 24.15 o posterior, dentro de la serie 24. `npm` se instala con Node.js; `uv` instala Python 3.13 para la aplicación.
 
 La matriz de CI es Ubuntu 24.04 x86_64 y macOS 15 arm64; ejecuta pruebas backend con Python 3.11 y 3.13, pruebas y build del frontend con Node.js 24.15.0, y un smoke HTTP del launcher con reinicio y recuperación de SQLite. El launcher usa Python 3.13, instalado por `uv`; la matriz backend no selecciona ni cambia la versión del launcher. La CI usa runners sin escritorio y no sustituye la validación visual de un escritorio Linux ni acredita otras versiones o arquitecturas.
 
@@ -69,6 +69,8 @@ BORJA_ACCOUNTS_DB="/ruta/absoluta/accounts.db" ./run.sh
 ```
 
 La actualización no modifica intencionadamente la base de datos, pero no crea una copia de seguridad automática. Guarda también los ficheros `-wal` y `-shm` junto a la base si existen. Para recuperar una copia, para la aplicación, guarda aparte la base actual y sus ficheros acompañantes, reemplaza la base por la copia elegida y restaura sus acompañantes; después arranca de nuevo.
+
+Las tablas históricas `assistant_saved_queries`, `assistant_pending_queries` y `assistant_preferences` se conservan inactivas en las bases existentes. La aplicación no las crea, lee, modifica ni ejecuta sus consultas. Las cuentas, movimientos y preferencias de vista se conservan; el ID legacy `assistant` se ignora al guardar la vista.
 
 La release distribuye un snapshot de fuentes sin historial Git. Usa el archivo de la release para instalar la beta.
 
@@ -180,106 +182,6 @@ Las devoluciones reducen el gasto de su propia fecha, concepto y subconcepto; no
 Cada KPI de ingresos/gastos/balance muestra un delta `↑ +X vs ant.` comparando con el período equivalente anterior. Para gastos la lógica se invierte: bajar es positivo.
 
 Si el gasto del mes calendario actual va por encima (o por debajo) de la media de los 3 meses anteriores con datos, aparece un aviso suave bajo los KPIs (`GastoAlert`), en la divisa de la cuenta. La media incluye meses con gastos o devoluciones aunque su neto sea cero o negativo; si la media no es positiva, el aviso muestra importes sin porcentaje.
-
-### Asistente SQL
-
-El asistente consulta la SQLite de la aplicación mediante Vertex AI. En cada petición el usuario elige el modo, el scope y el texto de consulta; no existe una sesión de contexto implícita entre peticiones.
-
-#### Activación explícita
-
-El asistente está desactivado por defecto. **Configurar asistente**, visible también cuando está desactivado, permite indicar el proyecto de Google Cloud y elegir una preferencia global de arranque:
-
-- **Activar por defecto**: comprueba ADC al abrir la aplicación tras arrancar el servidor; si falla, mantiene el producto básico disponible y muestra cómo configurar las credenciales.
-- **Desactivado**: no consulta credenciales ni contacta con Vertex AI al arrancar.
-- **Preguntar siempre**: al abrir la aplicación tras cada arranque ofrece activarlo o continuar sin asistente, sin pedir credenciales hasta aceptar.
-
-La preferencia y el ID de proyecto se guardan en SQLite; no se guardan claves ni contraseñas. **Guardar preferencia** afecta al próximo arranque. **Activar en esta sesión** y **Desactivar esta sesión** cambian el estado del proceso local sin modificar la preferencia; todas las pestañas comparten esa sesión hasta detener el servidor. Recargar el navegador no inicia otra sesión. La visibilidad del panel dentro de cada cuenta se configura por separado.
-
-Para preparar ADC, instala Google Cloud CLI y ejecuta en Terminal:
-
-```bash
-gcloud auth application-default login
-```
-
-Después guarda el ID del proyecto en el formulario y activa la sesión. La aplicación valida ADC sin iniciar un login automáticamente. La comprobación de credenciales no verifica permisos del proyecto ni disponibilidad del modelo; esas condiciones se resuelven al realizar una consulta. El modelo permanece en `gemini-3.8-flash`.
-
-`GOOGLE_CLOUD_PROJECT` proporciona el proyecto inicial si no hay preferencia guardada. `ACCOUNTS_ASSISTANT_ENABLED=0` o `1` fuerza la decisión inicial del proceso sin sobrescribir la preferencia. Si no está definida, se usa el modo guardado.
-
-`GET /api/assistant/status` devuelve `enabled`, `activeProject`, `startupMode`, `project`, `promptOnStart` y `error`. `project` es el proyecto guardado para futuras activaciones; `activeProject` identifica el de la sesión actual. `PUT /api/assistant/preferences` recibe `{ "startupMode": "enabled|disabled|ask", "project": "id-proyecto" }`. `PUT /api/assistant/session` recibe `{ "enabled": true|false }`; si falla ADC, devuelve el estado desactivado y un error accionable. Si está desactivado, `POST /api/assistant` responde `503` en JSON y no construye el proveedor.
-
-#### Flujo de lectura
-
-La UI envía `POST /api/assistant` con un cuerpo de este tipo:
-
-```json
-{
-  "prompt": "¿Cuántos movimientos hay por tipo?",
-  "mode": "read",
-  "scope": {
-    "accountIds": ["*"]
-  }
-}
-```
-
-El panel construye el scope con `accountIds` y, cuando se rellenan los filtros, con `from` y `to`. El valor `['*']` representa todas las cuentas.
-
-El backend valida el scope antes de llamar al LLM. `accountIds` debe contener ids existentes o únicamente `"*"`; `from` y `to` son fechas ISO inclusivas y `from` no puede ser posterior a `to`.
-
-Antes de cada petición, el backend obtiene las tablas y columnas permitidas directamente de SQLite mediante `PRAGMA table_info` y las añade a las instrucciones del modelo. Así, el asistente usa el esquema que realmente existe en la base local, incluidas columnas añadidas por migraciones. El agente recibe `USERINPUT`, `SCOPE` y `MODE` en una conversación. En lectura dispone de `read_sql`; en modo escritura también puede proponer `write_sql`. Gemini decide si necesita llamar una herramienta, recibe su resultado como respuesta de herramienta y puede iterar antes de redactar la respuesta final. Una petición permite hasta veinte llamadas SQL; el límite es del caso de uso, no un control automático del SDK.
-
-Cada llamada se valida y ejecuta en el backend. El ejecutor limita las tablas permitidas, la duración, el número de filas y el tamaño de cada resultado. Las lecturas contra `main.*` se deniegan; la conexión principal es de solo lectura. El scope se aplica en SQLite antes de exponer filas temporales al SQL. Los presupuestos mensuales se incluyen cuando su mes se solapa con el rango seleccionado. Si una sentencia falla, el error vuelve al agente para que pueda corregirla dentro del presupuesto de llamadas.
-
-La respuesta se representa como Markdown. Cada llamada SQL recibe un ID independiente y una descripción del modelo. La llamada se conserva temporalmente en SQLite durante 24 horas; las lecturas ejecutadas pueden guardarse individualmente, conservando su ID, y no se agrupan bajo una consulta padre. La biblioteca permite filtrar, renombrar, ejecutar o eliminar cada consulta. Solo se guardan consultas de lectura completadas.
-
-Ejecutar una consulta guardada vuelve a ejecutar exactamente la SQL almacenada en modo solo lectura, usando también el scope persistido. No invoca el LLM; la UI presenta las filas actuales de SQLite en una tabla.
-
-Al usar el asistente, hacia Vertex AI (Google) se envían el texto de la petición, el scope elegido, el esquema de las tablas permitidas y el resultado acotado de cada consulta SQL ejecutada. Los movimientos que devuelva una consulta forman parte de ese resultado. No se envía la base de datos completa. Sin habilitar el asistente, estas funciones no envían datos a Vertex AI. La cabecera consulta el tipo de cambio a yfinance al mostrar la estimación agregada de cuentas EUR y USD. Las consultas de precios de holdings y del tipo de cambio de una transferencia se solicitan desde sus controles; el usuario confirma el cambio usado en una transferencia.
-
-#### Flujo de escritura
-
-El modo **Escritura** permite al agente leer primero y después llamar a `write_sql` si la petición lo requiere. Esa herramienta solo valida y guarda la propuesta temporal: no la ejecuta. La UI presenta la SQL exacta y, al pulsar **Confirmar escritura**, llama a `POST /api/assistant/pending/{id}/execute`. El backend ejecuta esa misma SQL dentro de una transacción. Guardas SQLite impiden modificar filas fuera de las cuentas y fechas seleccionadas; el modo write no admite subconsultas. Las escrituras no se ofrecen para guardar o repetir desde la biblioteca.
-
-Placeholder de escritura para normalizar un concepto existente, sin cambiar el tipo de movimiento:
-
-```json
-{
-  "prompt": "Cambia los conceptos exactamente iguales a 'clases' por 'Educación'. No cambies otros campos.",
-  "mode": "write",
-  "scope": {
-    "accountIds": ["*"]
-  }
-}
-```
-
-La sentencia que podría proponer el agente para este ejemplo es:
-
-```sql
-UPDATE movements
-SET concept = 'Educación'
-WHERE concept = 'clases';
-```
-
-La SQL propuesta se revisa y confirma de forma explícita. Activar el modo Escritura no ejecuta cambios por sí solo.
-
-### Total por tipo y concepto
-
-La vista Movimientos incluye un cálculo determinista independiente del asistente. Permite elegir tipo, concepto con autocomplete basado en el histórico y rango Desde/Hasta propio; suma los importes de ese concepto en la cuenta activa. Para `Gasto`, descuenta las devoluciones de la misma ventana y muestra **Gastado neto**; `Devolución` mantiene su total propio. El rango es inclusivo y sus límites vacíos abarcan todo el histórico. La etiqueta de acción depende del tipo (`Gastado`, `Ingresado`, `Devuelto`, `Invertido`, entre otras). No llama al LLM.
-
-#### Uso directo de la API
-
-El endpoint también puede invocarse desde otra interfaz local. El cliente debe conservar la misma secuencia de propuesta y confirmación para `write`:
-
-```bash
-curl -s http://localhost:8001/api/assistant \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "prompt": "¿Cuántas cuentas hay de cada tipo?",
-    "mode": "read",
-    "scope": {"accountIds": ["*"]}
-  }'
-```
-
-Los errores de validación, conexión o ejecución llegan como respuesta JSON con `error`; las consultas del agente incluyen su propio `id`, descripción, SQL y estado. El cliente no debe ejecutar SQL por su cuenta.
 
 #### Presupuesto de CASH
 
@@ -494,17 +396,6 @@ Todas las rutas viven en `app/main.py`, que solo enruta y traduce excepciones de
 | PUT | `/api/accounts/{cuenta}/budget` | Crea o actualiza un presupuesto por cuenta y período |
 | DELETE | `/api/accounts/{cuenta}/budget/{id}` | Borra un presupuesto |
 | GET | `/api/accounts/{cuenta}/budget-status` | Gasto real y estado del presupuesto (`period=month\|year`) |
-| POST | `/api/assistant` | Ejecuta function calling iterativo para la petición, el modo y el scope; devuelve respuesta y consultas individuales |
-| GET | `/api/assistant/status` | Estado de sesión, preferencia de arranque, proyecto y error de activación |
-| PUT | `/api/assistant/preferences` | Guarda modo de arranque y proyecto; no modifica la sesión activa |
-| PUT | `/api/assistant/session` | Activa o desactiva el asistente para el proceso local |
-| POST | `/api/assistant/pending/{id}/save` | Guarda una consulta temporal de lectura conservando su ID |
-| POST | `/api/assistant/pending/{id}/execute` | Ejecuta una propuesta de escritura confirmada por la UI |
-| GET | `/api/assistant/saved` | Lista las consultas SQL guardadas |
-| POST | `/api/assistant/saved` | Guarda título, pregunta, SQL de lectura y scope mediante el contrato existente |
-| PUT | `/api/assistant/saved/{id}` | Renombra una consulta guardada |
-| POST | `/api/assistant/saved/{id}/execute` | Ejecuta una SQL guardada en modo lectura con su scope, sin llamar al LLM |
-| DELETE | `/api/assistant/saved/{id}` | Elimina una consulta guardada |
 | POST | `/api/accounts/{cuenta}/portfolio-holdings` | Alta de un lote con dos de títulos/precio/invertido (exige caja ≥ capital) |
 | PUT | `/api/accounts/{cuenta}/portfolio-holdings/{id}` | Edita `closePrice` / `note` / `currentPrice` (venta: `fecha` opcional) |
 | PATCH | `/api/accounts/{cuenta}/portfolio-holdings/{id}` | Edita `ticker`, `company`, `shares`, `price`, `capital`, `fee`, `contributedAt`; solo los enviados. Títulos, precio, invertido y fecha solo en lotes abiertos |

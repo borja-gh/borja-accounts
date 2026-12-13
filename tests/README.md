@@ -47,3 +47,5 @@ pytest tests -v
 ```
 
 Los análisis de gasto conservan el neto con signo (`Gasto` − `Devolución`) en la fecha de cada movimiento. `test_net_expenses.py` verifica coherencia entre ventanas, rankings, subconceptos, presupuestos y series, además de la exclusión de transferencias propias de los ingresos.
+
+`test_assistant_removal.py` verifica que las rutas retiradas devuelven 404, que una base nueva no crea tablas del asistente y que las bases existentes conservan sus datos históricos inactivos junto con las cuentas, movimientos y vistas. `test_account_view.py` cubre el guardado de selecciones legacy: ignora `assistant` y valida el resto de paneles según el tipo de cuenta.

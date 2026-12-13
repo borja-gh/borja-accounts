@@ -49,17 +49,6 @@ import type {
   SaveCashBudgetRequest,
   SaveCashBudgetResult,
   DeleteCashBudgetResult,
-  AssistantRequest,
-  AssistantStatus,
-  AssistantResult,
-  SavedAssistantQuery,
-  PendingAssistantQueryResult,
-  SaveAssistantQueryRequest,
-  SaveAssistantQueryResult,
-  SavedAssistantQueriesResult,
-  ExecuteSavedAssistantQueryResult,
-  ExecutePendingAssistantQueryResult,
-  DeleteSavedAssistantQueryResult,
 } from './types';
 import type { RangeFilter } from '../features/filters/RangeFilter';
 import type { ThemeName } from '../styles/themes';
@@ -78,32 +67,6 @@ async function fetchRangeReport<T>(path: string, filter: RangeFilter, extraParam
 export async function fetchAccounts(): Promise<AccountSummary[]> {
   const res = await fetch('/api/accounts');
   if (!res.ok) throw new Error(`GET /api/accounts failed: ${res.status}`);
-  return res.json();
-}
-
-export async function fetchAssistantStatus(): Promise<AssistantStatus> {
-  const res = await fetch('/api/assistant/status');
-  if (!res.ok) throw new Error('No se pudo consultar el estado del asistente.');
-  return res.json();
-}
-
-export async function saveAssistantPreferences(startupMode: AssistantStatus['startupMode'], project: string): Promise<AssistantStatus> {
-  const res = await fetch('/api/assistant/preferences', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ startupMode, project }),
-  });
-  if (!res.ok) throw new Error('No se pudo guardar la preferencia del asistente.');
-  return res.json();
-}
-
-export async function setAssistantSession(enabled: boolean): Promise<AssistantStatus> {
-  const res = await fetch('/api/assistant/session', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ enabled }),
-  });
-  if (!res.ok) throw new Error('No se pudo cambiar el estado del asistente.');
   return res.json();
 }
 
@@ -401,71 +364,6 @@ export async function saveCashBudget(cuenta: string, body: SaveCashBudgetRequest
 
 export async function deleteCashBudget(cuenta: string, budgetId: number): Promise<DeleteCashBudgetResult> {
   const res = await fetch(`/api/accounts/${cuenta}/budget/${budgetId}`, { method: 'DELETE' });
-  const json = await res.json();
-  return { ok: res.ok, ...json };
-}
-
-export async function askAssistant(body: AssistantRequest): Promise<AssistantResult> {
-  const res = await fetch('/api/assistant', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const json = await res.json();
-  return { ok: res.ok, ...json };
-}
-
-export async function fetchSavedAssistantQueries(): Promise<SavedAssistantQueriesResult> {
-  const res = await fetch('/api/assistant/saved');
-  return res.json();
-}
-
-export async function saveAssistantQuery(body: SaveAssistantQueryRequest): Promise<SaveAssistantQueryResult> {
-  const res = await fetch('/api/assistant/saved', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const json = await res.json();
-  return { ok: res.ok, ...json };
-}
-
-export async function savePendingAssistantQuery(queryId: string): Promise<PendingAssistantQueryResult> {
-  const res = await fetch(`/api/assistant/pending/${encodeURIComponent(queryId)}/save`, {
-    method: 'POST',
-  });
-  const json = await res.json();
-  return { ok: res.ok, ...json };
-}
-
-export async function executePendingAssistantQuery(queryId: string): Promise<ExecutePendingAssistantQueryResult> {
-  const res = await fetch(`/api/assistant/pending/${encodeURIComponent(queryId)}/execute`, {
-    method: 'POST',
-  });
-  const json = await res.json();
-  return { ok: res.ok, ...json };
-}
-
-export async function executeSavedAssistantQuery(query: SavedAssistantQuery): Promise<ExecuteSavedAssistantQueryResult> {
-  const res = await fetch(`/api/assistant/saved/${encodeURIComponent(query.id)}/execute`, {
-    method: 'POST',
-  });
-  const json = await res.json();
-  return { ok: res.ok, ...json };
-}
-
-export async function deleteSavedAssistantQuery(queryId: string): Promise<DeleteSavedAssistantQueryResult> {
-  const res = await fetch(`/api/assistant/saved/${encodeURIComponent(queryId)}`, { method: 'DELETE' });
-  const json = await res.json();
-  return { ok: res.ok, ...json };
-}
-
-export async function renameSavedAssistantQuery(queryId: string, title: string): Promise<SaveAssistantQueryResult> {
-  const res = await fetch(`/api/assistant/saved/${encodeURIComponent(queryId)}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title }),
-  });
   const json = await res.json();
   return { ok: res.ok, ...json };
 }

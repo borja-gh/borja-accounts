@@ -7,7 +7,6 @@ export interface ViewPanelOption {
 
 export const VIEW_PANELS: Record<AccountKind, ViewPanelOption[]> = {
   CASH: [
-    { id: 'assistant', label: 'Asistente IA' },
     { id: 'overview', label: 'Resumen general' },
     { id: 'cash_budget', label: 'Presupuesto' },
     { id: 'cash_balance', label: 'Evolución del saldo' },
@@ -19,7 +18,6 @@ export const VIEW_PANELS: Record<AccountKind, ViewPanelOption[]> = {
     { id: 'movement_total', label: 'Total por tipo y concepto' },
   ],
   INVESTMENT: [
-    { id: 'assistant', label: 'Asistente IA' },
     { id: 'overview', label: 'Resumen general' },
     { id: 'investment_balance', label: 'Capital aportado' },
     { id: 'portfolios', label: 'Capital por cartera' },

@@ -9,7 +9,6 @@ ni escriben desde aquí -- import/export vía scripts/migrate_csv_to_sqlite.py.
 import os
 import sys
 from datetime import datetime, timezone
-from typing import Literal
 
 # Garantiza que domain/application/infrastructure (paquetes hermanos de
 # app/, en la raíz del repo) sean importables sin importar cómo se cargue
@@ -21,11 +20,8 @@ if _REPO_ROOT not in sys.path:
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, StrictBool
 
 from application.use_cases.add_movement import AddMovementUseCase
-from application.use_cases.ask_assistant import AskAssistantUseCase
-from application.ports.query_executor import QueryExecutionError
 from application.use_cases.create_account import CreateAccountUseCase
 from application.use_cases.create_portfolio_holding import CreatePortfolioHoldingUseCase
 from application.use_cases.close_portfolio import ClosePortfolioUseCase
@@ -60,15 +56,12 @@ from application.use_cases.transfer_between_accounts import TransferBetweenAccou
 from application.use_cases.update_account_theme import UpdateAccountThemeUseCase
 from application.use_cases.update_account_view import UpdateAccountViewUseCase
 from application.use_cases.update_portfolio_holding import UpdatePortfolioHoldingUseCase
-from domain.exceptions import AssistantQueryError, DomainError, SavedAssistantQueryNotFoundError
+from domain.exceptions import DomainError
 from domain.services.ledger import LedgerService
 from domain.services.portfolio_holdings import build_investment_ledger
 from domain.value_objects import AccountKind
 from infrastructure.market_data.yfinance_provider import YFinanceProvider
-from infrastructure.ai.vertex_gemini import VertexGeminiModel
-from infrastructure.ai.assistant_runtime import AssistantRuntime
 from infrastructure.persistence.sqlite.repository import SQLiteMovementRepository
-from infrastructure.persistence.sqlite.query_executor import SQLiteQueryExecutor
 
 BASE_DIR = _REPO_ROOT
 
@@ -81,7 +74,6 @@ DB_PATH = os.environ.get("BORJA_ACCOUNTS_DB", os.path.join(BASE_DIR, "accounts.d
 app = FastAPI()
 
 repository = SQLiteMovementRepository(DB_PATH)
-assistant_runtime = AssistantRuntime(DB_PATH)
 ledger = LedgerService()
 market_data = YFinanceProvider()
 
@@ -137,16 +129,6 @@ def _reference_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _assistant_use_case() -> AskAssistantUseCase:
-    return AskAssistantUseCase(
-        VertexGeminiModel(
-            project=assistant_runtime.active_project,
-            location=os.environ.get("GOOGLE_CLOUD_LOCATION", "global"),
-            model=os.environ.get("BORJA_ACCOUNTS_LLM_MODEL", "gemini-3.8-flash"),
-        ), SQLiteQueryExecutor(DB_PATH), repository
-    )
-
-
 async def _read_json(request: Request):
     try:
         data = await request.json()
@@ -155,156 +137,6 @@ async def _read_json(request: Request):
     if not data:
         return None, JSONResponse({"error": "JSON inválido o Content-Type incorrecto"}, status_code=400)
     return data, None
-
-
-@app.post("/api/assistant")
-async def ask_assistant(request: Request):
-    if not assistant_status()["enabled"]:
-        return JSONResponse(
-            {"error": "El asistente está desactivado. Actívalo para esta sesión desde Asistente IA."},
-            status_code=503,
-        )
-    data, err = await _read_json(request)
-    if err:
-        return err
-    if not isinstance(data, dict):
-        return JSONResponse({"error": "El cuerpo debe ser un objeto JSON"}, status_code=400)
-    try:
-        return _assistant_use_case().execute(
-            prompt=data.get("prompt"),
-            mode=data.get("mode", "read"),
-            scope=data.get("scope"),
-        )
-    except AssistantQueryError as exc:
-        body = {"error": str(exc)}
-        if exc.attempts is not None:
-            body["attempts"] = exc.attempts
-        if exc.sql is not None:
-            body["sql"] = exc.sql
-        return JSONResponse(body, status_code=exc.status_code)
-
-
-@app.get("/api/assistant/status")
-def assistant_status():
-    return assistant_runtime.status()
-
-
-class AssistantPreferencesRequest(BaseModel):
-    startupMode: Literal["enabled", "disabled", "ask"]
-    project: str
-
-
-class AssistantSessionRequest(BaseModel):
-    enabled: StrictBool
-
-
-@app.put("/api/assistant/preferences")
-def save_assistant_preferences(data: AssistantPreferencesRequest):
-    return assistant_runtime.save_preferences(data.startupMode, data.project)
-
-
-@app.put("/api/assistant/session")
-def set_assistant_session(data: AssistantSessionRequest):
-    return assistant_runtime.set_session(data.enabled)
-
-
-@app.post("/api/assistant/saved")
-async def save_assistant_query(request: Request):
-    data, err = await _read_json(request)
-    if err:
-        return err
-    if not isinstance(data, dict):
-        return JSONResponse({"error": "El cuerpo debe ser un objeto JSON"}, status_code=400)
-    title = data.get("title")
-    prompt = data.get("prompt")
-    sql = data.get("sql")
-    scope = data.get("scope")
-    if not isinstance(title, str) or not title.strip() or len(title.strip()) > 120:
-        return JSONResponse({"error": "El título debe tener entre 1 y 120 caracteres"}, status_code=422)
-    if not isinstance(prompt, str) or not prompt.strip():
-        return JSONResponse({"error": "La pregunta original está vacía"}, status_code=422)
-    if not isinstance(scope, dict):
-        return JSONResponse({"error": "El scope debe ser un objeto JSON"}, status_code=422)
-    account_ids = scope.get("accountIds")
-    if (
-        not isinstance(account_ids, list)
-        or not account_ids
-        or not all(isinstance(item, str) for item in account_ids)
-    ):
-        return JSONResponse({"error": "El scope debe incluir accountIds como una lista de cuentas"}, status_code=422)
-    if any(key in scope and not isinstance(scope[key], str) for key in ("from", "to")):
-        return JSONResponse({"error": "Las fechas del scope deben ser texto"}, status_code=422)
-    try:
-        executor = SQLiteQueryExecutor(DB_PATH)
-        executor.validate_scope(scope)
-        executor.validate(sql, "read", scope)
-    except QueryExecutionError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=422)
-    saved_query = repository.save_assistant_query(title.strip(), prompt.strip(), sql, scope)
-    return JSONResponse({"ok": True, "query": saved_query}, status_code=201)
-
-
-@app.post("/api/assistant/pending/{query_id}/save")
-def save_pending_assistant_query(query_id: str):
-    try:
-        saved_query = repository.save_pending_assistant_query(query_id)
-    except ValueError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=422)
-    if saved_query is None:
-        return JSONResponse({"error": "La consulta temporal no existe o ha caducado"}, status_code=404)
-    return JSONResponse({"ok": True, "query": saved_query}, status_code=201)
-
-
-@app.post("/api/assistant/pending/{query_id}/execute")
-def execute_pending_assistant_query(query_id: str):
-    try:
-        use_case = AskAssistantUseCase(None, SQLiteQueryExecutor(DB_PATH), repository)
-        return use_case.confirm_write(query_id)
-    except AssistantQueryError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=exc.status_code)
-
-
-@app.get("/api/assistant/saved")
-def list_saved_assistant_queries():
-    return {"queries": repository.list_saved_assistant_queries()}
-
-
-@app.post("/api/assistant/saved/{query_id}/execute")
-def execute_saved_assistant_query(query_id: str):
-    saved_query = repository.get_saved_assistant_query(query_id)
-    if saved_query is None:
-        return JSONResponse({"error": "Consulta guardada no encontrada"}, status_code=404)
-    try:
-        result = SQLiteQueryExecutor(DB_PATH).execute(saved_query["sql"], "read", saved_query["scope"])
-    except QueryExecutionError as exc:
-        return JSONResponse({"error": str(exc), "sql": saved_query["sql"]}, status_code=422)
-    return {"ok": True, "sql": saved_query["sql"], "result": result.as_dict()}
-
-
-@app.delete("/api/assistant/saved/{query_id}")
-def delete_saved_assistant_query(query_id: str):
-    try:
-        repository.delete_saved_assistant_query(query_id)
-    except SavedAssistantQueryNotFoundError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=404)
-    return {"ok": True}
-
-
-@app.put("/api/assistant/saved/{query_id}")
-async def rename_saved_assistant_query(query_id: str, request: Request):
-    data, err = await _read_json(request)
-    if err:
-        return err
-    if not isinstance(data, dict):
-        return JSONResponse({"error": "El cuerpo debe ser un objeto JSON"}, status_code=400)
-    title = data.get("title")
-    if not isinstance(title, str) or not title.strip() or len(title.strip()) > 120:
-        return JSONResponse({"error": "El título debe tener entre 1 y 120 caracteres"}, status_code=422)
-    try:
-        query = repository.rename_saved_assistant_query(query_id, title.strip())
-    except SavedAssistantQueryNotFoundError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=404)
-    return {"ok": True, "query": query}
 
 
 @app.get("/")

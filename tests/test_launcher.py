@@ -45,15 +45,11 @@ entry = {
     "name": name,
     "args": args,
     "cwd": os.getcwd(),
-    "assistant": os.environ.get("ACCOUNTS_ASSISTANT_ENABLED"),
     "database": os.environ.get("BORJA_ACCOUNTS_DB"),
     "uv_environment": os.environ.get("UV_PROJECT_ENVIRONMENT"),
 }
 with open(os.environ["FAKE_COMMAND_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps(entry) + "\\n")
-
-if name == "gcloud":
-    sys.exit(int(os.environ.get("FAKE_GCLOUD_STATUS", "0")))
 
 if name == "node":
     sys.exit(int(os.environ.get("FAKE_NODE_STATUS", "0")))
@@ -80,7 +76,7 @@ if name == "uv" and args[:2] == ["run", "--frozen"]:
 
 sys.exit(0)
 """
-    for name in ("uv", "node", "npm", "gcloud", "open", "xdg-open", "curl", "dirname", "uname"):
+    for name in ("uv", "node", "npm", "open", "xdg-open", "curl", "dirname", "uname"):
         executable = bin_dir / name
         executable.write_text(fake_command, encoding="utf-8")
         executable.chmod(0o755)
@@ -98,7 +94,6 @@ sys.exit(0)
             "ACCOUNTS_OPEN_BROWSER": "0",
         }
     )
-    env.pop("ACCOUNTS_ASSISTANT_ENABLED", None)
 
     return {
         "env": env,
@@ -160,48 +155,12 @@ def test_basic_startup_uses_lockfiles_and_keeps_state_outside_checkout(launcher_
         ("uv", ["run", "--frozen", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(launcher_env["port"])]),
     ]
     assert [call["args"] for call in calls if call["name"] == "node"]
-    assert all(call["assistant"] is None for call in calls if call["name"] not in {"dirname", "node", "curl"})
     assert all(call["database"] == str(launcher_env["tmp"] / "synthetic.sqlite3") for call in calls)
     assert tool_calls[0]["uv_environment"] == str(launcher_env["tmp"] / "venv outside repo")
     assert tool_calls[0]["cwd"] == str(launcher_env["project"])
     assert tool_calls[1]["cwd"] == str(launcher_env["project"] / "frontend")
     assert tool_calls[2]["cwd"] == str(launcher_env["project"] / "frontend")
     assert tool_calls[3]["cwd"] == str(launcher_env["project"])
-
-
-def test_missing_gcloud_does_not_block_basic_startup(launcher_env):
-    (launcher_env["tmp"] / "tools" / "gcloud").unlink()
-    result = run_launcher(launcher_env)
-
-    assert result.returncode == 0, result.stderr
-    assert [call["name"] for call in command_log(launcher_env) if call["name"] not in {"dirname", "node", "curl"}] == ["uv", "npm", "npm", "uv"]
-
-
-@pytest.mark.parametrize("override", ["0", "1"])
-def test_assistant_override_is_forwarded_without_requiring_gcloud(launcher_env, override):
-    (launcher_env["tmp"] / "tools" / "gcloud").unlink()
-    result = run_launcher(
-        launcher_env,
-        env={
-            "ACCOUNTS_ASSISTANT_ENABLED": override,
-            "PATH": str(launcher_env["tmp"] / "tools"),
-        },
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert all(call["assistant"] == override for call in command_log(launcher_env) if call["name"] == "uv")
-
-
-def test_noninteractive_opt_in_never_launches_interactive_login(launcher_env):
-    result = run_launcher(
-        launcher_env,
-        env={"ACCOUNTS_ASSISTANT_ENABLED": "1", "FAKE_GCLOUD_STATUS": "1"},
-        stdin=subprocess.DEVNULL,
-    )
-
-    assert result.returncode == 0, result.stderr
-    gcloud_calls = [call["args"] for call in command_log(launcher_env) if call["name"] == "gcloud"]
-    assert gcloud_calls == []
 
 
 def test_unsupported_node_stops_before_installation(launcher_env):

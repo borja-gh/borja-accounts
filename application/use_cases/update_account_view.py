@@ -5,11 +5,11 @@ from domain.value_objects import AccountKind
 
 _PANELS_BY_KIND = {
     AccountKind.CASH: {
-        "assistant", "overview", "cash_budget", "cash_balance", "monthly", "expenses", "expense_evolution", "bets",
+        "overview", "cash_budget", "cash_balance", "monthly", "expenses", "expense_evolution", "bets",
         "add_movement", "movement_total",
     },
     AccountKind.INVESTMENT: {
-        "assistant", "overview", "investment_balance", "portfolios", "holdings",
+        "overview", "investment_balance", "portfolios", "holdings",
         "add_movement", "movement_total",
     },
 }
@@ -30,10 +30,11 @@ class UpdateAccountViewUseCase:
             not isinstance(visible_panels, list)
             or any(not isinstance(panel, str) for panel in visible_panels)
             or len(visible_panels) != len(set(visible_panels))
-            or not set(visible_panels).issubset(allowed_panels)
+            or not (set(visible_panels) - {"assistant"}).issubset(allowed_panels)
         ):
             raise InvalidAccountError("La selección de paneles no es válida para esta cuenta")
 
+        visible_panels = [panel for panel in visible_panels if panel != "assistant"]
         account.visible_panels = visible_panels
         self.repository.update_account_view(account.id, visible_panels)
         return account

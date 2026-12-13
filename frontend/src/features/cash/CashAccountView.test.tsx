@@ -37,7 +37,7 @@ describe('CashAccountView expense periods', () => {
       },
     }));
     vi.stubGlobal('fetch', fetch);
-    render(<ToastProvider><CashAccountView account={{ id: 'cash', name: 'Cash', kind: 'CASH', currency: 'EUR', saldo: 0, visiblePanels: ['expenses'] }} assistantEnabled={false} onDataChanged={vi.fn()} /></ToastProvider>);
+    render(<ToastProvider><CashAccountView account={{ id: 'cash', name: 'Cash', kind: 'CASH', currency: 'EUR', saldo: 0, visiblePanels: ['expenses'] }} onDataChanged={vi.fn()} /></ToastProvider>);
 
     await screen.findByText('Media mensual');
     fireEvent.click(screen.getByRole('button', { name: 'Total' }));
