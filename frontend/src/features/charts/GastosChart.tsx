@@ -95,7 +95,7 @@ export function GastosChart({
   const [openConcepts, setOpenConcepts] = useState<Set<string>>(() => new Set());
   const [openBreakdowns, setOpenBreakdowns] = useState<Set<string>>(() => new Set());
   if (!ranking.hasGastos || !ranking.entries.length) {
-    return <PlotlyChart traces={null} layout={{}} height={480} />;
+    return <p>No hay gastos para mostrar.</p>;
   }
 
   const maxValue = Math.max(...ranking.entries.map((entry) => Math.abs(entry.valor))) || 1;
@@ -289,7 +289,7 @@ export function GastosChart({
                 {isOpen ? 'Ocultar detalle' : 'Ver histograma'}
               </button>}
             </div>
-            {isOpen && (
+            {isOpen && showDailyDetails && (
               <div className="gastos-monthly-detail">
                 <div className="gastos-hist-head">
                   <div className="chart-label">Distribución diaria · {entry.concepto}</div>
