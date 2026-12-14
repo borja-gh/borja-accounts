@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import {
-  connectionUrl, documentationUrl, issueToken, listTokens, permissions, revokeToken,
+  connectionUrl, documentationUrl, issueToken, listTokens, openApiUrl, permissions, revokeToken,
 } from './client';
 import type { AgentToken, IssuedToken, Permission } from './client';
 import './agent-access.css';
@@ -98,9 +98,9 @@ export function AgentTokensPanel({ accounts }: Props) {
         <div className="agent-access-actions">
           <button type="button" onClick={() => copy(connectionUrl, 'Enlace de conexión copiado.')}>Copiar enlace de conexión</button>
           <a href={documentationUrl} target="_blank" rel="noreferrer">Documentación de la API</a>
-          <button type="button" onClick={() => copy(documentationUrl, 'Enlace de documentación copiado.')}>Copiar documentación</button>
+          <button type="button" onClick={() => copy(openApiUrl, 'Enlace OpenAPI copiado.')}>Copiar OpenAPI</button>
         </div>
-        <p>Para acceso remoto, configura un túnel o proxy hacia el puerto 8002. Comparte únicamente la integración; la gestión local permanece en el 8001.</p>
+        <p>Para un agente remoto, usa la URL HTTPS que muestra el launcher al activar Tailscale Funnel.</p>
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         {issued && <div className="agent-access-secret">

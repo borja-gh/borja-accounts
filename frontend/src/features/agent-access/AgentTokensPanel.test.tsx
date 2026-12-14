@@ -39,8 +39,8 @@ describe('AgentTokensPanel', () => {
     expect(new Date(body.expires_at).getTime() - Date.now()).toBeGreaterThan(6.9 * 86400000);
     fireEvent.click(screen.getByRole('button', { name: 'Copiar token' }));
     await waitFor(() => expect(copy).toHaveBeenCalledWith('ba_synthetic_once'));
-    fireEvent.click(screen.getByRole('button', { name: 'Copiar documentación' }));
-    await waitFor(() => expect(copy).toHaveBeenCalledWith('http://127.0.0.1:8002/api/v1/docs'));
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar OpenAPI' }));
+    await waitFor(() => expect(copy).toHaveBeenCalledWith(`${window.location.origin}/api/v1/openapi.json`));
     fireEvent.click(screen.getByRole('button', { name: /Acceso para agentes/ }));
     fireEvent.click(screen.getByRole('button', { name: /Acceso para agentes/ }));
     await screen.findByRole('button', { name: 'Revocar Synthetic agent' });
@@ -68,7 +68,7 @@ describe('AgentTokensPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /Acceso para agentes/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Origen inválido');
     fireEvent.click(screen.getByRole('button', { name: 'Copiar enlace de conexión' }));
-    await waitFor(() => expect(copy).toHaveBeenCalledWith('http://127.0.0.1:8002/api/v1'));
+    await waitFor(() => expect(copy).toHaveBeenCalledWith(`${window.location.origin}/api/v1`));
     expect(screen.getByRole('button', { name: 'Emitir token' })).toBeDisabled();
   });
 });

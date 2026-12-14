@@ -134,7 +134,7 @@ export async function fetchInvestmentKpis(cuenta: string, period: KpiPeriod): Pr
 }
 
 export async function fetchAccountData(cuenta: string): Promise<Movement[]> {
-  const res = await fetch(`/api/data/${cuenta}`);
+  const res = await fetch(`/api/data/${cuenta}?include_identity=true`);
   return res.json();
 }
 
@@ -148,10 +148,10 @@ export async function addMovement(cuenta: string, body: AddMovementRequest): Pro
   return { ok: res.ok, ...json };
 }
 
-export async function editMovement(cuenta: string, body: EditMovementRequest): Promise<MutationResult> {
+export async function editMovement(cuenta: string, body: EditMovementRequest, etag?: string | null): Promise<MutationResult> {
   const res = await fetch(`/api/movimiento/${cuenta}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(etag ? { 'If-Match': etag } : {}) },
     body: JSON.stringify(body),
   });
   const json = await res.json();
@@ -164,8 +164,11 @@ export async function deleteLastMovement(cuenta: string): Promise<DeleteResult> 
   return { ok: res.ok, ...json };
 }
 
-export async function deleteMovement(cuenta: string, idx: number): Promise<DeleteResult> {
-  const res = await fetch(`/api/movimiento/${cuenta}/${idx}`, { method: 'DELETE' });
+export async function deleteMovement(cuenta: string, idx: number, etag?: string | null): Promise<DeleteResult> {
+  const res = await fetch(`/api/movimiento/${cuenta}/${idx}`, {
+    method: 'DELETE',
+    headers: etag ? { 'If-Match': etag } : {},
+  });
   const json = await res.json();
   return { ok: res.ok, ...json };
 }

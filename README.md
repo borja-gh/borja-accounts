@@ -2,7 +2,7 @@
 
 Interfaz web local para llevar cuentas de ahorro (CASH) e inversión (INVESTMENT). Las cuentas se crean desde la interfaz; los movimientos se guardan en una base SQLite local. Los CSV solo se usan para importar o exportar movimientos.
 
-La aplicación está pensada para un único usuario, sin autenticación, y solo escucha en `127.0.0.1`.
+El panel y la administración son de uso local y escuchan en `127.0.0.1`. La API de integración permite delegar consultas, altas y ediciones mediante tokens con permisos por cuenta. Su publicación por HTTPS es opcional.
 
 Consulta [Contribuir](CONTRIBUTING.md) para preparar el entorno de desarrollo y [LICENSE](LICENSE) para los términos de uso.
 
@@ -62,7 +62,9 @@ Para parar, pulsa Ctrl+C en la terminal donde está ejecutándose el launcher. A
 
 Tras arrancar la app, `./run.sh` pregunta en una terminal interactiva si quieres publicar la API con Tailscale Funnel durante esa ejecución. Pulsa Intro para mantener el uso local o responde `s` para publicar. Esta opción requiere Tailscale conectado, su CLI disponible en `PATH`, MagicDNS, HTTPS y permisos de Funnel para ese equipo. En macOS, usa la variante de código abierto con `tailscale` y `tailscaled`. [Requisitos de Funnel](https://tailscale.com/docs/features/tailscale-funnel) · [Variantes de Tailscale para macOS](https://tailscale.com/kb/1065/macos-variants)
 
-Al aceptar, el launcher inicia el servidor de integración en `127.0.0.1:8002` con la misma SQLite que el panel local. Cuando comprueba la conexión HTTPS, muestra la URL pública `*.ts.net` y la ruta `/api/v1/openapi.json`. El listener publicado contiene solo la API de integración, que valida los tokens para acceder a las cuentas. El panel y la gestión de tokens se sirven en `127.0.0.1:8001`.
+Al aceptar, el launcher inicia el servidor de integración en `127.0.0.1:8002` con la misma SQLite que el panel local. Comprueba los permisos sobre el puerto 443 y espera hasta diez minutos por la conexión HTTPS en segundo plano, incluida la primera propagación DNS. Tras verificarla, muestra la URL pública `*.ts.net` y la ruta `/api/v1/openapi.json`. El listener publicado contiene solo la API de integración. El panel y la gestión de tokens se sirven en `127.0.0.1:8001`.
+
+En **Acceso para agentes**, pon nombre al token y concede permisos por cuenta con caducidad. Configura el agente con el enlace OpenAPI y el token en su almacén de credenciales. Para un agente local, copia OpenAPI directamente desde el panel. Para un agente remoto, usa el enlace HTTPS que imprime el launcher. [Contrato y permisos de la API](docs/info/AGENT_API.md)
 
 Funnel usa el puerto HTTPS 443 de Tailscale. Si Serve o Funnel ya lo utiliza, o si falla algún requisito, el launcher informa del motivo y continúa con el producto local. Ctrl+C detiene también el listener de integración y el túnel de esa ejecución. [Referencia del comando Funnel](https://tailscale.com/kb/1311/tailscale-funnel)
 
@@ -441,7 +443,7 @@ Todas las rutas viven en `app/main.py`, que solo enruta y traduce excepciones de
 - **Holdings:** alta desde la UI; venta con fecha; caja = Saldo − En carteras.
 - **Fechas** en `%Y-%m-%d %H:%M:%S.%f` para ordenamiento estable con `mergesort`.
 - **Plotly.js** vía npm (`plotly.js-dist-min`), no CDN.
-- Servidor solo en `localhost` (puerto 8001). Sin auth. No exponer a red pública.
+- Panel y gestión de tokens en `127.0.0.1:8001`. Funnel apunta al listener de integración en `127.0.0.1:8002`, que sirve únicamente la API de agentes.
 
 ---
 

@@ -1,5 +1,6 @@
 import json
 import os
+import runpy
 import select
 import socket
 import sqlite3
@@ -52,6 +53,44 @@ def create(client, key="first", **overrides):
         "type": "Gasto", "concept": "Synthetic groceries", "amount": 10,
         "occurred_at": "2025-01-03T12:00:00.123456", **overrides,
     })
+
+
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+def test_owner_cannot_mutate_an_index_shifted_by_a_backdated_agent_movement(tmp_path, monkeypatch, method):
+    monkeypatch.setenv("BORJA_ACCOUNTS_DB", str(tmp_path / "owner.db"))
+    app_path = Path(__file__).resolve().parents[1] / "app/main.py"
+    owner = runpy.run_path(str(app_path))["app"]
+    with TestClient(owner, base_url="http://127.0.0.1:8001") as client:
+        assert client.post("/api/accounts", json={"name": "Cash", "kind": "CASH"}).status_code == 200
+        data_url = "/api/data/cash?include_identity=true"
+        owner_url = "/api/movimiento/cash"
+        original = {"tipo": "Gasto", "concepto": "Original", "total": 10, "fecha": "2025-01-03T12:00:00"}
+        assert client.post(owner_url, json=original).status_code == 200
+        issued = client.post("/api/agent-tokens", json={
+            "name": "Synthetic agent", "grants": {"cash": ["movements:create"]},
+            "expires_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+        })
+        assert issued.status_code == 201
+        selected = client.get(data_url).json()[0]
+        client.headers["Authorization"] = "Bearer " + issued.json()["secret"]
+        assert create(client, concept="Backdated", occurred_at="2025-01-01T12:00:00").status_code == 201
+        del client.headers["Authorization"]
+
+        def mutate(row):
+            headers = {"If-Match": row["_etag"]}
+            idx = row["_idx"]
+            if method == "PUT":
+                return client.put(owner_url, json={**original, "total": 12, "idx": idx}, headers=headers)
+            return client.delete(f"{owner_url}/{idx}", headers=headers)
+
+        assert mutate(selected).status_code == 412
+        backdated, current = client.get(data_url).json()
+        assert (backdated["Concepto"], current["Concepto"], current["Total"]) == ("Backdated", "Original", 10)
+        assert current["_idx"] != selected["_idx"]
+        assert mutate(current).status_code == 200
+        rows = client.get(data_url).json()
+        assert rows[0]["Concepto"] == "Backdated"
+        assert [row["Total"] for row in rows] == ([10, 12] if method == "PUT" else [10])
 
 
 def test_scoped_accounts_and_operation_permissions(api):

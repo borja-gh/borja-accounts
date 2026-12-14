@@ -19,6 +19,90 @@ funnel = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(funnel)
 HOSTNAME = "synthetic.example.ts.net"
 SCHEMA = {"openapi": "3.1.0", "paths": {"/api/v1/accounts": {}}}
+PORT_CAPABILITY = "https://tailscale.com/cap/funnel-ports?ports=443,8443,10000"
+
+
+def node_status():
+    return {
+        "BackendState": "Running",
+        "Self": {
+            "Online": True, "DNSName": HOSTNAME + ".",
+            "CapMap": {"https": [], "funnel": [], PORT_CAPABILITY: []},
+        },
+        "CurrentTailnet": {"MagicDNSEnabled": True},
+        "CertDomains": [HOSTNAME],
+    }
+
+
+@pytest.mark.parametrize("ports", ["443", "80,443,8443", "440-450", "443-443", "0-65535", "80%2C443%2C8443"])
+@pytest.mark.parametrize("representation", ["CapMap", "Capabilities", "both"])
+def test_funnel_port_lists_and_ranges_accept_443_in_both_representations(ports, representation):
+    status = node_status()
+    capability = "https://tailscale.com/cap/funnel-ports?ports=" + ports
+    if representation == "Capabilities":
+        status["Self"].pop("CapMap")
+        status["Self"]["Capabilities"] = ["https", "funnel", capability]
+    elif representation == "both":
+        status["Self"]["CapMap"] = {"https": [], "funnel": []}
+        status["Self"]["Capabilities"] = [capability]
+    else:
+        status["Self"]["CapMap"] = {"https": [], "funnel": [], capability: []}
+    assert funnel.check_node(status) == HOSTNAME
+
+
+@pytest.mark.parametrize("capability", [
+    None,
+    "https://tailscale.com/cap/funnel-ports",
+    "https://tailscale.com/cap/funnel-ports?ports=8443,10000",
+    "https://tailscale.com/cap/funnel-ports?ports=444-450",
+    "https://tailscale.com/cap/funnel-ports?ports=4430",
+    "https://tailscale.com/cap/funnel-ports?ports=450-440",
+    "https://tailscale.com/cap/funnel-ports?ports=0-65536",
+    "https://tailscale.com/cap/funnel-ports?ports=not-a-port",
+    "https://tailscale.com/cap/funnel-ports?ports=",
+    "https://tailscale.com/cap/funnel-ports?other=443",
+    "https://tailscale.com/cap/funnel-ports?ports=443#other",
+    "https://tailscale.com/cap/funnel-ports-unrelated?ports=443",
+])
+def test_excluded_or_ungranted_public_port_is_rejected(capability):
+    status = node_status()
+    status["Self"]["CapMap"].pop(PORT_CAPABILITY)
+    if capability is not None:
+        status["Self"]["CapMap"][capability] = []
+    with pytest.raises(ValueError, match="443"):
+        funnel.check_node(status)
+
+
+@pytest.mark.parametrize("tailnet", [None, {}, {"MagicDNSEnabled": True}, {"MagicDNSEnabled": None}])
+@pytest.mark.parametrize("domains", [None, [HOSTNAME], [HOSTNAME.upper() + "."], ["other.example.ts.net", HOSTNAME], ["*.example.ts.net"]])
+def test_optional_metadata_and_applicable_certificate_domains_do_not_block_valid_nodes(tailnet, domains):
+    status = node_status()
+    status["CurrentTailnet"] = tailnet
+    status["CertDomains"] = domains
+    assert funnel.check_node(status) == HOSTNAME
+
+
+def test_omitted_optional_metadata_and_dns_case_are_supported():
+    status = node_status()
+    status.pop("CurrentTailnet")
+    status.pop("CertDomains")
+    status["Self"]["DNSName"] = HOSTNAME.upper() + "."
+    assert funnel.check_node(status) == HOSTNAME.upper()
+
+
+@pytest.mark.parametrize("domains", [[], ["other.example.ts.net"], ["*.ts.net"], ["*." + HOSTNAME]])
+def test_no_applicable_certificate_domain_is_rejected(domains):
+    status = node_status()
+    status["CertDomains"] = domains
+    with pytest.raises(ValueError, match="certificado HTTPS"):
+        funnel.check_node(status)
+
+
+def test_magicdns_disabled_is_not_inferred_from_the_suffix():
+    status = node_status()
+    status["CurrentTailnet"] = {"MagicDNSEnabled": False, "MagicDNSSuffix": "example.ts.net"}
+    with pytest.raises(ValueError, match="MagicDNS"):
+        funnel.check_node(status)
 
 
 def public_config(target="http://127.0.0.1:8002"):
@@ -60,6 +144,10 @@ def session(tmp_path, monkeypatch):
     tools.mkdir()
     state = tmp_path / "state.json"
     state.write_text(json.dumps({"TCP": {"8443": {"HTTPS": True}}}))
+    status_path = tmp_path / "node-status.json"
+    status_path.write_text(json.dumps(node_status()))
+    ready = tmp_path / "api-listener-ready"
+    verified = tmp_path / "https-verified"
     log = tmp_path / "commands.jsonl"
     shim = f"#!{sys.executable}\n" + '''
 import json
@@ -79,14 +167,24 @@ mode = os.environ.get("SHIM_MODE", "ok")
 if name == "uv":
     if mode == "api-exit":
         sys.exit(1)
+    ready = Path(os.environ["SHIM_API_READY"])
+    def cleanup_api(*_):
+        ready.unlink(missing_ok=True)
+        sys.exit(0)
+    signal.signal(signal.SIGTERM, cleanup_api)
+    if mode != "api-unready":
+        ready.write_text(str(os.getpid()))
     subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     time.sleep(60)
 elif args == ["version"]:
-    print(os.environ.get("SHIM_VERSION", "1.96.5"))
+    print(os.environ.get("SHIM_VERSION", "1.106.5"))
 elif args == ["status", "--json"]:
-    print(json.dumps({"BackendState": "NeedsLogin" if mode == "login" else "Running", "Self": {
-        "Online": True, "DNSName": "synthetic.example.ts.net.",
-        "CapMap": {"https": [], "funnel": []} if mode != "disabled" else {}}}))
+    status = json.loads(Path(os.environ["SHIM_STATUS"]).read_text())
+    if mode == "login":
+        status["BackendState"] = "NeedsLogin"
+    if mode == "disabled":
+        status["Self"]["CapMap"] = {}
+    print(json.dumps(status))
 elif args in (["serve", "status", "--json"], ["funnel", "status", "--json"]):
     print(state.read_text())
 elif args == ["funnel", "--https=443", "http://127.0.0.1:8002"]:
@@ -96,15 +194,25 @@ elif args == ["funnel", "--https=443", "http://127.0.0.1:8002"]:
     previous = json.loads(state.read_text())
     config = json.loads(state.read_text())
     config.setdefault("Foreground", {})["owned"] = json.loads(os.environ["SHIM_CONFIG"])
-    state.write_text(json.dumps(config))
+    def write_state(value):
+        pending = state.with_suffix(".pending")
+        pending.write_text(json.dumps(value))
+        pending.replace(state)
     def cleanup(*_):
-        state.write_text(json.dumps(previous))
+        write_state(previous)
         sys.exit(0)
     signal.signal(signal.SIGTERM, cleanup)
+    write_state(config)
     if mode == "api-dies":
         calls = [json.loads(line) for line in Path(os.environ["SHIM_LOG"]).read_text().splitlines()]
         os.kill(next(call["pid"] for call in calls if call["name"] == "uv"), signal.SIGTERM)
-    time.sleep(0.7 if mode != "hold" else 60)
+    if mode == "ok":
+        deadline = time.monotonic() + 10
+        while not Path(os.environ["SHIM_VERIFIED"]).exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        time.sleep(0.1)
+    else:
+        time.sleep(60 if mode in ("hold", "hold-verifying") else 0.7)
     cleanup()
 else:
     sys.exit(99)
@@ -116,6 +224,9 @@ else:
     monkeypatch.setenv("PATH", str(tools))
     monkeypatch.setenv("SHIM_LOG", str(log))
     monkeypatch.setenv("SHIM_STATE", str(state))
+    monkeypatch.setenv("SHIM_STATUS", str(status_path))
+    monkeypatch.setenv("SHIM_API_READY", str(ready))
+    monkeypatch.setenv("SHIM_VERIFIED", str(verified))
     monkeypatch.setenv("SHIM_CONFIG", json.dumps(public_config()))
     monkeypatch.setenv("BORJA_ACCOUNTS_DB", str(tmp_path / "synthetic.sqlite3"))
     monkeypatch.setattr(funnel.signal, "signal", lambda *_: None)
@@ -125,11 +236,13 @@ else:
         requests.append(url)
         with log.open("a") as events:
             events.write(json.dumps({"name": "http", "args": [url], "db": os.environ["BORJA_ACCOUNTS_DB"]}) + "\n")
-        if os.environ.get("SHIM_MODE") == "api-unready" and url.startswith("http:"):
-            raise URLError("not ready")
-        if os.environ.get("SHIM_MODE") == "public-unready" and url.startswith("https:"):
+        if not ready.exists():
+            raise URLError("the simulated API has not opened its listener")
+        if os.environ.get("SHIM_MODE") in ("public-unready", "hold-verifying") and url.startswith("https:"):
             raise URLError("not reachable")
         result = {"openapi": "3.1.0", "paths": {}} if os.environ.get("SHIM_MODE") == "mismatch" and url.startswith("https:") else SCHEMA
+        if url.startswith("https:") and result == SCHEMA:
+            verified.touch()
         return io.BytesIO(json.dumps(result).encode())
 
     monkeypatch.setattr(funnel.HTTP, "open", open_schema)
@@ -137,7 +250,8 @@ else:
     def calls():
         return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
-    yield {"tools": tools, "state": state, "calls": calls, "requests": requests}
+    yield {"tools": tools, "state": state, "status": status_path, "ready": ready,
+           "calls": calls, "requests": requests}
     for call in calls():
         if call["name"] == "uv" or call["args"][:2] == ["funnel", "--https=443"]:
             try:
@@ -179,6 +293,42 @@ def test_missing_tailnet_prerequisites_never_launches_api_or_funnel(session, mon
     assert "No se publica" in output.err
 
 
+@pytest.mark.parametrize("missing", ["port", "port-attribute", "magicdns", "certificate"])
+def test_confirmed_missing_prerequisite_stops_before_api_or_funnel(session, monkeypatch, capsys, missing):
+    status = node_status()
+    if missing.startswith("port"):
+        status["Self"]["CapMap"].pop(PORT_CAPABILITY)
+        if missing == "port":
+            status["Self"]["CapMap"]["https://tailscale.com/cap/funnel-ports?ports=8443"] = []
+    elif missing == "magicdns":
+        status["CurrentTailnet"]["MagicDNSEnabled"] = False
+    else:
+        status["CertDomains"] = ["other.example.ts.net"]
+    session["status"].write_text(json.dumps(status))
+    output = run_session(session, monkeypatch, capsys)
+    assert [call["args"] for call in session["calls"]()] == [["version"], ["status", "--json"]]
+    assert "No se publica" in output.err
+    assert "local sigue disponible" in output.out
+
+
+def test_prerequisite_revoked_during_api_start_prevents_funnel(session, monkeypatch, capsys):
+    original_wait = funnel.wait_api
+
+    def api_ready(api):
+        schema = original_wait(api)
+        status = node_status()
+        status["CurrentTailnet"]["MagicDNSEnabled"] = False
+        session["status"].write_text(json.dumps(status))
+        return schema
+
+    monkeypatch.setattr(funnel, "wait_api", api_ready)
+    output = run_session(session, monkeypatch, capsys)
+    assert "MagicDNS" in output.err
+    assert any(call["name"] == "uv" for call in session["calls"]())
+    assert not any(call["args"][0] == "funnel" for call in session["calls"]())
+    assert not session["ready"].exists()
+
+
 def test_missing_cli_leaves_local_product_running(session, monkeypatch, capsys):
     (session["tools"] / "tailscale").unlink()
     output = run_session(session, monkeypatch, capsys)
@@ -218,6 +368,16 @@ def test_failure_never_reports_public_success_and_stops_owned_processes(session,
                 os.kill(call["pid"], 0)
 
 
+@pytest.mark.parametrize("attempt", range(5))
+def test_api_exit_never_answers_openapi_or_launches_funnel(session, monkeypatch, capsys, attempt):
+    output = run_session(session, monkeypatch, capsys, "api-exit")
+    assert "no está preparada" in output.err
+    assert "API de agentes publicada:" not in output.out
+    assert not session["ready"].exists()
+    assert not any(url.startswith("https:") for url in session["requests"])
+    assert not any(call["args"][0] == "funnel" for call in session["calls"]())
+
+
 def test_occupied_api_port_does_not_launch_or_stop_its_owner(session, monkeypatch, capsys):
     class OccupiedSocket:
         def __enter__(self):
@@ -252,31 +412,51 @@ def test_unready_api_never_reaches_funnel(session, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("stop_signal", [signal.SIGINT, signal.SIGTERM])
-def test_supervisor_signal_releases_foreground_and_api(session, monkeypatch, stop_signal):
-    monkeypatch.setenv("SHIM_MODE", "hold")
+@pytest.mark.parametrize("stage", ["published", "verifying"])
+def test_supervisor_signal_releases_foreground_and_api(session, monkeypatch, stop_signal, stage):
+    monkeypatch.setenv("SHIM_MODE", "hold" if stage == "published" else "hold-verifying")
     original = json.loads(session["state"].read_text())
-    runner = (
-        "import importlib.util,io,json; "
-        f"spec=importlib.util.spec_from_file_location('agent_funnel',{str(ROOT / 'scripts/agent_funnel.py')!r}); "
-        "module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module); "
-        f"module.HTTP.open=lambda *args,**kwargs:io.BytesIO(json.dumps({SCHEMA!r}).encode()); "
-        "module.main()"
-    )
+    runner = f'''
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+from urllib.error import URLError
+spec = importlib.util.spec_from_file_location("agent_funnel", {str(ROOT / "scripts/agent_funnel.py")!r})
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+def open_schema(url, timeout):
+    if not Path(os.environ["SHIM_API_READY"]).exists():
+        raise URLError("the simulated API has not opened its listener")
+    if os.environ["SHIM_MODE"] == "hold-verifying" and url.startswith("https:"):
+        raise URLError("DNS propagation pending")
+    return io.BytesIO(json.dumps({SCHEMA!r}).encode())
+module.HTTP.open = open_schema
+module.main()
+'''
     process = subprocess.Popen([sys.executable, "-c", runner], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     output = b""
     try:
         deadline = time.monotonic() + 10
-        while b"API de agentes publicada:" not in output and time.monotonic() < deadline:
+        expected = b"API de agentes publicada:" if stage == "published" else b"Verificando HTTPS"
+        while expected not in output and time.monotonic() < deadline:
             if select.select([process.stdout], [], [], 0.1)[0]:
                 chunk = os.read(process.stdout.fileno(), 4096)
                 if not chunk:
                     break
                 output += chunk
-        assert b"API de agentes publicada:" in output
+        assert expected in output
+        while "owned" not in json.loads(session["state"].read_text()).get("Foreground", {}) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert "owned" in json.loads(session["state"].read_text())["Foreground"]
         process.send_signal(stop_signal)
         process.communicate(timeout=10)
         assert process.returncode == 0
+        if stage == "verifying":
+            assert b"API de agentes publicada:" not in output
         assert json.loads(session["state"].read_text()) == original
+        assert not session["ready"].exists()
         for call in session["calls"]():
             if call["name"] == "uv" or call["args"][:2] == ["funnel", "--https=443"]:
                 with pytest.raises(ProcessLookupError):
@@ -285,3 +465,168 @@ def test_supervisor_signal_releases_foreground_and_api(session, monkeypatch, sto
         if process.poll() is None:
             process.kill()
             process.communicate(timeout=3)
+
+
+class ControlledClock:
+    def __init__(self):
+        self.now = 0
+        self.sleeps = []
+        self.after_sleep = lambda: None
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+        self.sleeps.append(seconds)
+        self.after_sleep()
+
+
+class ProcessState:
+    returncode = None
+
+    def poll(self):
+        return self.returncode
+
+
+@pytest.fixture
+def public_wait(monkeypatch):
+    clock = ControlledClock()
+    api = ProcessState()
+    process = ProcessState()
+    status = node_status()
+    calls = []
+
+    def cli_json(cli, *args):
+        calls.append(args)
+        if args == ("status",):
+            return status
+        assert args == ("funnel", "status")
+        return {"Foreground": {"owned": public_config()}}
+
+    monkeypatch.setattr(funnel, "time", clock)
+    monkeypatch.setattr(funnel, "cli_json", cli_json)
+    monkeypatch.setattr(funnel, "schema", lambda url: SCHEMA)
+    return {"clock": clock, "api": api, "process": process, "status": status, "calls": calls}
+
+
+def verify_public(public_wait):
+    return funnel.wait_public("synthetic-cli", public_wait["api"], public_wait["process"], {}, HOSTNAME, SCHEMA)
+
+
+def test_https_can_succeed_near_end_of_ten_minute_dns_window(public_wait, monkeypatch, capsys):
+    clock = public_wait["clock"]
+
+    def schema(url):
+        assert url == "https://" + HOSTNAME
+        if clock.now < 598:
+            raise URLError("DNS propagation pending")
+        return SCHEMA
+
+    monkeypatch.setattr(funnel, "schema", schema)
+    assert verify_public(public_wait) == "https://" + HOSTNAME
+    assert clock.now == 598
+    assert "Verificando HTTPS (hasta 10 minutos" in capsys.readouterr().out
+
+
+def test_https_verification_fails_at_ten_minutes_without_real_wait(public_wait, monkeypatch):
+    def schema(url):
+        raise URLError("DNS propagation pending")
+
+    monkeypatch.setattr(funnel, "schema", schema)
+    with pytest.raises(ValueError, match="en 10 minutos"):
+        verify_public(public_wait)
+    assert public_wait["clock"].now == 600
+    assert sum(public_wait["clock"].sleeps) == 600
+
+
+def test_http_response_after_deadline_is_not_reported_as_success(public_wait, monkeypatch):
+    def schema(url):
+        public_wait["clock"].now = 601
+        return SCHEMA
+
+    monkeypatch.setattr(funnel, "schema", schema)
+    with pytest.raises(ValueError, match="en 10 minutos"):
+        verify_public(public_wait)
+    assert public_wait["clock"].sleeps == []
+
+
+def test_timeout_notifies_failure_and_cleans_up_while_local_app_remains(session, monkeypatch, capsys):
+    original_wait = funnel.wait_public
+    original_state = json.loads(session["state"].read_text())
+    clock = ControlledClock()
+
+    def wait_public(*args):
+        monkeypatch.setattr(funnel, "time", clock)
+        monkeypatch.setattr(funnel, "cli_json", lambda cli, *command: (
+            node_status() if command == ("status",) else {"Foreground": {"owned": public_config()}}
+        ))
+        return original_wait(*args)
+
+    monkeypatch.setattr(funnel, "wait_public", wait_public)
+    output = run_session(session, monkeypatch, capsys, "hold-verifying")
+    assert clock.now == 600
+    assert "Verificando HTTPS" in output.out
+    assert "No se publica la API" in output.err
+    assert "en 10 minutos" in output.err
+    assert "API de agentes publicada:" not in output.out
+    assert "local sigue disponible" in output.out
+    assert not session["ready"].exists()
+    assert json.loads(session["state"].read_text()) == original_state
+
+
+@pytest.mark.parametrize("missing", ["port", "magicdns", "certificate", "connection"])
+def test_lost_prerequisite_ends_https_wait_immediately(public_wait, monkeypatch, missing):
+    def revoke():
+        status = public_wait["status"]
+        if missing == "port":
+            status["Self"]["CapMap"].pop(PORT_CAPABILITY)
+        elif missing == "magicdns":
+            status["CurrentTailnet"]["MagicDNSEnabled"] = False
+        elif missing == "certificate":
+            status["CertDomains"] = []
+        else:
+            status["BackendState"] = "NeedsLogin"
+
+    def schema(url):
+        raise URLError("DNS propagation pending")
+
+    monkeypatch.setattr(funnel, "schema", schema)
+    public_wait["clock"].after_sleep = revoke
+    with pytest.raises(ValueError):
+        verify_public(public_wait)
+    assert public_wait["clock"].now == 2
+    assert public_wait["calls"][-1] == ("status",)
+
+
+@pytest.mark.parametrize("name", ["api", "process"])
+def test_dead_process_ends_https_wait_before_cli_or_http(public_wait, name):
+    public_wait[name].returncode = 1
+    with pytest.raises(ValueError, match="se ha detenido"):
+        verify_public(public_wait)
+    assert public_wait["calls"] == []
+    assert public_wait["clock"].now == 0
+
+
+def test_process_death_during_node_status_does_not_query_config_or_http(public_wait, monkeypatch):
+    def cli_json(cli, *args):
+        assert args == ("status",)
+        public_wait["api"].returncode = 1
+        return public_wait["status"]
+
+    monkeypatch.setattr(funnel, "cli_json", cli_json)
+    with pytest.raises(ValueError, match="se ha detenido"):
+        verify_public(public_wait)
+    assert public_wait["clock"].now == 0
+
+
+@pytest.mark.parametrize("name", ["api", "process"])
+def test_process_death_during_http_never_reports_success_or_waits(public_wait, monkeypatch, name):
+    def schema(url):
+        public_wait[name].returncode = 1
+        return SCHEMA
+
+    monkeypatch.setattr(funnel, "schema", schema)
+    with pytest.raises(ValueError, match="se ha detenido"):
+        verify_public(public_wait)
+    assert public_wait["clock"].now == 0

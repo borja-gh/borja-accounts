@@ -106,6 +106,7 @@ export interface Movement {
   Total: number;
   Saldo: number;
   _idx: number | null;
+  _etag?: string | null;
 }
 
 export interface AddMovementRequest {

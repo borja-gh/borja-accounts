@@ -103,6 +103,15 @@ class SQLiteMovementRepository:
             for r in rows
         ]
 
+    def load_movement_versions(self, account_id: str) -> dict[str, int]:
+        with self._connect() as conn:
+            return dict(conn.execute(
+                "SELECT movements.id, versions.version FROM movements "
+                "JOIN agent_movement_versions AS versions ON versions.movement_id = movements.id "
+                "WHERE movements.account_id = ?",
+                (account_id,),
+            ))
+
     def save(self, account_id: str, movements: list[Movement]) -> None:
         with self.transaction() as conn:
             self._replace_movements(conn, account_id, movements)

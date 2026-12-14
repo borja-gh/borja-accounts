@@ -6,6 +6,7 @@ import { fetchAccounts } from './api/client';
 import type { AccountId, AccountSummary } from './api/types';
 import { CashAccountView } from './features/cash/CashAccountView';
 import { InvestmentAccountView } from './features/investment/InvestmentAccountView';
+import { AgentTokensPanel } from './features/agent-access/AgentTokensPanel';
 import { TransferModal } from './features/transferencias/TransferModal';
 import { CreateAccountModal } from './features/accounts/CreateAccountModal';
 import { OnboardingEmptyState } from './components/OnboardingEmptyState';
@@ -59,6 +60,7 @@ function App() {
         />
       )}
       <main className="content">
+        {accounts && <AgentTokensPanel accounts={accounts} />}
         {!accounts && !loadError && (
           <div className="loading" role="status">
             Cargando cuentas…

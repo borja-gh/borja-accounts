@@ -12,11 +12,13 @@ import tempfile
 import time
 from pathlib import Path
 from urllib.error import URLError
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import ProxyHandler, build_opener
 
 
 API_URL = "http://127.0.0.1:8002"
 DISCOVERY_PATH = "/api/v1/openapi.json"
+PUBLIC_VERIFY_TIMEOUT = 600
 HTTP = build_opener(ProxyHandler({}))
 PREREQUISITES = (
     "Revisa Tailscale conectado, MagicDNS, HTTPS y el permiso Funnel para este nodo en "
@@ -70,10 +72,39 @@ def check_node(status):
     capabilities = set(node.get("Capabilities") or []) | set(node.get("CapMap") or {})
     if not {"https", "funnel"}.issubset(capabilities):
         raise ValueError("HTTPS o Funnel requieren activación previa en la tailnet.")
+    if not allows_funnel_443(capabilities):
+        raise ValueError("El permiso Funnel de este nodo no autoriza el puerto público 443.")
+    if (status.get("CurrentTailnet") or {}).get("MagicDNSEnabled") is False:
+        raise ValueError("MagicDNS está desactivado en la tailnet.")
     hostname = (node.get("DNSName") or "").rstrip(".")
-    if not re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+\.ts\.net", hostname):
+    if not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+\.ts\.net", hostname, re.IGNORECASE):
         raise ValueError("Tailscale no proporciona un nombre DNS válido *.ts.net.")
+    domains = status.get("CertDomains")
+    if domains is not None:
+        domains = {domain.rstrip(".").lower() for domain in domains}
+        certificate_name = hostname.lower()
+        if certificate_name not in domains and "*." + certificate_name.partition(".")[2] not in domains:
+            raise ValueError("Tailscale no permite emitir un certificado HTTPS para el nombre de este nodo.")
     return hostname
+
+
+def allows_funnel_443(capabilities):
+    base = "https://tailscale.com/cap/funnel-ports"
+    for capability in capabilities:
+        if not capability.startswith(base + "?"):
+            continue
+        parsed = urlsplit(capability)
+        if parsed._replace(query="").geturl() != base:
+            continue
+        ports = parse_qs(parsed.query).get("ports", [""])[0]
+        for item in ports.split(","):
+            match = re.fullmatch(r"([0-9]+)(?:-([0-9]+))?", item)
+            if match:
+                first = int(match[1])
+                last = int(match[2] or match[1])
+                if 0 <= first <= 443 <= last <= 65535:
+                    return True
+    return False
 
 
 def schema(url):
@@ -113,18 +144,33 @@ def session_active(config, previous, hostname):
 
 
 def wait_public(cli, api, funnel, previous, hostname, expected):
-    deadline = time.monotonic() + 30
+    def check_processes():
+        if api.poll() is not None or funnel.poll() is not None:
+            raise ValueError("La API o Funnel se ha detenido durante la verificación HTTPS.")
+
+    print("Verificando HTTPS (hasta 10 minutos por propagación DNS). El producto local sigue disponible.", flush=True)
+    deadline = time.monotonic() + PUBLIC_VERIFY_TIMEOUT
     url = "https://" + hostname
-    while api.poll() is None and funnel.poll() is None and time.monotonic() < deadline:
+    while time.monotonic() < deadline:
+        check_processes()
+        if check_node(cli_json(cli, "status")) != hostname:
+            raise ValueError("El nombre del nodo Tailscale ha cambiado; vuelve a ejecutar ./run.sh.")
+        check_processes()
         config = cli_json(cli, "funnel", "status")
+        check_processes()
+        actual = None
         if session_active(config, previous, hostname):
             try:
-                if schema(url) == expected and api.poll() is None and funnel.poll() is None:
-                    return url
+                actual = schema(url)
             except (OSError, URLError, ValueError):
                 pass
-        time.sleep(0.2)
-    raise ValueError("Funnel no se ha verificado por HTTPS; puede requerir activación, permisos o propagación DNS.")
+        check_processes()
+        if actual == expected and time.monotonic() <= deadline:
+            return url
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(2, remaining))
+    raise ValueError("Funnel no se ha verificado por HTTPS en 10 minutos; revisa DNS, certificados y permisos.")
 
 
 def stop(process):
@@ -169,9 +215,13 @@ def main():
                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
                 )
                 expected = wait_api(api)
+                if check_node(cli_json(cli, "status")) != hostname:
+                    raise ValueError("El nombre del nodo Tailscale ha cambiado durante el arranque.")
                 previous = cli_json(cli, "serve", "status")
                 if has_listener(previous):
                     raise ValueError("Serve/Funnel ha ocupado el puerto 443 durante el arranque; se conserva.")
+                if api.poll() is not None:
+                    raise ValueError("La API se ha detenido antes de iniciar Funnel.")
                 funnel = subprocess.Popen(
                     [cli, "funnel", "--https=443", API_URL],
                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,

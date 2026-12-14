@@ -21,6 +21,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.agent_admin import create_agent_admin_router
+from app.agent_api import create_agent_api
 from application.use_cases.add_movement import AddMovementUseCase
 from application.use_cases.create_account import CreateAccountUseCase
 from application.use_cases.create_portfolio_holding import CreatePortfolioHoldingUseCase
@@ -56,7 +58,7 @@ from application.use_cases.transfer_between_accounts import TransferBetweenAccou
 from application.use_cases.update_account_theme import UpdateAccountThemeUseCase
 from application.use_cases.update_account_view import UpdateAccountViewUseCase
 from application.use_cases.update_portfolio_holding import UpdatePortfolioHoldingUseCase
-from domain.exceptions import DomainError
+from domain.exceptions import DomainError, InvalidMovementIndexError, StaleMovementError
 from domain.services.ledger import LedgerService
 from domain.services.portfolio_holdings import build_investment_ledger
 from domain.value_objects import AccountKind
@@ -76,6 +78,9 @@ app = FastAPI()
 repository = SQLiteMovementRepository(DB_PATH)
 ledger = LedgerService()
 market_data = YFinanceProvider()
+
+app.mount("/api/v1", create_agent_api(repository))
+app.include_router(create_agent_admin_router(repository))
 
 
 def _known_account_ids() -> set[str]:
@@ -223,17 +228,20 @@ def delete_account(cuenta: str):
 
 
 @app.get("/api/data/{cuenta}")
-def get_data(cuenta: str):
-    if cuenta not in _known_account_ids():
-        return JSONResponse({"detail": "Not Found"}, status_code=404)
-    movements, err = _run(repository.load, cuenta)
-    if err:
-        return err
-    account = repository.get_account(cuenta)
-    combined = _combined_ledger(account, movements)
+def get_data(cuenta: str, include_identity: bool = False):
+    with repository.transaction(write=False):
+        if cuenta not in _known_account_ids():
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        movements, err = _run(repository.load, cuenta)
+        if err:
+            return err
+        account = repository.get_account(cuenta)
+        combined = _combined_ledger(account, movements)
+        versions = repository.load_movement_versions(cuenta) if include_identity else {}
     idx_by_id = {m.id: i for i, m in enumerate(movements)}
-    return [
-        {
+    rows = []
+    for m in combined:
+        row = {
             "Fecha": m.occurred_at.strftime("%Y-%m-%d %H:%M:%S") if hasattr(m.occurred_at, "strftime") else str(m.occurred_at),
             "Tipo": m.type,
             "Concepto": m.concept,
@@ -242,8 +250,10 @@ def get_data(cuenta: str):
             "Saldo": m.balance,
             "_idx": idx_by_id.get(m.id),
         }
-        for m in combined
-    ]
+        if include_identity:
+            row["_etag"] = _movement_etag(m.id, versions) if m.id in idx_by_id else None
+        rows.append(row)
+    return rows
 
 
 @app.get("/api/kpis/consolidated")
@@ -574,7 +584,10 @@ async def edit_movimiento(cuenta: str, request: Request):
     data, err = await _read_json(request)
     if err:
         return err
-    saldo, err = _run(EditMovementUseCase(repository, ledger).execute, cuenta, data)
+    saldo, err = _run(
+        _mutate_selected_movement, EditMovementUseCase(repository, ledger).execute,
+        cuenta, request.headers.get("if-match"), data.get("idx"), data,
+    )
     if err:
         return err
     return {"ok": True, "saldo": saldo}
@@ -592,14 +605,37 @@ def delete_movimiento(cuenta: str):
 
 
 @app.delete("/api/movimiento/{cuenta}/{idx}")
-def delete_movimiento_por_indice(cuenta: str, idx: int):
+def delete_movimiento_por_indice(cuenta: str, idx: int, request: Request):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
-    result, err = _run(DeleteMovementUseCase(repository, ledger).execute, cuenta, idx)
+    result, err = _run(
+        _mutate_selected_movement, DeleteMovementUseCase(repository, ledger).execute,
+        cuenta, request.headers.get("if-match"), idx, idx,
+    )
     if err:
         return err
     eliminado, saldo = result
     return {"ok": True, "eliminado": eliminado, "saldo": saldo}
+
+
+def _movement_etag(movement_id, versions):
+    return f'"{movement_id}:{versions[str(movement_id)]}"'
+
+
+def _mutate_selected_movement(execute, cuenta, if_match, idx, payload):
+    if if_match is None:
+        return execute(cuenta, payload)
+    try:
+        position = int(idx)
+    except (TypeError, ValueError):
+        raise InvalidMovementIndexError("Índice de movimiento inválido") from None
+
+    with repository.transaction():
+        movements = repository.load(cuenta)
+        versions = repository.load_movement_versions(cuenta)
+        if not 0 <= position < len(movements) or _movement_etag(movements[position].id, versions) != if_match:
+            raise StaleMovementError("Los movimientos han cambiado. Recarga la página y vuelve a seleccionar la fila.")
+        return execute(cuenta, payload)
 
 
 @app.get("/api/fx")

@@ -13,8 +13,9 @@ export interface AgentToken {
 }
 export interface IssuedToken extends AgentToken { secret: string }
 
-export const connectionUrl = 'http://127.0.0.1:8002/api/v1';
+export const connectionUrl = `${window.location.origin}/api/v1`;
 export const documentationUrl = `${connectionUrl}/docs`;
+export const openApiUrl = `${connectionUrl}/openapi.json`;
 
 async function request<T>(path = '', options?: RequestInit): Promise<T> {
   const response = await fetch(`/api/agent-tokens${path}`, { ...options, cache: 'no-store' });

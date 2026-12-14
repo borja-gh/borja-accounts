@@ -1,6 +1,6 @@
 # borja-accounts
 
-Panel financiero personal local de un único usuario. No tiene autenticación ni se expone fuera de `localhost`.
+Panel financiero personal de un único usuario. La interfaz y la administración son locales. La API de integración valida tokens con permisos por cuenta y puede publicarse bajo demanda mediante Tailscale Funnel.
 
 ## Fuente de verdad
 
@@ -41,7 +41,7 @@ Regla de dependencias: `domain` no importa `application` ni `infrastructure`; `a
 ## Fuera de alcance actual
 
 - No hay integración IBKR/Client Portal Gateway, `BrokerGateway`, órdenes ni trading.
-- No hay multiusuario, autenticación, Postgres, colas, cache, CQRS ni event sourcing.
+- No hay multiusuario, Postgres, colas, cache, CQRS ni event sourcing.
 
 ## Backlog vigente
 
@@ -118,7 +118,7 @@ Español en reportes y documentación, inglés en código. Mensajes breves con h
 <!-- BEGIN OpenRig MANAGED BLOCK: accounts-team-shared:mission -->
 # Misión del equipo
 
-Preparar borja-accounts para que otra persona pueda instalar, arrancar, actualizar y usar una beta local en macOS y Linux con un onboarding claro. Preparar su distribución en GitHub bajo licencia MIT. La aplicación sigue siendo local, de un único usuario, sin autenticación y ligada a loopback.
+Preparar borja-accounts para que otra persona pueda instalar, arrancar, actualizar y usar una beta local en macOS y Linux con un onboarding claro. Preparar su distribución en GitHub bajo licencia MIT. El panel de un único usuario y su administración están ligados a loopback. La integración autenticada tiene un listener separado para publicarla bajo demanda.
 
 ## Contexto obligatorio
 

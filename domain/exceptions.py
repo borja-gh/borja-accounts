@@ -44,6 +44,10 @@ class InvalidMovementIndexError(DomainError):
     pass
 
 
+class StaleMovementError(DomainError):
+    status_code = 412
+
+
 class InvalidAccountError(DomainError):
     pass
 

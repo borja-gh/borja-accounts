@@ -1,11 +1,11 @@
 # API para agentes
 
-La integración es una subaplicación independiente de FastAPI. No importa
-`app.main`, no carga proveedores de IA y no sirve el frontend ni la
-administración del propietario. Usa `BORJA_ACCOUNTS_DB`; su default es
-`accounts.db` en la raíz del proyecto, igual que la aplicación local. Una
-ruta relativa se interpreta desde el directorio de trabajo del proceso.
-Ambos procesos deben recibir la misma ruta, preferiblemente absoluta.
+La API de integración está disponible en `http://127.0.0.1:8001/api/v1` al
+arrancar la app. Para publicar la integración por HTTPS, activa Tailscale
+Funnel cuando lo pregunte `./run.sh`. El launcher arranca un proceso separado
+en `127.0.0.1:8002` con las rutas de integración y la misma base SQLite que el
+panel local. `BORJA_ACCOUNTS_DB` fija esa ruta y su valor predeterminado es
+`accounts.db` en la raíz del proyecto.
 
 ```bash
 export UV_PROJECT_ENVIRONMENT="$HOME/.venvs/borja-accounts"
@@ -13,10 +13,9 @@ uv run --frozen uvicorn app.agent_api_server:app --host 127.0.0.1 --port 8002
 ```
 
 El contrato OpenAPI está en `/api/v1/openapi.json` y la documentación
-interactiva en `/api/v1/docs`. El listener de integración no monta rutas
-del propietario. El acceso remoto necesita un túnel o proxy hacia este
-listener; la configuración y publicación de ese transporte es externa a
-la aplicación. El puerto del propietario permanece en loopback.
+interactiva en `/api/v1/docs`. Usa la URL que imprime el launcher para un
+agente remoto. Las rutas administrativas y el frontend se sirven en el
+listener local de la aplicación.
 
 ## Autorización
 
@@ -168,33 +167,13 @@ Las mutaciones de navegador exigen Host loopback y un Origin idéntico al
 de la aplicación. Se rechazan peticiones `Sec-Fetch-Site` cruzadas. Los
 clientes locales sin Origin se consideran el propietario local.
 
-La composición local necesita:
+**Acceso para agentes** permite elegir cuentas, permisos y caducidad, y
+revocar tokens emitidos. El panel mantiene el secreto en memoria hasta que
+se cierra o confirmas que lo has guardado. Puedes copiar por separado el
+token, la URL base y el enlace OpenAPI.
 
-```python
-from app.agent_api import create_agent_api
-from app.agent_admin import create_agent_admin_router
-
-app.mount("/api/v1", create_agent_api(repository))
-app.include_router(create_agent_admin_router(repository))
-```
-
-El componente aislado recibe las cuentas existentes:
-
-```tsx
-import { AgentTokensPanel } from './features/agent-access/AgentTokensPanel';
-
-<AgentTokensPanel accounts={accounts} />
-```
-
-El panel no necesita contexto global ni cambios en el cliente compartido.
-Permite emitir grants por cuenta, elegir caducidad, consultar metadata y
-revocar. Mantiene el secreto solo en memoria y lo descarta al cerrar el
-panel o confirmar que se ha guardado. Ofrece acciones separadas para
-copiar secreto, conexión y documentación.
-
-La UI existente identifica ediciones por `_idx`; la transacción evita
-pérdida de escrituras del ledger, pero no identifica una fila de una vista
-obsoleta si otra escritura cambia sus índices. La API de integración usa
-UUID y ETag para resolver ambas situaciones. Extender esa protección a
-la selección de filas de la UI requiere incorporar identidad y versión al
-contrato local y a su cliente.
+La tabla local solicita `GET /api/data/{cuenta}?include_identity=true`.
+Recibe `_etag`, que incorpora la identidad y la versión de cada fila
+persistida. Lo envía en `If-Match` al editar o borrar esa selección. Si una
+escritura del agente cambia el orden o la versión, la operación se rechaza
+con `412` y el usuario puede recargar la tabla y volver a seleccionar.
