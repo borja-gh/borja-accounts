@@ -34,6 +34,8 @@ Los snapshots capturan el comportamiento **ya corregido**. Cualquier futuro camb
 
 El ranking **Media/mes** divide los conceptos recurrentes desde su primera aparición, incluyendo meses sin movimientos. Los conceptos puntuales dividen por todos los meses del rango; para `all`, el registro abarca desde el primer movimiento de la cuenta hasta el mes de referencia.
 
+`test_consolidated_kpis.py` protege la media histórica del resumen de todas las cuentas: periodos naturales previos con huecos a cero, primer periodo parcial sin prorrateo, rangos personalizados de igual duración, exclusión del periodo mostrado y de bloques aún no terminados, conversión con un único FX por divisa, PnL realizado, devoluciones y transferencias excluidas de ingresos. Comprueba los deltas previos y el contrato HTTP ampliado, sin modificar el golden master.
+
 ## Regenerar (solo tras un cambio de comportamiento intencional y revisado)
 
 ```bash
@@ -47,3 +49,7 @@ pytest tests -v
 ```
 
 Los análisis de gasto conservan el neto con signo (`Gasto` − `Devolución`) en la fecha de cada movimiento. `test_net_expenses.py` verifica coherencia entre ventanas, rankings, subconceptos, presupuestos y series, además de la exclusión de transferencias propias de los ingresos.
+
+`test_assistant_removal.py` verifica que las rutas retiradas devuelven 404, que una base nueva no crea tablas del asistente y que las bases existentes conservan sus datos históricos inactivos junto con las cuentas, movimientos y vistas. `test_account_view.py` cubre el guardado de selecciones legacy: ignora `assistant` y valida el resto de paneles según el tipo de cuenta.
+
+`test_agent_api.py` cubre permisos por cuenta, revocación, altas idempotentes, ediciones condicionales y escrituras concurrentes sobre SQLite temporal. También comprueba que un alta anterior de un agente invalida la edición o el borrado en una fila obsoleta de la tabla local. `test_agent_funnel.py` prueba la verificación y el cierre de Funnel con procesos y respuestas simulados.

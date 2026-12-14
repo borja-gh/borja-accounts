@@ -1,3 +1,5 @@
+from .atomic import atomic_write
+
 from domain.entities import Movement
 from domain.exceptions import InvalidExpenseRecurrenceError
 from domain.services.ledger import LedgerService
@@ -10,6 +12,7 @@ class AddMovementUseCase:
         self.repository = repository
         self.ledger = ledger
 
+    @atomic_write
     def execute(self, account_id: str, data: dict) -> dict:
         tipo = data.get("tipo", "")
         concepto = (data.get("concepto") or "").strip()

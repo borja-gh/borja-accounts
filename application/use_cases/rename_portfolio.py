@@ -1,3 +1,5 @@
+from .atomic import atomic_write
+
 from dataclasses import replace
 
 from domain.exceptions import InvalidAmountError, PortfolioHoldingNotFoundError
@@ -22,6 +24,7 @@ class RenamePortfolioUseCase:
         self.repository = repository
         self.ledger = ledger
 
+    @atomic_write
     def execute(self, account_id: str, data: dict) -> dict:
         current = clean_text(data.get("portfolio"))
         new = clean_text(data.get("newName"))

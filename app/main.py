@@ -9,7 +9,6 @@ ni escriben desde aquí -- import/export vía scripts/migrate_csv_to_sqlite.py.
 import os
 import sys
 from datetime import datetime, timezone
-from typing import Literal
 
 # Garantiza que domain/application/infrastructure (paquetes hermanos de
 # app/, en la raíz del repo) sean importables sin importar cómo se cargue
@@ -21,11 +20,10 @@ if _REPO_ROOT not in sys.path:
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, StrictBool
 
+from app.agent_admin import create_agent_admin_router
+from app.agent_api import create_agent_api
 from application.use_cases.add_movement import AddMovementUseCase
-from application.use_cases.ask_assistant import AskAssistantUseCase
-from application.ports.query_executor import QueryExecutionError
 from application.use_cases.create_account import CreateAccountUseCase
 from application.use_cases.create_portfolio_holding import CreatePortfolioHoldingUseCase
 from application.use_cases.close_portfolio import ClosePortfolioUseCase
@@ -60,15 +58,12 @@ from application.use_cases.transfer_between_accounts import TransferBetweenAccou
 from application.use_cases.update_account_theme import UpdateAccountThemeUseCase
 from application.use_cases.update_account_view import UpdateAccountViewUseCase
 from application.use_cases.update_portfolio_holding import UpdatePortfolioHoldingUseCase
-from domain.exceptions import AssistantQueryError, DomainError, SavedAssistantQueryNotFoundError
+from domain.exceptions import DomainError, InvalidMovementIndexError, StaleMovementError
 from domain.services.ledger import LedgerService
 from domain.services.portfolio_holdings import build_investment_ledger
 from domain.value_objects import AccountKind
 from infrastructure.market_data.yfinance_provider import YFinanceProvider
-from infrastructure.ai.vertex_gemini import VertexGeminiModel
-from infrastructure.ai.assistant_runtime import AssistantRuntime
 from infrastructure.persistence.sqlite.repository import SQLiteMovementRepository
-from infrastructure.persistence.sqlite.query_executor import SQLiteQueryExecutor
 
 BASE_DIR = _REPO_ROOT
 
@@ -81,9 +76,11 @@ DB_PATH = os.environ.get("BORJA_ACCOUNTS_DB", os.path.join(BASE_DIR, "accounts.d
 app = FastAPI()
 
 repository = SQLiteMovementRepository(DB_PATH)
-assistant_runtime = AssistantRuntime(DB_PATH)
 ledger = LedgerService()
 market_data = YFinanceProvider()
+
+app.mount("/api/v1", create_agent_api(repository))
+app.include_router(create_agent_admin_router(repository))
 
 
 def _known_account_ids() -> set[str]:
@@ -137,16 +134,6 @@ def _reference_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _assistant_use_case() -> AskAssistantUseCase:
-    return AskAssistantUseCase(
-        VertexGeminiModel(
-            project=assistant_runtime.active_project,
-            location=os.environ.get("GOOGLE_CLOUD_LOCATION", "global"),
-            model=os.environ.get("BORJA_ACCOUNTS_LLM_MODEL", "gemini-3.8-flash"),
-        ), SQLiteQueryExecutor(DB_PATH), repository
-    )
-
-
 async def _read_json(request: Request):
     try:
         data = await request.json()
@@ -155,156 +142,6 @@ async def _read_json(request: Request):
     if not data:
         return None, JSONResponse({"error": "JSON inválido o Content-Type incorrecto"}, status_code=400)
     return data, None
-
-
-@app.post("/api/assistant")
-async def ask_assistant(request: Request):
-    if not assistant_status()["enabled"]:
-        return JSONResponse(
-            {"error": "El asistente está desactivado. Actívalo para esta sesión desde Asistente IA."},
-            status_code=503,
-        )
-    data, err = await _read_json(request)
-    if err:
-        return err
-    if not isinstance(data, dict):
-        return JSONResponse({"error": "El cuerpo debe ser un objeto JSON"}, status_code=400)
-    try:
-        return _assistant_use_case().execute(
-            prompt=data.get("prompt"),
-            mode=data.get("mode", "read"),
-            scope=data.get("scope"),
-        )
-    except AssistantQueryError as exc:
-        body = {"error": str(exc)}
-        if exc.attempts is not None:
-            body["attempts"] = exc.attempts
-        if exc.sql is not None:
-            body["sql"] = exc.sql
-        return JSONResponse(body, status_code=exc.status_code)
-
-
-@app.get("/api/assistant/status")
-def assistant_status():
-    return assistant_runtime.status()
-
-
-class AssistantPreferencesRequest(BaseModel):
-    startupMode: Literal["enabled", "disabled", "ask"]
-    project: str
-
-
-class AssistantSessionRequest(BaseModel):
-    enabled: StrictBool
-
-
-@app.put("/api/assistant/preferences")
-def save_assistant_preferences(data: AssistantPreferencesRequest):
-    return assistant_runtime.save_preferences(data.startupMode, data.project)
-
-
-@app.put("/api/assistant/session")
-def set_assistant_session(data: AssistantSessionRequest):
-    return assistant_runtime.set_session(data.enabled)
-
-
-@app.post("/api/assistant/saved")
-async def save_assistant_query(request: Request):
-    data, err = await _read_json(request)
-    if err:
-        return err
-    if not isinstance(data, dict):
-        return JSONResponse({"error": "El cuerpo debe ser un objeto JSON"}, status_code=400)
-    title = data.get("title")
-    prompt = data.get("prompt")
-    sql = data.get("sql")
-    scope = data.get("scope")
-    if not isinstance(title, str) or not title.strip() or len(title.strip()) > 120:
-        return JSONResponse({"error": "El título debe tener entre 1 y 120 caracteres"}, status_code=422)
-    if not isinstance(prompt, str) or not prompt.strip():
-        return JSONResponse({"error": "La pregunta original está vacía"}, status_code=422)
-    if not isinstance(scope, dict):
-        return JSONResponse({"error": "El scope debe ser un objeto JSON"}, status_code=422)
-    account_ids = scope.get("accountIds")
-    if (
-        not isinstance(account_ids, list)
-        or not account_ids
-        or not all(isinstance(item, str) for item in account_ids)
-    ):
-        return JSONResponse({"error": "El scope debe incluir accountIds como una lista de cuentas"}, status_code=422)
-    if any(key in scope and not isinstance(scope[key], str) for key in ("from", "to")):
-        return JSONResponse({"error": "Las fechas del scope deben ser texto"}, status_code=422)
-    try:
-        executor = SQLiteQueryExecutor(DB_PATH)
-        executor.validate_scope(scope)
-        executor.validate(sql, "read", scope)
-    except QueryExecutionError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=422)
-    saved_query = repository.save_assistant_query(title.strip(), prompt.strip(), sql, scope)
-    return JSONResponse({"ok": True, "query": saved_query}, status_code=201)
-
-
-@app.post("/api/assistant/pending/{query_id}/save")
-def save_pending_assistant_query(query_id: str):
-    try:
-        saved_query = repository.save_pending_assistant_query(query_id)
-    except ValueError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=422)
-    if saved_query is None:
-        return JSONResponse({"error": "La consulta temporal no existe o ha caducado"}, status_code=404)
-    return JSONResponse({"ok": True, "query": saved_query}, status_code=201)
-
-
-@app.post("/api/assistant/pending/{query_id}/execute")
-def execute_pending_assistant_query(query_id: str):
-    try:
-        use_case = AskAssistantUseCase(None, SQLiteQueryExecutor(DB_PATH), repository)
-        return use_case.confirm_write(query_id)
-    except AssistantQueryError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=exc.status_code)
-
-
-@app.get("/api/assistant/saved")
-def list_saved_assistant_queries():
-    return {"queries": repository.list_saved_assistant_queries()}
-
-
-@app.post("/api/assistant/saved/{query_id}/execute")
-def execute_saved_assistant_query(query_id: str):
-    saved_query = repository.get_saved_assistant_query(query_id)
-    if saved_query is None:
-        return JSONResponse({"error": "Consulta guardada no encontrada"}, status_code=404)
-    try:
-        result = SQLiteQueryExecutor(DB_PATH).execute(saved_query["sql"], "read", saved_query["scope"])
-    except QueryExecutionError as exc:
-        return JSONResponse({"error": str(exc), "sql": saved_query["sql"]}, status_code=422)
-    return {"ok": True, "sql": saved_query["sql"], "result": result.as_dict()}
-
-
-@app.delete("/api/assistant/saved/{query_id}")
-def delete_saved_assistant_query(query_id: str):
-    try:
-        repository.delete_saved_assistant_query(query_id)
-    except SavedAssistantQueryNotFoundError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=404)
-    return {"ok": True}
-
-
-@app.put("/api/assistant/saved/{query_id}")
-async def rename_saved_assistant_query(query_id: str, request: Request):
-    data, err = await _read_json(request)
-    if err:
-        return err
-    if not isinstance(data, dict):
-        return JSONResponse({"error": "El cuerpo debe ser un objeto JSON"}, status_code=400)
-    title = data.get("title")
-    if not isinstance(title, str) or not title.strip() or len(title.strip()) > 120:
-        return JSONResponse({"error": "El título debe tener entre 1 y 120 caracteres"}, status_code=422)
-    try:
-        query = repository.rename_saved_assistant_query(query_id, title.strip())
-    except SavedAssistantQueryNotFoundError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=404)
-    return {"ok": True, "query": query}
 
 
 @app.get("/")
@@ -391,17 +228,20 @@ def delete_account(cuenta: str):
 
 
 @app.get("/api/data/{cuenta}")
-def get_data(cuenta: str):
-    if cuenta not in _known_account_ids():
-        return JSONResponse({"detail": "Not Found"}, status_code=404)
-    movements, err = _run(repository.load, cuenta)
-    if err:
-        return err
-    account = repository.get_account(cuenta)
-    combined = _combined_ledger(account, movements)
+def get_data(cuenta: str, include_identity: bool = False):
+    with repository.transaction(write=False):
+        if cuenta not in _known_account_ids():
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        movements, err = _run(repository.load, cuenta)
+        if err:
+            return err
+        account = repository.get_account(cuenta)
+        combined = _combined_ledger(account, movements)
+        versions = repository.load_movement_versions(cuenta) if include_identity else {}
     idx_by_id = {m.id: i for i, m in enumerate(movements)}
-    return [
-        {
+    rows = []
+    for m in combined:
+        row = {
             "Fecha": m.occurred_at.strftime("%Y-%m-%d %H:%M:%S") if hasattr(m.occurred_at, "strftime") else str(m.occurred_at),
             "Tipo": m.type,
             "Concepto": m.concept,
@@ -410,8 +250,10 @@ def get_data(cuenta: str):
             "Saldo": m.balance,
             "_idx": idx_by_id.get(m.id),
         }
-        for m in combined
-    ]
+        if include_identity:
+            row["_etag"] = _movement_etag(m.id, versions) if m.id in idx_by_id else None
+        rows.append(row)
+    return rows
 
 
 @app.get("/api/kpis/consolidated")
@@ -419,12 +261,19 @@ def get_consolidated_kpis(period: str = "mes", range: str | None = None, currenc
     result, err = _run(GetConsolidatedKPIsUseCase(repository, market_data).execute, currency, period, _reference_now(), range)
     if err:
         return err
+    average = result.historical_average
     return {
         "currency": result.currency,
         "ingresos": result.ingresos, "ingresosCash": result.ingresos_cash, "ingresosPnl": result.ingresos_pnl,
         "ingresosDelta": {"diff": result.ingresos_delta},
         "gastos": result.gastos, "gastosDelta": {"diff": result.gastos_delta},
         "balance": result.balance, "balanceDelta": {"diff": result.balance_delta},
+        "historicalAverage": {
+            "periods": average.periods, "fromYm": average.from_ym, "toYm": average.to_ym,
+            "ingresos": average.ingresos, "gastos": average.gastos, "balance": average.balance,
+            "ingresosDelta": {"diff": average.ingresos_delta},
+            "gastosDelta": {"diff": average.gastos_delta}, "balanceDelta": {"diff": average.balance_delta},
+        } if average else None,
     }
 
 
@@ -742,7 +591,10 @@ async def edit_movimiento(cuenta: str, request: Request):
     data, err = await _read_json(request)
     if err:
         return err
-    saldo, err = _run(EditMovementUseCase(repository, ledger).execute, cuenta, data)
+    saldo, err = _run(
+        _mutate_selected_movement, EditMovementUseCase(repository, ledger).execute,
+        cuenta, request.headers.get("if-match"), data.get("idx"), data,
+    )
     if err:
         return err
     return {"ok": True, "saldo": saldo}
@@ -760,14 +612,37 @@ def delete_movimiento(cuenta: str):
 
 
 @app.delete("/api/movimiento/{cuenta}/{idx}")
-def delete_movimiento_por_indice(cuenta: str, idx: int):
+def delete_movimiento_por_indice(cuenta: str, idx: int, request: Request):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
-    result, err = _run(DeleteMovementUseCase(repository, ledger).execute, cuenta, idx)
+    result, err = _run(
+        _mutate_selected_movement, DeleteMovementUseCase(repository, ledger).execute,
+        cuenta, request.headers.get("if-match"), idx, idx,
+    )
     if err:
         return err
     eliminado, saldo = result
     return {"ok": True, "eliminado": eliminado, "saldo": saldo}
+
+
+def _movement_etag(movement_id, versions):
+    return f'"{movement_id}:{versions[str(movement_id)]}"'
+
+
+def _mutate_selected_movement(execute, cuenta, if_match, idx, payload):
+    if if_match is None:
+        return execute(cuenta, payload)
+    try:
+        position = int(idx)
+    except (TypeError, ValueError):
+        raise InvalidMovementIndexError("Índice de movimiento inválido") from None
+
+    with repository.transaction():
+        movements = repository.load(cuenta)
+        versions = repository.load_movement_versions(cuenta)
+        if not 0 <= position < len(movements) or _movement_etag(movements[position].id, versions) != if_match:
+            raise StaleMovementError("Los movimientos han cambiado. Recarga la página y vuelve a seleccionar la fila.")
+        return execute(cuenta, payload)
 
 
 @app.get("/api/fx")

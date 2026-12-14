@@ -1,0 +1,17 @@
+.agent-access { border: 1px solid var(--border, #d9d5cf); border-radius: 12px; margin-block: 20px; overflow: hidden; }
+.agent-access-toggle { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between; width: 100%; padding: 18px; text-align: left; background: transparent; color: inherit; border: 0; cursor: pointer; }
+.agent-access-content { display: grid; gap: 16px; padding: 0 18px 20px; }
+.agent-access-content p { margin: 0; line-height: 1.6; }
+.agent-access-content form { display: grid; gap: 16px; }
+.agent-access-content form > label { display: grid; gap: 6px; }
+.agent-access-content input:not([type=checkbox]), .agent-access-content select { width: 100%; padding: 10px; box-sizing: border-box; }
+.agent-access-content fieldset { display: flex; flex-wrap: wrap; gap: 12px 20px; border: 1px solid var(--border, #d9d5cf); padding: 12px; }
+.agent-access-permission { display: inline-flex; gap: 8px; align-items: center; }
+.agent-access-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.agent-access-content button { padding: 8px 12px; cursor: pointer; }
+.agent-access-content button:disabled { cursor: default; opacity: .6; }
+.agent-access-secret { display: grid; gap: 12px; border: 1px solid currentColor; border-radius: 8px; padding: 16px; }
+.agent-access-content code { overflow-wrap: anywhere; user-select: all; }
+.agent-access-tokens { list-style: none; padding: 0; margin: 0; }
+.agent-access-tokens > li { display: grid; gap: 8px; padding-block: 16px; border-top: 1px solid var(--border, #d9d5cf); }
+.agent-access-content [role=alert] { color: var(--color-error, #a12c27); }

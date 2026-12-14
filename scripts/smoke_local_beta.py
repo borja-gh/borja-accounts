@@ -105,6 +105,7 @@ class LocalApp:
             ["bash", str(ROOT / "run.sh")],
             cwd=work_dir,
             env=env,
+            stdin=subprocess.DEVNULL,
             stdout=self.stdout,
             stderr=self.stderr,
             start_new_session=True,
@@ -172,8 +173,12 @@ def assert_account_data(account_id, movement_concept):
 def verify_empty_start():
     status, accounts = request("/api/accounts")
     assert status == 200 and accounts == [], f"DB nueva no está vacía: {accounts}"
-    status, assistant = request("/api/assistant/status")
-    assert status == 200 and assistant["enabled"] is False, assistant
+    try:
+        request("/api/assistant/status")
+    except urllib.error.HTTPError as error:
+        assert error.code == 404
+    else:
+        raise AssertionError("La ruta retirada del asistente sigue disponible")
     status, body = request("/")
     assert status == 200 and b"<html" in body.lower()
 
@@ -225,7 +230,6 @@ def main():
         env = os.environ.copy()
         env.update(
             {
-                "ACCOUNTS_ASSISTANT_ENABLED": "0",
                 "ACCOUNTS_OPEN_BROWSER": "0",
                 "BORJA_ACCOUNTS_DB": str(database_path),
                 "UV_PROJECT_ENVIRONMENT": str(work_dir / "launcher-venv"),

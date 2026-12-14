@@ -1,3 +1,5 @@
+from .atomic import atomic_write
+
 import re
 import unicodedata
 from datetime import datetime
@@ -25,6 +27,7 @@ class CreateAccountUseCase:
         self.repository = repository
         self.ledger = ledger
 
+    @atomic_write
     def execute(self, data: dict) -> Account:
         name = (data.get("name") or "").strip()
         if not name:

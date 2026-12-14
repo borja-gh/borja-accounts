@@ -1,3 +1,5 @@
+from .atomic import atomic_write
+
 from domain.exceptions import (
     InvalidMovementIndexError,
     MovementNotFoundError,
@@ -13,6 +15,7 @@ class EditMovementUseCase:
         self.repository = repository
         self.ledger = ledger
 
+    @atomic_write
     def execute(self, account_id: str, data: dict) -> float:
         try:
             idx = int(data["idx"])

@@ -14,7 +14,6 @@ import { useAccountData } from '../movimientos/useAccountData';
 import { CreateHoldingModal } from '../inversiones/CreateHoldingModal';
 import { InversionesSection } from '../inversiones/InversionesSection';
 import { ViewCustomizer } from '../accounts/ViewCustomizer';
-import { AssistantVisibilityToggle } from '../accounts/AssistantVisibilityToggle';
 import { defaultVisiblePanels } from '../accounts/viewPanels';
 import { DEFAULT_RANGE_FILTER, type RangeFilter } from '../filters/RangeFilter';
 import { RangeFilterBar } from '../filters/RangeFilterBar';
@@ -26,12 +25,11 @@ import type { AccountSummary, KpiPeriod } from '../../api/types';
 
 interface Props {
   account: AccountSummary;
-  assistantEnabled: boolean;
   onDataChanged: () => void;
 }
 
 export const InvestmentAccountView = forwardRef<AccountViewHandle, Props>(function InvestmentAccountView(
-  { account, assistantEnabled, onDataChanged },
+  { account, onDataChanged },
   ref,
 ) {
   const [period, setPeriod] = useState<KpiPeriod>('mes');
@@ -113,14 +111,6 @@ export const InvestmentAccountView = forwardRef<AccountViewHandle, Props>(functi
           <p>Capital y carteras</p>
         </div>
         <div className="account-hero-actions">
-          {assistantEnabled && (
-            <AssistantVisibilityToggle
-              accountId={account.id}
-              kind={account.kind}
-              visiblePanels={account.visiblePanels}
-              onSaved={onDataChanged}
-            />
-          )}
           <ViewCustomizer
             accountId={account.id}
             kind={account.kind}

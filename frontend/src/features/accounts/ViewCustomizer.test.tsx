@@ -31,13 +31,14 @@ describe('ViewCustomizer', () => {
         <ViewCustomizer
           accountId="cash"
           kind="CASH"
-          visiblePanels={['overview', 'expenses']}
+          visiblePanels={['assistant', 'overview', 'expenses']}
           onSaved={onSaved}
         />
       </ToastProvider>,
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Personalizar vista' }));
+    expect(screen.queryByRole('checkbox', { name: 'Asistente IA' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Gastos por concepto' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Evolución del gasto mensual' }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));

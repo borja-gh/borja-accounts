@@ -10,7 +10,7 @@ import { ConceptAutocomplete } from './ConceptAutocomplete';
 import { DateTimeField } from '../../components/DateTimeField';
 
 interface Props {
-  idx: number | null;
+  row: Movement | null;
   account: AccountId;
   kind: AccountKind;
   currency: string;
@@ -19,8 +19,8 @@ interface Props {
   onSaved: () => void;
 }
 
-export function EditMovementModal({ idx, account, kind, currency, data, onClose, onSaved }: Props) {
-  const row = idx != null ? data.find((r) => r._idx === idx) : undefined;
+export function EditMovementModal({ row, account, kind, currency, data, onClose, onSaved }: Props) {
+  const idx = row?._idx ?? null;
   const [tipo, setTipo] = useState('');
   const [concepto, setConcepto] = useState('');
   const [subconcepto, setSubconcepto] = useState('');
@@ -36,8 +36,7 @@ export function EditMovementModal({ idx, account, kind, currency, data, onClose,
       setTotal(Number(row.Total).toFixed(2));
       setFecha(localDateTimeInputValue(row.Fecha));
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [row?._idx]);
+  }, [row]);
 
   useEffect(() => {
     if (idx == null) return;
@@ -69,7 +68,7 @@ export function EditMovementModal({ idx, account, kind, currency, data, onClose,
       const body = await editMovement(account, {
         idx: idx as number, tipo, concepto: trimmedConcepto, total: totalNum, fecha,
         subconcepto: subconcepto.trim() || null,
-      });
+      }, row?._etag);
       if (!body.ok) {
         showToast(body.error || 'Error al editar', 'err');
         return;

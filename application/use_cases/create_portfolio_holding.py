@@ -1,3 +1,5 @@
+from .atomic import atomic_write
+
 from dataclasses import replace
 
 from domain.entities import Movement, PortfolioHolding
@@ -32,6 +34,7 @@ class CreatePortfolioHoldingUseCase:
         self.repository = repository
         self.ledger = ledger
 
+    @atomic_write
     def execute(self, account_id: str, data: dict) -> dict:
         account = self.repository.get_account(account_id)
         if account.kind != AccountKind.INVESTMENT:

@@ -1,3 +1,5 @@
+from .atomic import atomic_write
+
 from domain.exceptions import InvalidExpenseRecurrenceError, MovementNotFoundError
 
 
@@ -15,6 +17,7 @@ class ManageExpenseRecurrenceUseCase:
             for concept, recurrente in sorted(recurrence_by_concept.items(), key=lambda item: item[0].casefold())
         ]
 
+    @atomic_write
     def update(self, account_id: str, data: dict) -> dict:
         concept = data.get("concepto")
         recurrente = data.get("recurrente")

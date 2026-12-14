@@ -1,3 +1,5 @@
+from .atomic import atomic_write
+
 import uuid
 
 from domain.entities import Movement
@@ -26,6 +28,7 @@ class TransferBetweenAccountsUseCase:
         self.ledger = ledger
         self.known_accounts = known_accounts
 
+    @atomic_write
     def execute(self, data: dict) -> tuple[float, float]:
         origen = data.get("origen", "")
         destino = data.get("destino", "")

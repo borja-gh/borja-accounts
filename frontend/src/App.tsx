@@ -2,24 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Header } from './components/Header';
 import { Tabs } from './components/Tabs';
 import { ToastProvider } from './components/ToastContext';
-import { fetchAccounts, fetchAssistantStatus } from './api/client';
-import type { AccountId, AccountSummary, AssistantStatus } from './api/types';
+import { fetchAccounts } from './api/client';
+import type { AccountId, AccountSummary } from './api/types';
 import { CashAccountView } from './features/cash/CashAccountView';
 import { InvestmentAccountView } from './features/investment/InvestmentAccountView';
+import { AgentTokensPanel } from './features/agent-access/AgentTokensPanel';
 import { TransferModal } from './features/transferencias/TransferModal';
 import { CreateAccountModal } from './features/accounts/CreateAccountModal';
 import { OnboardingEmptyState } from './components/OnboardingEmptyState';
 import type { AccountViewHandle } from './features/shared/viewHandle';
 import { resolveTheme } from './styles/themes';
-import { AssistantPanel } from './features/asistente/AssistantPanel';
-import { AssistantControl } from './features/asistente/AssistantControl';
-import { defaultVisiblePanels } from './features/accounts/viewPanels';
 import './styles/app.css';
 
 function App() {
   const [accounts, setAccounts] = useState<AccountSummary[] | null>(null);
-  const [assistantStatus, setAssistantStatus] = useState<AssistantStatus | null>(null);
-  const assistantEnabled = assistantStatus?.enabled ?? false;
   const [account, setAccount] = useState<AccountId | null>(null);
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [createAccountModalOpen, setCreateAccountModalOpen] = useState(false);
@@ -39,16 +35,9 @@ function App() {
 
   useEffect(() => {
     refreshAccounts();
-    fetchAssistantStatus().then(setAssistantStatus).catch(() => setAssistantStatus({
-      enabled: false, activeProject: null, startupMode: 'disabled', project: '', promptOnStart: false,
-      error: 'No se pudo consultar el estado del asistente. Comprueba la conexión con el servidor local.',
-    }));
   }, [refreshAccounts]);
 
   const selected = accounts?.find((a) => a.id === account) ?? null;
-  const assistantVisible = selected
-    ? (selected.visiblePanels ?? defaultVisiblePanels(selected.kind)).includes('assistant')
-    : true;
 
   useEffect(() => {
     if (!selected) return;
@@ -71,7 +60,7 @@ function App() {
         />
       )}
       <main className="content">
-        {accounts && assistantStatus && <AssistantControl status={assistantStatus} onChanged={setAssistantStatus} />}
+        {accounts && <AgentTokensPanel accounts={accounts} />}
         {!accounts && !loadError && (
           <div className="loading" role="status">
             Cargando cuentas…
@@ -94,12 +83,6 @@ function App() {
             </button>
           </div>
         )}
-        {accounts && assistantEnabled && assistantVisible && (
-          <AssistantPanel
-            accounts={accounts}
-            selectedAccount={account}
-          />
-        )}
         {accounts && accounts.length === 0 && (
           <OnboardingEmptyState onCreateAccount={() => setCreateAccountModalOpen(true)} />
         )}
@@ -108,7 +91,6 @@ function App() {
             <CashAccountView
               key={selected.id}
               account={selected}
-              assistantEnabled={assistantEnabled}
               ref={viewRef}
               onDataChanged={refreshAccounts}
             />
@@ -116,7 +98,6 @@ function App() {
             <InvestmentAccountView
               key={selected.id}
               account={selected}
-              assistantEnabled={assistantEnabled}
               ref={viewRef}
               onDataChanged={refreshAccounts}
             />

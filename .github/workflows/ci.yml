@@ -16,7 +16,6 @@ jobs:
         os: [ubuntu-24.04, macos-15]
         python-version: ["3.11", "3.13"]
     env:
-      ACCOUNTS_ASSISTANT_ENABLED: "0"
       ACCOUNTS_OPEN_BROWSER: "0"
     steps:
       - uses: actions/checkout@v4

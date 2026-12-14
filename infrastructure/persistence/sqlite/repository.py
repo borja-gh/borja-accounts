@@ -10,7 +10,8 @@ darse cuenta la base de datos real en vez de una de prueba.
 import json
 import sqlite3
 import uuid
-from datetime import datetime, timedelta, timezone
+from contextlib import contextmanager
+from threading import local
 
 import pandas as pd
 
@@ -19,7 +20,6 @@ from domain.exceptions import (
     AccountNotFoundError,
     CashBudgetNotFoundError,
     PortfolioHoldingNotFoundError,
-    SavedAssistantQueryNotFoundError,
 )
 from domain.value_objects import AccountKind
 
@@ -32,18 +32,54 @@ _DATE_FORMAT = "%Y-%m-%d %H:%M:%S.%f"
 class SQLiteMovementRepository:
     def __init__(self, db_path: str):
         self.db_path = db_path
+        self._local = local()
         with self._connect() as conn:
             ensure_schema(conn)
+        with self.transaction() as conn:
+            backfill_transfer_links(conn)
 
+    @contextmanager
     def _connect(self):
-        conn = sqlite3.connect(self.db_path, isolation_level=None)
+        active = getattr(self._local, "connection", None)
+        if active is not None:
+            yield active
+            return
+        conn = sqlite3.connect(self.db_path, isolation_level=None, timeout=30)
         conn.execute("PRAGMA foreign_keys = ON")
-        return conn
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    @contextmanager
+    def transaction(self, *, write=True, legacy_transfer_backfill=True):
+        if getattr(self._local, "connection", None) is not None:
+            yield self._local.connection
+            return
+        with self._connect() as conn:
+            if not write:
+                conn.execute("PRAGMA query_only = ON")
+            conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            self._local.connection = conn
+            self._local.legacy_transfer_backfill = legacy_transfer_backfill
+            try:
+                yield conn
+            except BaseException:
+                conn.rollback()
+                raise
+            else:
+                conn.commit()
+            finally:
+                self._local.connection = None
+                self._local.legacy_transfer_backfill = True
+
+    def _backfill_transfer_links(self, conn):
+        if self._local.legacy_transfer_backfill:
+            backfill_transfer_links(conn)
 
     def load(self, account_id: str) -> list[Movement]:
         with self._connect() as conn:
-            backfill_transfer_links(conn)
-            conn.commit()
             rows = conn.execute(
                 "SELECT id, account_id, occurred_at, type, concept, amount, balance, "
                 "exchange_rate, transfer_link_id, recurrente, subconcept, rowid "
@@ -67,38 +103,33 @@ class SQLiteMovementRepository:
             for r in rows
         ]
 
-    def save(self, account_id: str, movements: list[Movement]) -> None:
+    def load_movement_versions(self, account_id: str) -> dict[str, int]:
         with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                self._replace_movements(conn, account_id, movements)
-                backfill_transfer_links(conn)
-            except Exception:
-                conn.execute("ROLLBACK")
-                raise
-            else:
-                conn.execute("COMMIT")
+            return dict(conn.execute(
+                "SELECT movements.id, versions.version FROM movements "
+                "JOIN agent_movement_versions AS versions ON versions.movement_id = movements.id "
+                "WHERE movements.account_id = ?",
+                (account_id,),
+            ))
+
+    def save(self, account_id: str, movements: list[Movement]) -> None:
+        with self.transaction() as conn:
+            self._replace_movements(conn, account_id, movements)
+            self._backfill_transfer_links(conn)
 
     def save_portfolio_closure(self, account_id: str, holding_prices: dict[int, float],
                                movements: list[Movement]) -> None:
-        with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                for holding_id, close_price in holding_prices.items():
-                    updated = conn.execute(
-                        "UPDATE portfolio_holdings SET close_price_usd = ? "
-                        "WHERE id = ? AND account_id = ? AND close_price_usd IS NULL",
-                        (close_price, holding_id, account_id),
-                    )
-                    if updated.rowcount != 1:
-                        raise PortfolioHoldingNotFoundError(f"La posición {holding_id} ya no está abierta")
-                self._replace_movements(conn, account_id, movements)
-                backfill_transfer_links(conn)
-            except Exception:
-                conn.execute("ROLLBACK")
-                raise
-            else:
-                conn.execute("COMMIT")
+        with self.transaction() as conn:
+            for holding_id, close_price in holding_prices.items():
+                updated = conn.execute(
+                    "UPDATE portfolio_holdings SET close_price_usd = ? "
+                    "WHERE id = ? AND account_id = ? AND close_price_usd IS NULL",
+                    (close_price, holding_id, account_id),
+                )
+                if updated.rowcount != 1:
+                    raise PortfolioHoldingNotFoundError(f"La posición {holding_id} ya no está abierta")
+            self._replace_movements(conn, account_id, movements)
+            self._backfill_transfer_links(conn)
 
     @staticmethod
     def _replace_movements(conn, account_id: str, movements: list[Movement]) -> None:
@@ -168,38 +199,31 @@ class SQLiteMovementRepository:
         desde la UI -- no vienen del CSV -- así que se preservan por
         (portfolio, ticker, contributed_at) entre el borrado y la
         reinserción, para que un reimport no los destruya."""
-        with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                existing = conn.execute(
-                    "SELECT portfolio, ticker, contributed_at, close_price_usd, note, current_price_usd "
-                    "FROM portfolio_holdings WHERE account_id = ?",
-                    (account_id,),
-                ).fetchall()
-                preserved = {(r[0], r[1], r[2]): (r[3], r[4], r[5]) for r in existing}
-                conn.execute("DELETE FROM portfolio_holdings WHERE account_id = ?", (account_id,))
-                conn.executemany(
-                    "INSERT INTO portfolio_holdings "
-                    "(account_id, portfolio, ticker, company, shares, price_usd, capital_usd, fee_usd, "
-                    "contributed_at, source_file, close_price_usd, note, current_price_usd) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    [
-                        (
-                            h.account_id, h.portfolio, h.ticker, h.company, h.shares,
-                            h.price_usd, h.capital_usd, h.fee_usd, h.contributed_at, h.source_file,
-                            *preserved.get(
-                                (h.portfolio, h.ticker, h.contributed_at),
-                                (h.close_price_usd, h.note, h.current_price_usd),
-                            ),
-                        )
-                        for h in holdings
-                    ],
-                )
-            except Exception:
-                conn.execute("ROLLBACK")
-                raise
-            else:
-                conn.execute("COMMIT")
+        with self.transaction() as conn:
+            existing = conn.execute(
+                "SELECT portfolio, ticker, contributed_at, close_price_usd, note, current_price_usd "
+                "FROM portfolio_holdings WHERE account_id = ?",
+                (account_id,),
+            ).fetchall()
+            preserved = {(r[0], r[1], r[2]): (r[3], r[4], r[5]) for r in existing}
+            conn.execute("DELETE FROM portfolio_holdings WHERE account_id = ?", (account_id,))
+            conn.executemany(
+                "INSERT INTO portfolio_holdings "
+                "(account_id, portfolio, ticker, company, shares, price_usd, capital_usd, fee_usd, "
+                "contributed_at, source_file, close_price_usd, note, current_price_usd) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        h.account_id, h.portfolio, h.ticker, h.company, h.shares,
+                        h.price_usd, h.capital_usd, h.fee_usd, h.contributed_at, h.source_file,
+                        *preserved.get(
+                            (h.portfolio, h.ticker, h.contributed_at),
+                            (h.close_price_usd, h.note, h.current_price_usd),
+                        ),
+                    )
+                    for h in holdings
+                ],
+            )
 
     def add_portfolio_holding(self, holding: PortfolioHolding) -> int:
         """Inserta un lote nuevo (alta desde la UI) y devuelve su id."""
@@ -228,42 +252,28 @@ class SQLiteMovementRepository:
 
     def save_holdings_and_movements(self, account_id: str, holdings: list[PortfolioHolding],
                                     movements: list[Movement]) -> None:
-        with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                for h in holdings:
-                    updated = conn.execute(
-                        "UPDATE portfolio_holdings SET portfolio = ?, ticker = ?, company = ?, shares = ?, "
-                        "price_usd = ?, capital_usd = ?, fee_usd = ?, contributed_at = ?, current_price_usd = ? "
-                        "WHERE id = ? AND account_id = ?",
-                        (h.portfolio, h.ticker, h.company, h.shares, h.price_usd, h.capital_usd,
-                         h.fee_usd, h.contributed_at, h.current_price_usd, h.id, account_id),
-                    )
-                    if updated.rowcount != 1:
-                        raise PortfolioHoldingNotFoundError(f"Holding {h.id} no encontrada en '{account_id}'")
-                self._replace_movements(conn, account_id, movements)
-                backfill_transfer_links(conn)
-            except Exception:
-                conn.execute("ROLLBACK")
-                raise
-            else:
-                conn.execute("COMMIT")
+        with self.transaction() as conn:
+            for h in holdings:
+                updated = conn.execute(
+                    "UPDATE portfolio_holdings SET portfolio = ?, ticker = ?, company = ?, shares = ?, "
+                    "price_usd = ?, capital_usd = ?, fee_usd = ?, contributed_at = ?, current_price_usd = ? "
+                    "WHERE id = ? AND account_id = ?",
+                    (h.portfolio, h.ticker, h.company, h.shares, h.price_usd, h.capital_usd,
+                     h.fee_usd, h.contributed_at, h.current_price_usd, h.id, account_id),
+                )
+                if updated.rowcount != 1:
+                    raise PortfolioHoldingNotFoundError(f"Holding {h.id} no encontrada en '{account_id}'")
+            self._replace_movements(conn, account_id, movements)
+            self._backfill_transfer_links(conn)
 
     def update_holdings_current_prices(self, updates: dict[int, float]) -> None:
         """Upsert en batch de current_price_usd -- una única transacción
         (usado por RefreshHoldingPricesUseCase tras consultar yfinance)."""
-        with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                conn.executemany(
-                    "UPDATE portfolio_holdings SET current_price_usd = ? WHERE id = ?",
-                    [(price, holding_id) for holding_id, price in updates.items()],
-                )
-            except Exception:
-                conn.execute("ROLLBACK")
-                raise
-            else:
-                conn.execute("COMMIT")
+        with self.transaction() as conn:
+            conn.executemany(
+                "UPDATE portfolio_holdings SET current_price_usd = ? WHERE id = ?",
+                [(price, holding_id) for holding_id, price in updates.items()],
+            )
 
     def update_account(self, account: Account) -> None:
         with self._connect() as conn:
@@ -329,218 +339,29 @@ class SQLiteMovementRepository:
             if cur.rowcount == 0:
                 raise CashBudgetNotFoundError(f"Presupuesto {budget_id} no encontrado")
 
-    @staticmethod
-    def _saved_assistant_query(row) -> dict:
-        return {
-            "id": row[0],
-            "title": row[1],
-            "prompt": row[2],
-            "sql": row[3],
-            "scope": json.loads(row[4]),
-            "createdAt": row[5],
-        }
-
-    def list_saved_assistant_queries(self) -> list[dict]:
-        with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT id, title, prompt, sql, scope_json, created_at "
-                "FROM assistant_saved_queries ORDER BY created_at DESC, rowid DESC"
-            ).fetchall()
-        return [self._saved_assistant_query(row) for row in rows]
-
-    def get_saved_assistant_query(self, query_id: str) -> dict | None:
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT id, title, prompt, sql, scope_json, created_at "
-                "FROM assistant_saved_queries WHERE id = ?",
-                (query_id,),
-            ).fetchone()
-        return None if row is None else self._saved_assistant_query(row)
-
-    def save_assistant_query(self, title: str, prompt: str, sql: str, scope: dict) -> dict:
-        query_id = str(uuid.uuid4())
-        created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with self._connect() as conn:
-            conn.execute(
-                "INSERT INTO assistant_saved_queries (id, title, prompt, sql, scope_json, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (query_id, title, prompt, sql, json.dumps(scope, ensure_ascii=False), created_at),
-            )
-        return {
-            "id": query_id,
-            "title": title,
-            "prompt": prompt,
-            "sql": sql,
-            "scope": scope,
-            "createdAt": created_at,
-        }
-
-    @staticmethod
-    def _pending_assistant_query(row) -> dict:
-        return {
-            "id": row[0],
-            "title": row[1],
-            "prompt": row[2],
-            "sql": row[3],
-            "scope": json.loads(row[4]),
-            "mode": row[5],
-            "status": row[6],
-            "error": row[7],
-            "createdAt": row[8],
-            "expiresAt": row[9],
-        }
-
-    def record_pending_assistant_query(
-        self,
-        title: str,
-        prompt: str,
-        sql: str,
-        scope: dict,
-        mode: str,
-        status: str,
-    ) -> dict:
-        query_id = str(uuid.uuid4())
-        now = datetime.now(timezone.utc)
-        created_at = now.isoformat(timespec="seconds")
-        expires_at = (now + timedelta(hours=24)).isoformat(timespec="seconds")
-        with self._connect() as conn:
-            conn.execute("DELETE FROM assistant_pending_queries WHERE expires_at <= ?", (created_at,))
-            conn.execute(
-                "INSERT INTO assistant_pending_queries "
-                "(id, title, prompt, sql, scope_json, mode, status, created_at, expires_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    query_id,
-                    title,
-                    prompt,
-                    sql,
-                    json.dumps(scope, ensure_ascii=False),
-                    mode,
-                    status,
-                    created_at,
-                    expires_at,
-                ),
-            )
-        return {
-            "id": query_id,
-            "title": title,
-            "prompt": prompt,
-            "sql": sql,
-            "scope": scope,
-            "mode": mode,
-            "status": status,
-            "error": None,
-            "createdAt": created_at,
-            "expiresAt": expires_at,
-        }
-
-    def update_pending_assistant_query(self, query_id: str, status: str, error: str | None = None) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                "UPDATE assistant_pending_queries SET status = ?, error = ? WHERE id = ?",
-                (status, error, query_id),
-            )
-
-    def get_pending_assistant_query(self, query_id: str) -> dict | None:
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with self._connect() as conn:
-            conn.execute("DELETE FROM assistant_pending_queries WHERE expires_at <= ?", (now,))
-            row = conn.execute(
-                "SELECT id, title, prompt, sql, scope_json, mode, status, error, created_at, expires_at "
-                "FROM assistant_pending_queries WHERE id = ?",
-                (query_id,),
-            ).fetchone()
-        return None if row is None else self._pending_assistant_query(row)
-
-    def save_pending_assistant_query(self, query_id: str) -> dict | None:
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            conn.execute("DELETE FROM assistant_pending_queries WHERE expires_at <= ?", (now,))
-            row = conn.execute(
-                "SELECT id, title, prompt, sql, scope_json, mode, status, created_at "
-                "FROM assistant_pending_queries WHERE id = ?",
-                (query_id,),
-            ).fetchone()
-            if row is None:
-                conn.execute("COMMIT")
-                return None
-            if row[5] != "read" or row[6] != "executed":
-                conn.execute("ROLLBACK")
-                raise ValueError("Solo se pueden guardar consultas de lectura ejecutadas")
-            conn.execute(
-                "INSERT INTO assistant_saved_queries (id, title, prompt, sql, scope_json, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (row[0], row[1], row[2], row[3], row[4], row[7]),
-            )
-            conn.execute("DELETE FROM assistant_pending_queries WHERE id = ?", (query_id,))
-            conn.execute("COMMIT")
-        return self.get_saved_assistant_query(query_id)
-
-    def delete_saved_assistant_query(self, query_id: str) -> None:
-        with self._connect() as conn:
-            cursor = conn.execute(
-                "DELETE FROM assistant_saved_queries WHERE id = ?", (query_id,)
-            )
-            if cursor.rowcount == 0:
-                raise SavedAssistantQueryNotFoundError(
-                    f"Consulta guardada '{query_id}' no encontrada"
-                )
-
-    def rename_saved_assistant_query(self, query_id: str, title: str) -> dict:
-        with self._connect() as conn:
-            cursor = conn.execute(
-                "UPDATE assistant_saved_queries SET title = ? WHERE id = ?",
-                (title, query_id),
-            )
-            if cursor.rowcount == 0:
-                raise SavedAssistantQueryNotFoundError(
-                    f"Consulta guardada '{query_id}' no encontrada"
-                )
-            row = conn.execute(
-                "SELECT id, title, prompt, sql, scope_json, created_at "
-                "FROM assistant_saved_queries WHERE id = ?",
-                (query_id,),
-            ).fetchone()
-        return self._saved_assistant_query(row)
-
     def delete_account(self, account_id: str) -> None:
-        with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                conn.execute("DELETE FROM portfolio_holdings WHERE account_id = ?", (account_id,))
-                conn.execute("DELETE FROM movements WHERE account_id = ?", (account_id,))
-                conn.execute("DELETE FROM cash_budgets WHERE account_id = ?", (account_id,))
-                conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
-            except Exception:
-                conn.execute("ROLLBACK")
-                raise
-            else:
-                conn.execute("COMMIT")
+        with self.transaction() as conn:
+            conn.execute("DELETE FROM portfolio_holdings WHERE account_id = ?", (account_id,))
+            conn.execute("DELETE FROM movements WHERE account_id = ?", (account_id,))
+            conn.execute("DELETE FROM cash_budgets WHERE account_id = ?", (account_id,))
+            conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
 
     def create_account(self, account: Account, initial_movement: Movement | None = None) -> None:
         """Da de alta la cuenta y, si se pasa, su movimiento de saldo
         inicial -- en una única transacción, para no dejar una cuenta
         huérfana sin su Saldo Inicial si algo falla a mitad de camino."""
-        with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
+        with self.transaction() as conn:
+            conn.execute(
+                "INSERT INTO accounts (id, name, kind, currency, theme) VALUES (?, ?, ?, ?, ?)",
+                (account.id, account.name, account.kind.value, account.currency, account.theme),
+            )
+            if initial_movement is not None:
+                m = initial_movement
                 conn.execute(
-                    "INSERT INTO accounts (id, name, kind, currency, theme) VALUES (?, ?, ?, ?, ?)",
-                    (account.id, account.name, account.kind.value, account.currency, account.theme),
+                    "INSERT INTO movements (id, account_id, occurred_at, type, concept, amount, balance) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        str(m.id), m.account_id, m.occurred_at.strftime(_DATE_FORMAT),
+                        m.type, m.concept, m.amount, m.balance,
+                    ),
                 )
-                if initial_movement is not None:
-                    m = initial_movement
-                    conn.execute(
-                        "INSERT INTO movements (id, account_id, occurred_at, type, concept, amount, balance) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (
-                            str(m.id), m.account_id, m.occurred_at.strftime(_DATE_FORMAT),
-                            m.type, m.concept, m.amount, m.balance,
-                        ),
-                    )
-            except Exception:
-                conn.execute("ROLLBACK")
-                raise
-            else:
-                conn.execute("COMMIT")

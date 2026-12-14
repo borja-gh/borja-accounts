@@ -1,3 +1,5 @@
+from .atomic import atomic_write
+
 import pandas as pd
 
 from domain.entities import Movement
@@ -19,6 +21,7 @@ class UpdatePortfolioHoldingUseCase:
         self.repository = repository
         self.ledger = ledger
 
+    @atomic_write
     def execute(self, account_id: str, holding_id: int, data: dict) -> dict:
         holdings = self.repository.list_portfolio_holdings(account_id)
         holding = next((h for h in holdings if h.id == holding_id), None)

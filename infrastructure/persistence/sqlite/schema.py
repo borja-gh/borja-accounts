@@ -1,3 +1,5 @@
+from .agent_schema import AGENT_SCHEMA
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     id TEXT NOT NULL PRIMARY KEY,
@@ -65,43 +67,10 @@ CREATE TABLE IF NOT EXISTS cash_budgets (
 
 CREATE INDEX IF NOT EXISTS idx_cash_budgets_account ON cash_budgets(account_id);
 
-CREATE TABLE IF NOT EXISTS assistant_saved_queries (
-    id TEXT NOT NULL PRIMARY KEY,
-    title TEXT NOT NULL,
-    prompt TEXT NOT NULL,
-    sql TEXT NOT NULL,
-    scope_json TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_assistant_saved_queries_created
-    ON assistant_saved_queries(created_at DESC);
-
-CREATE TABLE IF NOT EXISTS assistant_pending_queries (
-    id TEXT NOT NULL PRIMARY KEY,
-    title TEXT NOT NULL,
-    prompt TEXT NOT NULL,
-    sql TEXT NOT NULL,
-    scope_json TEXT NOT NULL,
-    mode TEXT NOT NULL CHECK (mode IN ('read', 'write')),
-    status TEXT NOT NULL CHECK (status IN ('executing', 'executed', 'failed', 'confirmation_required')),
-    error TEXT,
-    created_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_assistant_pending_queries_expires
-    ON assistant_pending_queries(expires_at);
-
-CREATE TABLE IF NOT EXISTS assistant_preferences (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    startup_mode TEXT NOT NULL CHECK (startup_mode IN ('enabled', 'disabled', 'ask')),
-    project TEXT NOT NULL
-);
 """
 
 def ensure_schema(conn):
-    conn.executescript(SCHEMA)
+    conn.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + AGENT_SCHEMA)
     columns = {row[1] for row in conn.execute("PRAGMA table_info(accounts)")}
     if "cash_override" in columns:
         # Snapshot manual de efectivo, sustituido por el Saldo derivado del

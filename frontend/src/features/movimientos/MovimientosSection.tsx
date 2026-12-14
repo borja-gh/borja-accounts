@@ -21,7 +21,7 @@ interface Props {
 
 export function MovimientosSection({ account, kind, currency, data, visiblePanels, onDataChanged }: Props) {
   const [search, setSearch] = useState<MovSearch>(EMPTY_SEARCH);
-  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editingMovement, setEditingMovement] = useState<Movement | null>(null);
   const formRef = useRef<AddMovementFormHandle>(null);
   const formSectionRef = useRef<HTMLDivElement>(null);
   const showToast = useToast();
@@ -50,7 +50,7 @@ export function MovimientosSection({ account, kind, currency, data, visiblePanel
     if (!row || row.Tipo === 'Saldo Inicial') return;
     if (!window.confirm(`¿Borrar este movimiento?\n\n${fd(row.Fecha)} · ${row.Tipo} · ${row.Concepto} · ${money(row.Total, currency)}\n\nSi es una transferencia, también se borrará la otra cuenta.`)) return;
     try {
-      const result = await deleteMovement(account, idx);
+      const result = await deleteMovement(account, idx, row._etag);
       if (!result.ok) {
         showToast(result.error || 'Error al borrar', 'err');
         return;
@@ -77,7 +77,7 @@ export function MovimientosSection({ account, kind, currency, data, visiblePanel
             currency={currency}
             onFilterByConcept={(concepto) => setSearch((s) => ({ ...s, concepto }))}
             onDuplicate={canAddMovement ? handleDuplicate : undefined}
-            onEdit={setEditingIdx}
+            onEdit={(idx) => setEditingMovement(data.find((row) => row._idx === idx) ?? null)}
             onDelete={handleDelete}
           />
         </div>
@@ -100,12 +100,12 @@ export function MovimientosSection({ account, kind, currency, data, visiblePanel
       )}
 
       <EditMovementModal
-        idx={editingIdx}
+        row={editingMovement}
         account={account}
         kind={kind}
         currency={currency}
         data={data}
-        onClose={() => setEditingIdx(null)}
+        onClose={() => setEditingMovement(null)}
         onSaved={afterMutation}
       />
     </div>

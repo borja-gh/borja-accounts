@@ -1,6 +1,6 @@
 # borja-accounts
 
-Panel financiero personal local de un único usuario. No tiene autenticación ni se expone fuera de `localhost`.
+Panel financiero personal de un único usuario. La interfaz y la administración son locales. La API de integración valida tokens con permisos por cuenta y puede publicarse bajo demanda mediante Tailscale Funnel.
 
 ## Fuente de verdad
 
@@ -41,9 +41,7 @@ Regla de dependencias: `domain` no importa `application` ni `infrastructure`; `a
 ## Fuera de alcance actual
 
 - No hay integración IBKR/Client Portal Gateway, `BrokerGateway`, órdenes ni trading.
-- No hay multiusuario, autenticación, Postgres, colas, cache, CQRS ni event sourcing.
-- El asistente usa `gemini-3.8-flash` con function calling iterativo y un máximo de 20 llamadas por petición. SQLite valida y ejecuta cada SQL dentro del scope; el frontend expone la respuesta Markdown y cada consulta con su propio ID y descripción, sin agruparlas bajo una consulta padre. Las lecturas ejecutadas se guardan individualmente y se reejecutan sin llamada al LLM. Las escrituras requieren confirmación explícita y no se guardan para reejecución. No dar al modelo permisos fuera del modo y scope recibidos.
-- El asistente tiene una preferencia global de arranque en SQLite: activar por defecto, desactivado o preguntar al abrir la aplicación tras cada arranque. La UI permite guardar el proyecto de Vertex AI y activar o desactivar la sesión sin reiniciar ni modificar esa preferencia. ADC se valida únicamente cuando se solicita activar; los fallos mantienen operativo el producto básico. No se almacenan credenciales ni se inicia un login automáticamente. `ACCOUNTS_ASSISTANT_ENABLED=0|1` fuerza la decisión inicial del proceso; `GET /api/assistant/status` expone el estado y la configuración.
+- No hay multiusuario, Postgres, colas, cache, CQRS ni event sourcing.
 
 ## Backlog vigente
 
@@ -120,7 +118,7 @@ Español en reportes y documentación, inglés en código. Mensajes breves con h
 <!-- BEGIN OpenRig MANAGED BLOCK: accounts-team-shared:mission -->
 # Misión del equipo
 
-Preparar borja-accounts para que otra persona pueda instalar, arrancar, actualizar y usar una beta local en macOS y Linux con un onboarding claro. Preparar su distribución en GitHub bajo licencia MIT. La aplicación sigue siendo local, de un único usuario, sin autenticación y ligada a loopback.
+Preparar borja-accounts para que otra persona pueda instalar, arrancar, actualizar y usar una beta local en macOS y Linux con un onboarding claro. Preparar su distribución en GitHub bajo licencia MIT. El panel de un único usuario y su administración están ligados a loopback. La integración autenticada tiene un listener separado para publicarla bajo demanda.
 
 ## Contexto obligatorio
 
@@ -131,7 +129,7 @@ Lee `AGENTS.md`, `README.md`, `tests/README.md`, `docs/info/BACKLOG.md`, `run.sh
 - Elegir y documentar una vía simple de distribución para la beta; priorizar el clon y un launcher portable si cubren el objetivo. No incorporar Electron, servicios del sistema, Docker obligatorio ni instaladores por plataforma sin una necesidad demostrada y acuerdo del supervisor.
 - Establecer una matriz explícita de sistemas, arquitecturas y versiones de Python, Node y shell soportadas, justificada por dependencias y pruebas. No prometer compatibilidad con cualquier Linux ni con arquitecturas no probadas.
 - Facilitar requisitos, instalación reproducible desde lockfiles, primer arranque, parada, actualización, ubicación de datos y recuperación. Mantener venvs fuera del repositorio según `AGENTS.md`.
-- Arrancar el producto básico sin Google Cloud CLI, ADC, proyecto de Vertex ni claves. La activación del asistente es opcional, explícita y explica qué resultados de consultas salen hacia el proveedor. No cambiar el modelo del asistente como parte de esta misión.
+- Arrancar el producto local sin credenciales ni servicios de IA.
 - Ofrecer un primer uso coherente desde una base vacía: crear cuenta CASH o INVESTMENT, elegir divisa y registrar el primer movimiento. Importar datos es opcional; nunca cargar datos personales o demo sin una decisión del usuario.
 - Tratar dependencias ausentes, rutas con espacios, ejecuciones desde otra carpeta, puerto ocupado, ausencia de navegador o escritorio, terminal no interactiva, interrupción y reinicio con mensajes accionables.
 - Preparar licencia MIT, contribución, versión beta coherente, notas de release, CI macOS/Linux y artefactos reproducibles cuando la vía de distribución los requiera. Identificar titular de copyright a partir del repositorio o consultarlo si no está definido; no inventarlo.
@@ -139,7 +137,7 @@ Lee `AGENTS.md`, `README.md`, `tests/README.md`, `docs/info/BACKLOG.md`, `run.sh
 ## Criterios de aceptación
 
 - [ ] Clon limpio: instalación y arranque siguiendo solamente la documentación publicada, con lockfiles respetados y sin datos privados.
-- [ ] Producto básico operativo sin `gcloud` ni credenciales; asistente habilitable de forma explícita y fallo de autenticación tratado de forma comprensible.
+- [ ] Producto local operativo sin credenciales ni servicios de IA.
 - [ ] Primer uso verificado en navegador: base vacía, alta de cuenta y primer movimiento con datos sintéticos.
 - [ ] Actualización y reinicio conservan cuentas, movimientos y configuración; procedimiento de copia y recuperación probado con una base temporal.
 - [ ] Servicio accesible en `127.0.0.1:8001`, sin exposición a la red; frontend compilado y servido por FastAPI.

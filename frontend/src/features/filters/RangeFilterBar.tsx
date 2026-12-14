@@ -24,6 +24,9 @@ export function RangeFilterBar({
   const now = new Date();
   const previousMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   const previousYm = `${previousMonth.getFullYear()}-${String(previousMonth.getMonth() + 1).padStart(2, '0')}`;
+  const firstYear = data.reduce((year, movement) => Math.min(year, Number(movement.Fecha.slice(0, 4))), previousMonth.getFullYear());
+  const lastYear = data.reduce((year, movement) => Math.max(year, Number(movement.Fecha.slice(0, 4))), now.getFullYear());
+  const years = Array.from({ length: lastYear - firstYear + 1 }, (_, index) => String(firstYear + index));
   const options: RangeOption[] = historicalAndRecentMonthsOnly
     ? [
       { label: allLabel, type: 'all' },
@@ -49,7 +52,16 @@ export function RangeFilterBar({
           </button>
         );
       })}
-      {!historicalAndRecentMonthsOnly && (
+      {historicalAndRecentMonthsOnly ? (
+        <MonthRangeChip
+          key={filter.type}
+          active={filter.type === 'custom' && filter.fromYm !== previousYm}
+          fromYm={filter.fromYm}
+          singleMonth
+          years={years}
+          onApply={(month) => onChange({ type: 'custom', fromYm: month, toYm: month })}
+        />
+      ) : (
         <MonthRangeChip
           key={filter.type}
           active={filter.type === 'custom'}
