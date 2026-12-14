@@ -61,6 +61,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 set -m
 uv run --frozen uvicorn app.main:app --host 127.0.0.1 --port 8001 &

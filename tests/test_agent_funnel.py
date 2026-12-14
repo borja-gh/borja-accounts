@@ -411,7 +411,7 @@ def test_unready_api_never_reaches_funnel(session, monkeypatch, capsys):
     assert not any(call["args"][0] == "funnel" for call in session["calls"]())
 
 
-@pytest.mark.parametrize("stop_signal", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("stop_signal", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
 @pytest.mark.parametrize("stage", ["published", "verifying"])
 def test_supervisor_signal_releases_foreground_and_api(session, monkeypatch, stop_signal, stage):
     monkeypatch.setenv("SHIM_MODE", "hold" if stage == "published" else "hold-verifying")
