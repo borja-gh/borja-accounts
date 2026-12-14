@@ -30,6 +30,7 @@ case "$db_path" in
   /*) resolved_db_path="$db_path" ;;
   *) resolved_db_path="$ROOT_DIR/$db_path" ;;
 esac
+export BORJA_ACCOUNTS_DB="$resolved_db_path"
 
 printf 'Aplicación: %s\n' "http://127.0.0.1:8001"
 printf 'Base de datos: %s\n' "$resolved_db_path"
@@ -41,10 +42,15 @@ uv sync --frozen --python 3.13
 
 URL="http://127.0.0.1:8001"
 server_pid=
+funnel_pid=
 
 cleanup() {
   status=$?
   trap - EXIT INT TERM
+  if [ -n "${funnel_pid:-}" ]; then
+    kill -TERM -- "-$funnel_pid" 2>/dev/null || true
+    wait "$funnel_pid" 2>/dev/null || true
+  fi
   if [ -n "${server_pid:-}" ]; then
     kill -TERM -- "-$server_pid" 2>/dev/null || true
     wait "$server_pid" 2>/dev/null || true
@@ -77,6 +83,23 @@ done
 if [ "$attempt" -eq 50 ]; then
   printf '%s\n' "El servidor no respondió en $URL. Revisa el error anterior." >&2
   exit 1
+fi
+
+if [ -t 0 ]; then
+  printf '\n%s' "¿Publicar la API de agentes en Internet con Tailscale Funnel durante esta ejecución? [s/N] "
+  funnel_answer=
+  if IFS= read -r funnel_answer; then
+    case "$funnel_answer" in
+      s|S|si|sí|SI|SÍ|y|Y|yes|YES)
+        set -m
+        uv run --frozen python scripts/agent_funnel.py </dev/null &
+        funnel_pid=$!
+        set +m
+        ;;
+    esac
+  else
+    printf '\n'
+  fi
 fi
 
 if [ "${ACCOUNTS_OPEN_BROWSER:-1}" != 0 ]; then

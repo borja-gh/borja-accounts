@@ -1,5 +1,7 @@
 import json
 import os
+import pty
+import select
 import signal
 import socket
 import subprocess
@@ -63,11 +65,14 @@ if name == "uname":
     sys.exit(0)
 
 if name == "uv" and args[:2] == ["run", "--frozen"]:
+    if args[2] == "python" and os.environ.get("FAKE_FUNNEL_EXIT"):
+        sys.exit(int(os.environ["FAKE_FUNNEL_EXIT"]))
     if os.environ.get("FAKE_SERVER_MODE") == "block":
-        with open(os.environ["FAKE_SERVER_PID"], "w", encoding="utf-8") as pid_file:
+        suffix = ".funnel" if args[2] == "python" else ""
+        with open(os.environ["FAKE_SERVER_PID"] + suffix, "w", encoding="utf-8") as pid_file:
             pid_file.write(str(os.getpid()))
         server_code = "import subprocess,sys,time; child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(300)']); open(sys.argv[1],'w').write(str(child.pid)); time.sleep(300)"
-        server = subprocess.Popen([sys.executable, "-c", server_code, os.environ["FAKE_WORKER_PID"]])
+        server = subprocess.Popen([sys.executable, "-c", server_code, os.environ["FAKE_WORKER_PID"] + suffix])
         try:
             server.wait()
         except KeyboardInterrupt:
@@ -248,3 +253,87 @@ def test_sigint_stops_and_waits_for_server_child(launcher_env):
         if process.poll() is None:
             process.kill()
             process.wait(timeout=3)
+
+
+@pytest.mark.parametrize("answer, publishes, helper_failure", [
+    (b"\n", False, False), (b"n\n", False, False), (b"\x04", False, False),
+    (b"s\n", True, False), (b"s\n", False, True),
+])
+def test_funnel_requires_explicit_tty_opt_in_and_is_cleaned_up(launcher_env, answer, publishes, helper_failure):
+    env = launcher_env["env"].copy()
+    env["FAKE_SERVER_MODE"] = "block"
+    if helper_failure:
+        env["FAKE_FUNNEL_EXIT"] = "77"
+    master, slave = pty.openpty()
+    process = subprocess.Popen(
+        ["/bin/bash", str(launcher_env["project"] / "run.sh")],
+        cwd=launcher_env["caller"], env=env, stdin=slave,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+    )
+    os.close(slave)
+    output = b""
+    try:
+        deadline = time.monotonic() + 10
+        while b"[s/N]" not in output and time.monotonic() < deadline:
+            if select.select([process.stdout], [], [], 0.1)[0]:
+                chunk = os.read(process.stdout.fileno(), 4096)
+                if not chunk:
+                    break
+                output += chunk
+        assert b"[s/N]" in output
+        calls = command_log(launcher_env)
+        assert any(call["name"] == "curl" for call in calls)
+        assert not any("scripts/agent_funnel.py" in call["args"] for call in calls)
+        os.write(master, answer)
+        helper_pid = Path(str(launcher_env["pid"]) + ".funnel")
+        helper_worker = Path(str(launcher_env["worker_pid"]) + ".funnel")
+        deadline = time.monotonic() + (5 if publishes else 0.3)
+        while time.monotonic() < deadline:
+            if publishes and helper_pid.exists() and helper_worker.exists():
+                break
+            time.sleep(0.05)
+        assert helper_pid.exists() == publishes
+        assert any("scripts/agent_funnel.py" in call["args"] for call in command_log(launcher_env)) == (publishes or helper_failure)
+        assert process.poll() is None
+        os.kill(process.pid, signal.SIGTERM)
+        rest, stderr = process.communicate(timeout=10)
+        assert process.returncode == 143, stderr
+        assert (output + rest).count(b"[s/N]") == 1
+        pid_files = [launcher_env["pid"], launcher_env["worker_pid"]]
+        if publishes:
+            pid_files += [helper_pid, helper_worker]
+        for pid_file in pid_files:
+            pid = int(pid_file.read_text())
+            deadline = time.monotonic() + 3
+            while process_is_running(pid) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert not process_is_running(pid)
+    finally:
+        os.close(master)
+        if process.poll() is None:
+            process.send_signal(signal.SIGTERM)
+            process.communicate(timeout=10)
+
+
+def test_piped_yes_does_not_opt_in_without_tty(launcher_env):
+    result = subprocess.run(
+        ["/bin/bash", str(launcher_env["project"] / "run.sh")],
+        cwd=launcher_env["caller"], env=launcher_env["env"],
+        input="s\n", capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "[s/N]" not in result.stdout
+    assert not any("scripts/agent_funnel.py" in call["args"] for call in command_log(launcher_env))
+
+
+@pytest.mark.parametrize("database", [None, "data with spaces/synthetic.sqlite3"])
+def test_database_path_is_exported_once_for_all_servers(launcher_env, database):
+    if database is None:
+        launcher_env["env"].pop("BORJA_ACCOUNTS_DB")
+        expected = launcher_env["project"] / "accounts.db"
+    else:
+        launcher_env["env"]["BORJA_ACCOUNTS_DB"] = database
+        expected = launcher_env["project"] / database
+    result = run_launcher(launcher_env)
+    assert result.returncode == 0, result.stderr
+    assert all(call["database"] == str(expected) for call in command_log(launcher_env) if call["name"] == "uv")
