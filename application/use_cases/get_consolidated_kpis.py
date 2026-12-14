@@ -2,7 +2,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from domain.exceptions import FxRateUnavailableError, InvalidAmountError
-from domain.services.consolidated_kpi import Flows, account_flows, build_consolidated, period_predicates
+from domain.services.consolidated_kpi import Flows, account_flows, build_consolidated, historical_window, period_predicates
+from domain.services.period_filter import month_start
 
 TZ = ZoneInfo("Europe/Madrid")
 SUPPORTED_CURRENCIES = ("EUR", "USD")
@@ -22,7 +23,11 @@ class GetConsolidatedKPIsUseCase:
         if target not in SUPPORTED_CURRENCIES:
             raise InvalidAmountError("Solo se consolida en EUR o USD")
 
-        curr_in, prev_in = period_predicates(kpi_type, reference.astimezone(TZ), custom_range)
+        reference_local = reference.astimezone(TZ)
+        curr_in, prev_in = period_predicates(kpi_type, reference_local, custom_range)
+        accounts = [(account, list(self.repository.load(account.id))) for account in self.repository.list_accounts()]
+        first_ym = min((m.occurred_at.strftime("%Y-%m") for _, movements in accounts for m in movements), default=None)
+        window = historical_window(kpi_type, reference_local, first_ym, custom_range)
         rates: dict[str, float] = {}
 
         def rate_to_target(source: str) -> float:
@@ -37,10 +42,15 @@ class GetConsolidatedKPIsUseCase:
 
         curr_total = Flows()
         prev_total = Flows()
-        for account in self.repository.list_accounts():
-            movements = list(self.repository.load(account.id))
+        historical_total = Flows()
+        for account, movements in accounts:
             rate = rate_to_target(account.currency)
             curr_total = curr_total + account_flows(account.kind, movements, curr_in).scaled(rate)
             prev_total = prev_total + account_flows(account.kind, movements, prev_in).scaled(rate)
+            if window:
+                from_ym, end_ym, _ = window
+                historical_total = historical_total + account_flows(
+                    account.kind, movements, lambda s: month_start(from_ym) <= s < month_start(end_ym),
+                ).scaled(rate)
 
-        return build_consolidated(target, curr_total, prev_total)
+        return build_consolidated(target, curr_total, prev_total, historical_total, window)

@@ -54,6 +54,32 @@ def period_predicates(kpi_type: str, reference_local, custom_range: str | None =
     return (lambda s: s[:7] == m_key), (lambda s: s[:7] == pm_key)
 
 
+def historical_window(kpi_type: str, reference_local, first_ym: str | None, custom_range: str | None = None) -> tuple[str, str, int] | None:
+    if first_ym is None:
+        return None
+    current_ym = month_key(reference_local, 0)
+    if kpi_type == "custom":
+        end_ym, to_ym = parse_custom_range(custom_range)
+        width = months_between(end_ym, to_ym)
+    elif kpi_type == "trimestre":
+        end_ym = natural_quarter_window(reference_local)[0][:7]
+        width = 3
+    elif kpi_type == "año":
+        end_ym = f"{reference_local.year:04d}-01"
+        width = 12
+    else:
+        end_ym = current_ym
+        width = 1
+    if end_ym > current_ym:
+        unfinished_months = months_between(current_ym, end_ym) - 1
+        end_ym = shift_ym(end_ym, -((unfinished_months + width - 1) // width) * width)
+    covered_months = months_between(first_ym, end_ym) - 1
+    if covered_months <= 0:
+        return None
+    periods = (covered_months + width - 1) // width
+    return shift_ym(end_ym, -periods * width), end_ym, periods
+
+
 def _fecha(m: Movement) -> str:
     return m.occurred_at.strftime("%Y-%m-%d %H:%M:%S")
 
@@ -94,6 +120,19 @@ def _r2(value: float) -> float:
 
 
 @dataclass
+class HistoricalAverage:
+    periods: int
+    from_ym: str
+    to_ym: str
+    ingresos: float
+    gastos: float
+    balance: float
+    ingresos_delta: float
+    gastos_delta: float
+    balance_delta: float
+
+
+@dataclass
 class ConsolidatedKPIs:
     currency: str
     ingresos: float
@@ -104,17 +143,31 @@ class ConsolidatedKPIs:
     ingresos_delta: float
     gastos_delta: float
     balance_delta: float
+    historical_average: HistoricalAverage | None
 
 
-def build_consolidated(currency: str, curr: Flows, prev: Flows) -> ConsolidatedKPIs:
+def build_consolidated(currency: str, curr: Flows, prev: Flows, historical: Flows, window: tuple[str, str, int] | None) -> ConsolidatedKPIs:
     ingresos = curr.ingresos_cash + curr.ingresos_pnl
     prev_ingresos = prev.ingresos_cash + prev.ingresos_pnl
     balance = ingresos - curr.gastos
     prev_balance = prev_ingresos - prev.gastos
+    average = None
+    if window:
+        from_ym, end_ym, periods = window
+        average_ingresos = (historical.ingresos_cash + historical.ingresos_pnl) / periods
+        average_gastos = historical.gastos / periods
+        average_balance = average_ingresos - average_gastos
+        average = HistoricalAverage(
+            periods=periods, from_ym=from_ym, to_ym=shift_ym(end_ym, -1),
+            ingresos=_r2(average_ingresos), gastos=_r2(average_gastos), balance=_r2(average_balance),
+            ingresos_delta=_r2(ingresos - average_ingresos), gastos_delta=_r2(curr.gastos - average_gastos),
+            balance_delta=_r2(balance - average_balance),
+        )
     return ConsolidatedKPIs(
         currency=currency,
         ingresos=_r2(ingresos), ingresos_cash=_r2(curr.ingresos_cash), ingresos_pnl=_r2(curr.ingresos_pnl),
         gastos=_r2(curr.gastos), balance=_r2(balance),
         ingresos_delta=_r2(ingresos - prev_ingresos), gastos_delta=_r2(curr.gastos - prev.gastos),
         balance_delta=_r2(balance - prev_balance),
+        historical_average=average,
     )

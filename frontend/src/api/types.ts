@@ -16,6 +16,17 @@ export interface ConsolidatedKpis {
   ingresosDelta: Delta;
   gastosDelta: Delta;
   balanceDelta: Delta;
+  historicalAverage: {
+    periods: number;
+    fromYm: string;
+    toYm: string;
+    ingresos: number;
+    gastos: number;
+    balance: number;
+    ingresosDelta: Delta;
+    gastosDelta: Delta;
+    balanceDelta: Delta;
+  } | null;
 }
 
 export interface KpiPeriodFilter {

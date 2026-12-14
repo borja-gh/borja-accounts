@@ -14,6 +14,7 @@ function yearOptions(): string[] {
 interface MonthInputProps {
   value: string;
   onChange: (value: string) => void;
+  years?: string[];
 }
 
 // Dos <select> (mes + año) en vez de <input type="month"> -- el value
@@ -21,14 +22,13 @@ interface MonthInputProps {
 // "2026-03" (ver logs), y el 400 resultante rompía el front porque
 // KpiDelta leía delta.diff de un payload de error. Un <select> no admite
 // ese formato ambiguo y funciona igual en cualquier navegador.
-function MonthInput({ value, onChange }: MonthInputProps) {
+function MonthInput({ value, onChange, years = yearOptions() }: MonthInputProps) {
   const [year = '', month = ''] = value ? value.split('-') : [];
-  const years = yearOptions();
   const currentYear = String(new Date().getFullYear());
 
   return (
     <div className="month-input-wrap">
-      <select value={month} onChange={(e) => onChange(`${year || currentYear}-${e.target.value}`)}>
+      <select aria-label="Mes" value={month} onChange={(e) => onChange(`${year || currentYear}-${e.target.value}`)}>
         <option value="" disabled>
           Mes
         </option>
@@ -38,7 +38,7 @@ function MonthInput({ value, onChange }: MonthInputProps) {
           </option>
         ))}
       </select>
-      <select value={year} onChange={(e) => onChange(`${e.target.value}-${month || '01'}`)}>
+      <select aria-label="Año" value={year} onChange={(e) => onChange(`${e.target.value}-${month || '01'}`)}>
         <option value="" disabled>
           Año
         </option>
@@ -56,6 +56,8 @@ interface Props {
   active: boolean;
   fromYm?: string;
   toYm?: string;
+  singleMonth?: boolean;
+  years?: string[];
   onApply: (fromYm: string, toYm: string) => void;
 }
 
@@ -64,7 +66,7 @@ interface Props {
 // aplicaban en cada tecla (UX confusa: refetch a mitad de selección).
 // Compartido entre RangeFilterBar (gráficos/rankings) y PeriodSelector
 // (KPIs), que necesitan el mismo control de rango libre por separado.
-export function MonthRangeChip({ active, fromYm, toYm, onApply }: Props) {
+export function MonthRangeChip({ active, fromYm, toYm, singleMonth = false, years, onApply }: Props) {
   const [open, setOpen] = useState(false);
   const [draftFrom, setDraftFrom] = useState(fromYm ?? '');
   const [draftTo, setDraftTo] = useState(toYm ?? '');
@@ -87,35 +89,39 @@ export function MonthRangeChip({ active, fromYm, toYm, onApply }: Props) {
   }, [open]);
 
   function openPopover() {
-    setDraftFrom(fromYm ?? '');
+    const now = new Date();
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    setDraftFrom(fromYm ?? (singleMonth ? currentMonth : ''));
     setDraftTo(toYm ?? '');
     setOpen(true);
   }
 
   function apply() {
-    if (!draftFrom || !draftTo || draftFrom > draftTo) return;
-    onApply(draftFrom, draftTo);
+    if (!canApply) return;
+    onApply(draftFrom, singleMonth ? draftFrom : draftTo);
     setOpen(false);
   }
 
-  const canApply = !!draftFrom && !!draftTo && draftFrom <= draftTo;
-  const label = active && fromYm && toYm ? `${monthLabel(fromYm)} — ${monthLabel(toYm)}` : 'Personalizado';
+  const canApply = !!draftFrom && (singleMonth || (!!draftTo && draftFrom <= draftTo));
+  const label = singleMonth
+    ? active && fromYm ? monthLabel(fromYm) : 'Elegir mes'
+    : active && fromYm && toYm ? `${monthLabel(fromYm)} — ${monthLabel(toYm)}` : 'Personalizado';
 
   return (
     <div className="range-popover-wrap" ref={wrapRef}>
-      <button className={`fbtn ${active ? 'active' : ''}`} onClick={() => (open ? setOpen(false) : openPopover())}>
+      <button className={`fbtn ${active ? 'active' : ''}`} aria-expanded={open} onClick={() => (open ? setOpen(false) : openPopover())}>
         {label}
       </button>
       {open && (
         <div className="range-popover">
           <div className="range-popover-row">
-            <label>Desde</label>
-            <MonthInput value={draftFrom} onChange={setDraftFrom} />
+            <label>{singleMonth ? 'Mes y año' : 'Desde'}</label>
+            <MonthInput value={draftFrom} onChange={setDraftFrom} years={years} />
           </div>
-          <div className="range-popover-row">
+          {!singleMonth && <div className="range-popover-row">
             <label>Hasta</label>
             <MonthInput value={draftTo} onChange={setDraftTo} />
-          </div>
+          </div>}
           <div className="range-popover-actions">
             <button className="btn btn-ghost btn-compact" onClick={() => setOpen(false)}>
               Cancelar
