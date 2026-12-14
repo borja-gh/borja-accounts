@@ -54,6 +54,26 @@ class AgentIntegration:
             can_update = "movements:update" in self.tokens.grants(token_id)[account_id]
             return self._movement(self._find(account_id, movement_id)[1], can_update)
 
+    def concepts(self, secret, account_id, movement_type):
+        with self.repository.transaction(write=False):
+            self.tokens.authorize(secret, account_id, "movements:read")
+            catalog: dict[str, dict[str, set[str]]] = {}
+            for movement in self.repository.load(account_id):
+                if movement.transfer_link_id is not None or movement.type == "Transferencia":
+                    continue
+                if movement_type is not None and movement.type != movement_type:
+                    continue
+                subconcepts = catalog.setdefault(movement.type, {}).setdefault(movement.concept, set())
+                if movement.subconcept:
+                    subconcepts.add(movement.subconcept)
+            return [
+                {"type": kind, "concepts": [
+                    {"concept": concept, "subconcepts": sorted(subconcepts)}
+                    for concept, subconcepts in sorted(concepts.items())
+                ]}
+                for kind, concepts in sorted(catalog.items())
+            ]
+
     def _find(self, account_id, movement_id):
         for idx, movement in enumerate(self.repository.load(account_id)):
             if movement.id == movement_id:

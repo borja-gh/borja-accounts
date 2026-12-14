@@ -59,6 +59,16 @@ class MovementReceipt(BaseModel):
     version: str
 
 
+class MovementConcept(BaseModel):
+    concept: str
+    subconcepts: list[str]
+
+
+class MovementConceptsByType(BaseModel):
+    type: str
+    concepts: list[MovementConcept]
+
+
 class BalanceResponse(BaseModel):
     account_id: str
     currency: str
@@ -197,6 +207,14 @@ def create_agent_api(repository):
              responses={200: {"headers": ETAG_HEADER}})
     def movement(account_id: str, movement_id: UUID, token: Secret, response: Response):
         return receipt(response, integration.movement(token, account_id, movement_id))
+
+    @api.get("/accounts/{account_id}/concepts", operation_id="listMovementConcepts",
+             response_model=list[MovementConceptsByType])
+    def concepts(account_id: str, token: Secret, type: str | None = None):
+        """Lista conceptos y subconceptos del histórico por tipo. Requiere movements:read en la cuenta.
+        El filtro type es exacto. Los movimientos de transferencia se excluyen.
+        """
+        return integration.concepts(token, account_id, type)
 
     @api.get("/accounts/{account_id}/balance", operation_id="getAccountBalance", response_model=BalanceResponse)
     def balance(account_id: str, token: Secret):

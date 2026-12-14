@@ -32,7 +32,7 @@ la operación.
 
 | Permiso | Superficie |
 | --- | --- |
-| `movements:read` | Listado y consulta de movimientos persistidos |
+| `movements:read` | Listado y consulta de movimientos persistidos y de sus conceptos y subconceptos |
 | `movements:create` | Alta de movimientos ordinarios |
 | `movements:update` | Edición parcial de un movimiento ordinario |
 | `balances:read` | Saldo de una cuenta |
@@ -49,6 +49,7 @@ saldos, temas ni configuración del propietario.
 | GET | `/accounts` | Cuentas concedidas y permisos |
 | GET | `/accounts/{account_id}/movements` | `items`, `total`, `offset`, `limit` |
 | GET | `/accounts/{account_id}/movements/{uuid}` | Movimiento y cabecera `ETag` |
+| GET | `/accounts/{account_id}/concepts` | Conceptos y subconceptos únicos agrupados por tipo |
 | GET | `/accounts/{account_id}/balance` | `account_id`, `currency`, `balance` |
 | GET | `/accounts/{account_id}/expenses` | Gasto neto total y por concepto |
 
@@ -57,6 +58,13 @@ El listado admite `offset >= 0`, `limit` entre 1 y 200 (default 50),
 son exactos; las fechas son inclusivas. El orden es cronológico estable,
 incluyendo microsegundos. Los informes de gastos aceptan las mismas
 fechas y calculan `Gasto - Devolución` mediante la regla de dominio.
+
+El catálogo de conceptos consulta todo el histórico de la cuenta y admite
+el filtro exacto `type`. Cada grupo tiene la forma
+`{type, concepts: [{concept, subconcepts: [string]}]}`. Los movimientos
+sin subconcepto aportan su concepto y los valores nulos se omiten de
+`subconcepts`. El catálogo excluye las transferencias y sus movimientos
+enlazados. Si el tipo solicitado no tiene conceptos, devuelve `[]`.
 
 Las fechas de movimientos y filtros son fechas y horas locales sin zona
 horaria, entre 1900 y 2200. El formato ISO con microsegundos conserva la

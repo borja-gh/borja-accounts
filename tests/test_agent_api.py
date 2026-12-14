@@ -99,7 +99,7 @@ def test_scoped_accounts_and_operation_permissions(api):
     assert [a["id"] for a in result] == ["cash"]
     assert "balance" not in result[0]
     assert set(result[0]["permissions"]) == PERMISSIONS
-    for path in ["movements", "balance", "expenses"]:
+    for path in ["movements", "concepts", "balance", "expenses"]:
         assert client.get("/api/v1/accounts/other/" + path).status_code == 403
         assert client.get("/api/v1/accounts/missing/" + path).status_code == 403
     token = AgentTokenRepository(repository).issue(
@@ -174,6 +174,52 @@ def test_filters_individual_and_expenses_are_read_only(api):
     assert client.get("/api/v1/accounts/cash/balance").json()["balance"] == -7
     assert client.get("/api/v1/accounts/cash/expenses").json()["total"] == 7
     assert before == "\n".join(sqlite3.connect(repository.db_path).iterdump())
+
+
+def test_concept_catalog_groups_visible_history_by_type(api):
+    client, repository, _ = api
+    for key, fields in [
+        ("groceries", {"subconcept": "Market"}),
+        ("groceries-repeat", {"subconcept": "Market"}),
+        ("groceries-other", {"subconcept": "Bakery"}),
+        ("coffee", {"concept": "Synthetic coffee"}),
+        ("income", {"type": "Ingreso", "subconcept": "Sale"}),
+    ]:
+        assert create(client, key, **fields).status_code == 201
+    for origin, target in [("other", "cash"), ("cash", "other")]:
+        TransferBetweenAccountsUseCase(repository, LedgerService(), {"cash", "other"}).execute({
+            "origen": origin, "destino": target, "total": 20, "fecha": "2025-01-04", "subconcepto": "Hidden note",
+        })
+
+    read_token = AgentTokenRepository(repository).issue(
+        "Catalog reader", {"cash": ["movements:read"]}, datetime.now(timezone.utc) + timedelta(days=1),
+    )
+    client.headers["Authorization"] = "Bearer " + read_token["secret"]
+    path = "/api/v1/accounts/cash/concepts"
+    expected = [
+        {"type": "Gasto", "concepts": [
+            {"concept": "Synthetic coffee", "subconcepts": []},
+            {"concept": "Synthetic groceries", "subconcepts": ["Bakery", "Market"]},
+        ]},
+        {"type": "Ingreso", "concepts": [{"concept": "Synthetic groceries", "subconcepts": ["Sale"]}]},
+    ]
+    with sqlite3.connect(repository.db_path) as db:
+        before = list(db.iterdump())
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.json() == expected
+        assert client.get(path, params={"type": "Ingreso"}).json() == expected[1:]
+        assert client.get(path, params={"type": "Nómina"}).json() == []
+        assert client.get(path, params={"type": "Transferencia"}).json() == []
+        assert list(db.iterdump()) == before
+
+    write_token = AgentTokenRepository(repository).issue(
+        "Write only", {"cash": ["movements:create", "movements:update"]}, datetime.now(timezone.utc) + timedelta(days=1),
+    )
+    client.headers["Authorization"] = "Bearer " + write_token["secret"]
+    assert client.get(path).status_code == 403
+    del client.headers["Authorization"]
+    assert client.get(path).status_code == 401
 
 
 def test_investment_balance_kind_rules_and_no_synthetic_writes(api):
@@ -479,7 +525,10 @@ assert 'infrastructure.ai.vertex_gemini' not in sys.modules
 schema = client.get('/api/v1/openapi.json').json()
 assert schema['components']['securitySchemes']['AgentBearer']['scheme'] == 'bearer'
 assert all('/agent-tokens' not in path and '/assistant' not in path for path in schema['paths'])
-assert len({operation['operationId'] for path in schema['paths'].values() for operation in path.values()}) == 7
+catalog = schema['paths']['/accounts/{account_id}/concepts']['get']
+assert catalog['operationId'] == 'listMovementConcepts'
+assert catalog['security'] == [{'AgentBearer': []}]
+assert len({operation['operationId'] for path in schema['paths'].values() for operation in path.values()}) == 8
 """
     result = subprocess.run([sys.executable, "-c", code], env={**os.environ, "BORJA_ACCOUNTS_DB": str(tmp_path / "server.db")},
                             capture_output=True, text=True)
