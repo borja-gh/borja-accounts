@@ -1,5 +1,31 @@
 # Notas de release
 
+## 0.1.0-beta.4
+
+Beta local de borja-accounts para macOS y Linux. Añade las tablas de tokens, permisos y versiones de movimientos de agentes; se crean automáticamente al arrancar y la actualización no requiere migración manual.
+
+### Agentes
+
+- API de integración en `/api/v1` con tokens propios: cada token lleva nombre, caducidad y permisos por cuenta (`movements:read`, `movements:create`, `movements:update`, `balances:read`, `expenses:read`). Las lecturas incluyen movimientos, conceptos y subconceptos por tipo, saldos y gasto neto por concepto; las escrituras se ejecutan directamente y quedan auditadas con versionado local.
+- Panel **Acceso para agentes** en la aplicación local: emisión y revocación de tokens, concesión de permisos por cuenta y enlaces de conexión, documentación y OpenAPI.
+- Publicación opcional de la API con Tailscale Funnel durante la ejecución del launcher: solo el listener de integración se publica, con verificación HTTPS previa y retirada del túnel al parar la aplicación, incluso si se cierra la terminal.
+- El asistente SQL embebido se ha retirado; las tablas `assistant_*` de bases existentes se conservan inactivas.
+
+### Gastos e indicadores
+
+- Vistas mensuales de gastos por cuenta y comparaciones consolidadas entre cuentas.
+- Los indicadores consolidados se comparan contra las medias históricas; el ranking de conceptos de gastos incluye selector de mes y el mes anterior.
+
+### Actualización y datos
+
+Haz una copia de la base antes de actualizar y arranca indicando su ruta con `BORJA_ACCOUNTS_DB`. Las tablas nuevas (`agent_tokens`, `agent_grants`, `agent_movement_versions`) se crean al arrancar; cuentas, movimientos y preferencias de vista se conservan.
+
+### Estado de distribución
+
+La CI verifica instalación, pruebas, build, arranque HTTP, reinicio y recuperación en Ubuntu 24.04 x86_64 y macOS 15 arm64, sin escritorio. La validación visual de un escritorio Linux y de otros navegadores no está incluida.
+
+La distribución es el archivo de fuentes `borja-accounts-0.1.0-beta.4.tar.gz`, acompañado de `SHA256SUMS`. Contiene el código de la versión sin historial Git, datos locales ni configuración OpenRig. Requiere `uv` y Node.js 24.15 o posterior dentro de la serie 24; el launcher instala Python 3.13.
+
 ## 0.1.0-beta.3
 
 Beta local de borja-accounts para macOS y Linux. No añade tablas ni columnas: la actualización no requiere migración.
