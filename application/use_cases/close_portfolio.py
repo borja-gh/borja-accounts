@@ -1,3 +1,5 @@
+from .atomic import atomic_write
+
 import math
 
 import pandas as pd
@@ -15,6 +17,7 @@ class ClosePortfolioUseCase:
         self.repository = repository
         self.ledger = ledger
 
+    @atomic_write
     def execute(self, account_id: str, data: dict) -> dict:
         portfolio = data.get("portfolio")
         open_holdings = [
@@ -48,6 +51,7 @@ class ClosePortfolioUseCase:
         self._close_holdings(account_id, open_holdings, prices, close_at)
         return {"ok": True, "portfolio": portfolio, "closed": len(open_holdings)}
 
+    @atomic_write
     def execute_position(self, account_id: str, data: dict) -> dict:
         portfolio = data.get("portfolio")
         ticker = data.get("ticker")

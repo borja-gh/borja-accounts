@@ -1,3 +1,5 @@
+from .agent_schema import AGENT_SCHEMA
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     id TEXT NOT NULL PRIMARY KEY,
@@ -68,7 +70,7 @@ CREATE INDEX IF NOT EXISTS idx_cash_budgets_account ON cash_budgets(account_id);
 """
 
 def ensure_schema(conn):
-    conn.executescript(SCHEMA)
+    conn.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + AGENT_SCHEMA)
     columns = {row[1] for row in conn.execute("PRAGMA table_info(accounts)")}
     if "cash_override" in columns:
         # Snapshot manual de efectivo, sustituido por el Saldo derivado del

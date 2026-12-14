@@ -1,3 +1,5 @@
+from .atomic import atomic_write
+
 from domain.exceptions import ProtectedInitialBalanceError
 from domain.exceptions import MovementNotFoundError
 from domain.services.ledger import LedgerService
@@ -8,6 +10,7 @@ class DeleteMovementUseCase:
         self.repository = repository
         self.ledger = ledger
 
+    @atomic_write
     def execute(self, account_id: str, idx: int | None = None) -> tuple[dict, float]:
         movements = self.repository.load(account_id)
         idx = len(movements) - 1 if idx is None else idx
