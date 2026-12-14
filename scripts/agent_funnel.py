@@ -191,6 +191,8 @@ def main():
     api = funnel = None
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
+    # Without a HUP handler the interpreter dies on terminal close and orphans the public session.
+    signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))
     with tempfile.TemporaryDirectory(prefix="accounts-funnel-") as temporary:
         log_path = Path(temporary) / "session.log"
         try:
@@ -238,6 +240,7 @@ def main():
         finally:
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
             signal.signal(signal.SIGINT, signal.SIG_IGN)
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
             stop(funnel)
             stop(api)
             print("La aplicación local sigue disponible mientras ./run.sh esté en ejecución.", flush=True)

@@ -215,7 +215,10 @@ def test_occupied_loopback_port_fails_before_dependency_or_server_commands(launc
         listener.close()
 
 
-def test_sigint_stops_and_waits_for_server_child(launcher_env):
+@pytest.mark.parametrize("stop_signal, expected_code", [
+    (signal.SIGINT, 130), (signal.SIGHUP, 129),
+])
+def test_stop_signal_stops_and_waits_for_server_child(launcher_env, stop_signal, expected_code):
     env = launcher_env["env"].copy()
     env["FAKE_SERVER_MODE"] = "block"
     process = subprocess.Popen(
@@ -238,14 +241,14 @@ def test_sigint_stops_and_waits_for_server_child(launcher_env):
     worker_pid = int(launcher_env["worker_pid"].read_text())
 
     try:
-        os.kill(process.pid, signal.SIGINT)
+        os.kill(process.pid, stop_signal)
         stdout, stderr = process.communicate(timeout=10)
-        assert process.returncode == 130, f"stdout={stdout} stderr={stderr}"
+        assert process.returncode == expected_code, f"stdout={stdout} stderr={stderr}"
         deadline = time.monotonic() + 3
         while (process_is_running(server_pid) or process_is_running(worker_pid)) and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert not process_is_running(server_pid), "server process remains after Ctrl+C"
-        assert not process_is_running(worker_pid), "server worker remains after Ctrl+C"
+        assert not process_is_running(server_pid), "server process remains after stop signal"
+        assert not process_is_running(worker_pid), "server worker remains after stop signal"
     finally:
         for pid in (server_pid, worker_pid):
             if process_is_running(pid):
