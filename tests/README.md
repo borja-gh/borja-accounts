@@ -34,6 +34,8 @@ Los snapshots capturan el comportamiento **ya corregido**. Cualquier futuro camb
 
 El ranking **Media/mes** divide los conceptos recurrentes desde su primera aparición, incluyendo meses sin movimientos. Los conceptos puntuales dividen por todos los meses del rango; para `all`, el registro abarca desde el primer movimiento de la cuenta hasta el mes de referencia.
 
+`test_consolidated_kpis.py` protege la media histórica del resumen de todas las cuentas: periodos naturales previos con huecos a cero, primer periodo parcial sin prorrateo, rangos personalizados de igual duración, exclusión del periodo mostrado y de bloques aún no terminados, conversión con un único FX por divisa, PnL realizado, devoluciones y transferencias excluidas de ingresos. Comprueba los deltas previos y el contrato HTTP ampliado, sin modificar el golden master.
+
 ## Regenerar (solo tras un cambio de comportamiento intencional y revisado)
 
 ```bash

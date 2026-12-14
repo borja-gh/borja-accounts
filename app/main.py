@@ -419,12 +419,19 @@ def get_consolidated_kpis(period: str = "mes", range: str | None = None, currenc
     result, err = _run(GetConsolidatedKPIsUseCase(repository, market_data).execute, currency, period, _reference_now(), range)
     if err:
         return err
+    average = result.historical_average
     return {
         "currency": result.currency,
         "ingresos": result.ingresos, "ingresosCash": result.ingresos_cash, "ingresosPnl": result.ingresos_pnl,
         "ingresosDelta": {"diff": result.ingresos_delta},
         "gastos": result.gastos, "gastosDelta": {"diff": result.gastos_delta},
         "balance": result.balance, "balanceDelta": {"diff": result.balance_delta},
+        "historicalAverage": {
+            "periods": average.periods, "fromYm": average.from_ym, "toYm": average.to_ym,
+            "ingresos": average.ingresos, "gastos": average.gastos, "balance": average.balance,
+            "ingresosDelta": {"diff": average.ingresos_delta},
+            "gastosDelta": {"diff": average.gastos_delta}, "balanceDelta": {"diff": average.balance_delta},
+        } if average else None,
     }
 
 

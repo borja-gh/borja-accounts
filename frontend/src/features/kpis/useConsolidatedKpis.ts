@@ -7,6 +7,7 @@ export function useConsolidatedKpis(period: KpiPeriodFilter, currency: string): 
 
   useEffect(() => {
     let active = true;
+    setKpi(null);
     fetchConsolidatedKpis(period, currency)
       .then((result) => {
         if (active) setKpi(result && typeof result.ingresos === 'number' ? result : null);
