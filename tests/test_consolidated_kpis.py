@@ -241,7 +241,6 @@ def test_http_consolidated_adds_nullable_average_and_preserves_previous_deltas(r
     from fastapi.testclient import TestClient
 
     monkeypatch.setenv("BORJA_ACCOUNTS_DB", repository.db_path)
-    monkeypatch.setenv("ACCOUNTS_ASSISTANT_ENABLED", "0")
     spec = importlib.util.spec_from_file_location("app_consolidated_test", Path(__file__).resolve().parents[1] / "app" / "main.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

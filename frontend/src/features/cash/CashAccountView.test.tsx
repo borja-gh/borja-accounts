@@ -92,7 +92,7 @@ describe('CashAccountView expense periods', () => {
     const { container } = render(<ToastProvider><CashAccountView account={{
       id: 'cash', name: 'Cash', kind: 'CASH', currency: 'EUR', saldo: 0,
       visiblePanels: ['expenses', 'cash_balance', 'monthly', 'expense_evolution', 'bets'],
-    }} assistantEnabled={false} onDataChanged={vi.fn()} /></ToastProvider>);
+    }} onDataChanged={vi.fn()} /></ToastProvider>);
 
     await screen.findByText('Media mensual');
     await screen.findByText('Total de gastos · Gasto neto mensual: gastos − devoluciones.');
