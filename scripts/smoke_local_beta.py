@@ -105,6 +105,7 @@ class LocalApp:
             ["bash", str(ROOT / "run.sh")],
             cwd=work_dir,
             env=env,
+            stdin=subprocess.DEVNULL,
             stdout=self.stdout,
             stderr=self.stderr,
             start_new_session=True,

@@ -58,6 +58,14 @@ En una base vacía, pulsa **+ Crear tu primera cuenta**, elige nombre, tipo (Aho
 
 Para parar, pulsa Ctrl+C en la terminal donde está ejecutándose el launcher. Al volver a arrancar, las cuentas y movimientos siguen ahí.
 
+### Publicar la API de agentes bajo demanda
+
+Tras arrancar la app, `./run.sh` pregunta en una terminal interactiva si quieres publicar la API con Tailscale Funnel durante esa ejecución. Pulsa Intro para mantener el uso local o responde `s` para publicar. Esta opción requiere Tailscale conectado, su CLI disponible en `PATH`, MagicDNS, HTTPS y permisos de Funnel para ese equipo. En macOS, usa la variante de código abierto con `tailscale` y `tailscaled`. [Requisitos de Funnel](https://tailscale.com/docs/features/tailscale-funnel) · [Variantes de Tailscale para macOS](https://tailscale.com/kb/1065/macos-variants)
+
+Al aceptar, el launcher inicia el servidor de integración en `127.0.0.1:8002` con la misma SQLite que el panel local. Cuando comprueba la conexión HTTPS, muestra la URL pública `*.ts.net` y la ruta `/api/v1/openapi.json`. El listener publicado contiene solo la API de integración, que valida los tokens para acceder a las cuentas. El panel y la gestión de tokens se sirven en `127.0.0.1:8001`.
+
+Funnel usa el puerto HTTPS 443 de Tailscale. Si Serve o Funnel ya lo utiliza, o si falla algún requisito, el launcher informa del motivo y continúa con el producto local. Ctrl+C detiene también el listener de integración y el túnel de esa ejecución. [Referencia del comando Funnel](https://tailscale.com/kb/1311/tailscale-funnel)
+
 ### Datos, actualización y recuperación
 
 La base SQLite se guarda por defecto en `accounts.db` en la raíz del repositorio. Puedes usar otra ruta definiendo `BORJA_ACCOUNTS_DB` antes de arrancar; la interfaz no cambia esa ubicación.
