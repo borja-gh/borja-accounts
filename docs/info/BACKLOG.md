@@ -10,6 +10,8 @@ Prioridades coordinadas con el roadmap externo del proyecto. Este archivo conser
 ## A futuro
 
 - [ ] Preparar una aplicación descargable para macOS que incluya el runtime de Python y el frontend compilado, con instalación, arranque y actualización sin herramientas de desarrollo. Conservar los datos al actualizar y mantener la escucha en loopback.
+- [ ] Divisa correcta en los gráficos CASH: `MensualChart` fija `€` en ejes y hover y el ranking del backend conserva el símbolo por defecto; con cuentas CASH en USD los importes quedarían rotulados como EUR.
+- [ ] Medir el coste de los recorridos de análisis del frontend (comparativas y netos mensuales se recalculan en `GastosChart` además del ranking del backend) antes de optimizar.
 
 ## Ideas sin prioridad en el roadmap
 

@@ -41,12 +41,12 @@ Requisitos: [uv](https://docs.astral.sh/uv/), Bash 3.2 o posterior y Node.js 24.
 
 La matriz de CI es Ubuntu 24.04 x86_64 y macOS 15 arm64; ejecuta pruebas backend con Python 3.11 y 3.13, pruebas y build del frontend con Node.js 24.15.0, y un smoke HTTP del launcher con reinicio y recuperación de SQLite. El launcher usa Python 3.13, instalado por `uv`; la matriz backend no selecciona ni cambia la versión del launcher. La CI usa runners sin escritorio y no sustituye la validación visual de un escritorio Linux ni acredita otras versiones o arquitecturas.
 
-Descarga el archivo `borja-accounts-0.1.0-beta.4.tar.gz` de la [release](https://github.com/borja-gh/borja-accounts/releases/tag/v0.1.0-beta.4), comprueba su suma con `SHA256SUMS` y descomprímelo:
+Descarga el archivo `borja-accounts-0.2.0.tar.gz` de la [release](https://github.com/borja-gh/borja-accounts/releases/tag/v0.2.0), comprueba su suma con `SHA256SUMS` y descomprímelo:
 
 ```bash
 shasum -a 256 -c SHA256SUMS
-tar -xzf borja-accounts-0.1.0-beta.4.tar.gz
-cd borja-accounts-0.1.0-beta.4
+tar -xzf borja-accounts-0.2.0.tar.gz
+cd borja-accounts-0.2.0
 ./run.sh
 ```
 
@@ -228,11 +228,11 @@ El selector **Trimestral** usa el trimestre natural en curso (ene–mar, abr–j
 
 #### Gráfico: Evolución del saldo
 
-Línea de saldo a lo largo del tiempo, en la divisa de la cuenta. **No hay media móvil** (ni en pantalla ni en el API).
+Línea de saldo a lo largo del tiempo, en la divisa de la cuenta, con **media móvil de 30 días** (línea punteada) calculada en el cliente sobre la serie del rango activo; el API devuelve la serie sin media.
 
 #### Gráfico: Evolución del gasto mensual
 
-Panel CASH situado después de Gastos por concepto y antes de Movimientos. Muestra el gasto neto mensual (`Gasto` − `Devolución`), sin aplicar medias y conservando valores negativos. Permite seleccionar el total, un concepto o uno de sus subconceptos, sin el límite de conceptos del ranking. Los movimientos sin subconcepto aparecen como **Otros (sin subconcepto)**.
+Panel CASH situado después de Gastos por concepto y antes de Movimientos. Muestra el gasto neto mensual (`Gasto` − `Devolución`), sin aplicar medias y conservando valores negativos. Permite seleccionar el total, un concepto o uno de sus subconceptos. Los movimientos sin subconcepto aparecen como **Otros (sin subconcepto)**.
 
 Tiene un rango temporal propio: todo el histórico, últimos meses de calendario, año o intervalo personalizado. Incluye meses sin gasto a cero; el histórico empieza en el primer movimiento de la cuenta y termina en el mes actual. Los años en curso terminan en el mes actual; los intervalos personalizados incluyen ambos meses extremos. El mes actual contiene lo registrado hasta el momento. Los selectores conservan el catálogo histórico al cambiar de rango.
 
@@ -244,11 +244,11 @@ Barras de ingresos y gastos por mes, con línea de balance neto. Respeta el Rang
 
 #### Gráfico: Gastos por concepto
 
-El selector ofrece **Histórico**, **Este mes**, **Mes pasado** y **Elegir mes**, con controles de mes y año para consultar cualquier mes individual del historial, incluidos los huecos sin movimientos. Histórico permite elegir **Media/mes** o **Total** y conserva su detalle. Cada mes muestra el total neto del mes natural seleccionado, con desglose por subconcepto y comparativas frente al mes calendario inmediatamente anterior y a la media histórica de los meses previos al seleccionado. Los meses se consultan completos, también al cambiar de año; los meses sin movimientos muestran el estado vacío. La selección solo afecta a Gastos por concepto.
+El panel ofrece agregado **Mes** o **Año**. En **Mes**, el selector ofrece **Histórico**, **Este mes**, **Mes anterior** y **Elegir mes**, con controles de mes y año para consultar cualquier mes individual del historial, incluidos los huecos sin movimientos. Histórico permite elegir **Media/mes** o **Total** y conserva su detalle. Cada mes muestra el total neto del mes natural seleccionado, con desglose por subconcepto y comparativas frente al mes calendario inmediatamente anterior y a la media histórica de los meses previos al seleccionado. Los meses se consultan completos, también al cambiar de año; los meses sin movimientos muestran el estado vacío. En **Año**, la barra de rango ofrece **Histórico**, **Este año**, **Año anterior** y **Elegir año**, y el ranking conserva la misma estructura con unidades por año (**Media/año** y desviación por año) sobre los valores mensuales del backend. La selección solo afecta a Gastos por concepto.
 
-**Ranking** — barras horizontales con los 20 conceptos de mayor gasto neto en valor absoluto, conservando el signo y los conceptos totalmente compensados a cero. Las barras negativas se dibujan a la izquierda del cero. Cada concepto conserva su identidad propia; el subconcepto es un detalle opcional del movimiento, no una categoría padre común. En modo **Media/mes**, el gasto del período divide entre los meses de calendario de la ventana, incluyendo meses sin movimientos; en `Todo`, la ventana va desde el primer movimiento registrado en la cuenta hasta el mes actual. También hay modo **Total**.
+**Ranking** — barras horizontales con todos los conceptos de gasto neto, ordenados por magnitud y conservando el signo y los conceptos totalmente compensados a cero. Las barras negativas se dibujan a la izquierda del cero. Cada concepto conserva su identidad propia; el subconcepto es un detalle opcional del movimiento, no una categoría padre común. En modo **Media/mes**, el gasto del período divide entre los meses de calendario de la ventana, incluyendo meses sin movimientos; en `Todo`, la ventana va desde el primer movimiento registrado en la cuenta hasta el mes actual. También hay modo **Total**.
 
-El ranking y sus métricas (media, desviación e histograma diario neto) se mantienen agrupados por concepto padre. **Ver histograma** muestra la distribución de los netos diarios de los días con gastos o devoluciones, incluidos ceros y negativos, y el desglose presenta los importes netos por subconcepto en el rango activo; las filas del desglose no tienen histograma ni desviación propia. Un subconcepto nulo se etiqueta **Otros**; si solo hay un valor de subconcepto para el concepto en el rango, se omite el desglose. En movimientos, el subconcepto opcional se puede añadir y editar para cualquier tipo y se expone en su propia columna.
+El ranking y sus métricas (media, desviación e histograma diario neto) se mantienen agrupados por concepto padre. **Ver histograma** muestra la distribución de los netos diarios de los días con gastos o devoluciones, incluidos ceros y negativos, y el desglose presenta los importes netos por subconcepto **con actividad en el rango**, ordenados por magnitud; las filas del desglose no tienen histograma ni desviación propia. Un subconcepto nulo se etiqueta **Otros**; si solo hay un valor de subconcepto para el concepto en el rango, se omite el desglose. En movimientos, el subconcepto opcional se puede añadir y editar para cualquier tipo y se expone en su propia columna.
 
 #### Análisis de apuestas
 
@@ -326,7 +326,7 @@ Un único **RangeFilterBar** (default `Todo`) para el gráfico de capital aporta
 
 #### Gráfico: Capital aportado · histórico
 
-Serie de `movements.balance` (capital aportado neto), sin media móvil. No es el valor de mercado del KPI Saldo preventa.
+Serie del ledger de la cuenta (capital aportado neto), con **media móvil de 30 días** calculada en el cliente. No es el valor de mercado del KPI Saldo preventa.
 
 #### Gráfico: Capital por cartera
 
@@ -448,7 +448,7 @@ Todas las rutas viven en `app/main.py`, que solo enruta y traduce excepciones de
 - **`portfolio_holdings.current_price_usd`** se refresca a mano (yfinance). Puede fallar por ticker; un símbolo no cotizado puede colisionar con otro instrumento.
 - **Tema por cuenta** (`accounts.theme`, seis paletas). Default por `kind`, editable en el panel de ajustes.
 - **`run.sh`** abre el navegador por defecto y reconstruye `frontend/dist/` antes de arrancar.
-- **Saldo chart:** sin media móvil.
+- **Saldo chart:** con media móvil de 30 días, calculada en el cliente.
 - **Transferencias:** `transfer_link_id` en ambas patas. Tipo de cambio consultable con yfinance, confirmado por el usuario.
 - **Holdings:** alta desde la UI; venta con fecha; caja = Saldo − En carteras.
 - **Fechas** en `%Y-%m-%d %H:%M:%S.%f` para ordenamiento estable con `mergesort`.

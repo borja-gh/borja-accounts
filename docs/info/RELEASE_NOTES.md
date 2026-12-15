@@ -1,5 +1,32 @@
 # Notas de release
 
+## 0.2.0
+
+Versión local de borja-accounts para macOS y Linux. Pule el análisis de gastos, corrige una carrera en los filtros de rango y unifica la versión declarada en 0.2.0. No modifica el esquema de la base.
+
+### Gastos e indicadores
+
+- El desglose de gastos lista solo los subconceptos con actividad en el rango, ordenados por magnitud; las filas en cero desaparecen.
+- En la comparativa mensual, sin gasto histórico previo al mes seleccionado, «Media histórica» muestra «—» en vez de una media mensual falsa de 0.00 con diferencia completa.
+- Las píldoras de comparación de subconcepto usan semántica direccional (verde al bajar, rojo al subir) con código propio —píldora contorno y flechas ▲/▼—, distinguibles de las píldoras llenas con +/− del concepto.
+- El panel de gastos añade agregado **Mes|Año**: la vista anual reutiliza la misma estructura (barras, desviación, desglose, columnas) con unidades por año, y su barra de rango propia (**Histórico**, **Este año**, **Año anterior**, **Elegir año**) es independiente de la del lado mensual.
+
+### Estabilidad y versionado
+
+- Los reportes de rango descartan respuestas fuera de orden: cambiar de rango o mes rápidamente ya no deja datos obsoletos pintados junto a la selección nueva.
+- La versión queda unificada en 0.2.0 en `pyproject.toml`, los lockfiles y el frontend; antes declaraban tres versiones distintas.
+- El README queda alineado con el comportamiento actual (media móvil de 30 días en los gráficos de saldo, «Mes anterior», ranking sin tope de conceptos, desglose solo con actividad, agregado Mes|Año). Las deudas conocidas restantes (divisa USD en gráficos CASH, coste de análisis del frontend) quedan registradas en el backlog.
+
+### Actualización y datos
+
+La actualización no modifica el esquema de la base. Haz una copia antes de actualizar y arranca indicando su ruta con `BORJA_ACCOUNTS_DB`.
+
+### Estado de distribución
+
+La CI verifica instalación, pruebas, build, arranque HTTP, reinicio y recuperación en Ubuntu 24.04 x86_64 y macOS 15 arm64, sin escritorio. La validación visual de un escritorio Linux y de otros navegadores no está incluida.
+
+La distribución es el archivo de fuentes `borja-accounts-0.2.0.tar.gz`, acompañado de `SHA256SUMS`. Contiene el código de la versión sin historial Git, datos locales ni configuración OpenRig. Requiere `uv` y Node.js 24.15 o posterior dentro de la serie 24; el launcher instala Python 3.13.
+
 ## 0.1.0-beta.5
 
 Beta local de borja-accounts para macOS y Linux. Retira la recurrencia por concepto, reordena el análisis de gastos y unifica el lenguaje visual de la interfaz. No modifica el esquema de la base.
