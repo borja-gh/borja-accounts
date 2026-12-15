@@ -120,8 +120,8 @@ export function AgentTokensPanel({ accounts }: Props) {
         </div>}
         <form className="agent-access-form" onSubmit={(event) => { event.preventDefault(); void create(); }}>
           <div className="agent-access-form-fields">
-            <label>Nombre del agente<input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
-            <label>Caducidad<select value={days} onChange={(event) => setDays(Number(event.target.value))}>
+            <label className="settings-field"><span className="settings-field-label">Nombre del agente</span><input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
+            <label className="settings-field"><span className="settings-field-label">Caducidad</span><select value={days} onChange={(event) => setDays(Number(event.target.value))}>
               <option value={1}>1 día</option><option value={7}>7 días</option><option value={30}>30 días</option><option value={90}>90 días</option>
             </select></label>
           </div>

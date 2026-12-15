@@ -108,19 +108,25 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onClose
                 <h3 className="settings-section-heading">
                   <button
                     type="button"
+                    id={`settings-section-${key}`}
                     className="settings-section-toggle"
                     aria-expanded={expanded}
                     aria-controls={`settings-content-${key}`}
                     onClick={() => setOpenSection(expanded ? null : key)}
                   >
-                    {title}
+                    <span>{title}</span>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="m7 10 5 5 5-5" />
                     </svg>
                   </button>
                 </h3>
                 {expanded && (
-                  <div id={`settings-content-${key}`} className="settings-section-content">
+                  <div
+                    id={`settings-content-${key}`}
+                    className="settings-section-content"
+                    role="region"
+                    aria-labelledby={`settings-section-${key}`}
+                  >
                     {key === 'cuenta' && selected && (
                       <>
                         <div className="settings-field">

@@ -52,7 +52,11 @@ describe('HeaderConsolidatedKpis', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Trimestral' }));
     await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith('/api/kpis/consolidated?period=trimestre&currency=EUR'));
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Divisa del consolidado' }), { target: { value: 'USD' } });
+    const currency = screen.getByRole('group', { name: 'Divisa del consolidado' });
+    expect(within(currency).getByRole('button', { name: 'EUR' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(currency).getByRole('button', { name: 'USD' }));
+    expect(within(currency).getByRole('button', { name: 'USD' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(currency).getByRole('button', { name: 'EUR' })).toHaveAttribute('aria-pressed', 'false');
     await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith('/api/kpis/consolidated?period=trimestre&currency=USD'));
     fireEvent.click(screen.getByRole('button', { name: 'Anual' }));
     await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith('/api/kpis/consolidated?period=a%C3%B1o&currency=USD'));
@@ -76,7 +80,7 @@ describe('HeaderConsolidatedKpis', () => {
       ...kpi, currency: 'USD', gastos: -10, gastosDelta: { diff: 20 },
       historicalAverage: { ...kpi.historicalAverage, gastos: 0, gastosDelta: { diff: -10 }, balanceDelta: { diff: 0 } },
     }) });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Divisa del consolidado' }), { target: { value: 'USD' } });
+    fireEvent.click(screen.getByRole('button', { name: 'USD' }));
     expect(await screen.findByText('-10,00$')).toHaveClass('neg');
     const expenses = screen.getByText('Gastos').closest('.header-consolidated-metric')! as HTMLElement;
     expect(within(expenses).getByText('↑ +20,00$')).toHaveClass('neg');
