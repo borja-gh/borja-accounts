@@ -73,23 +73,18 @@ def compute_gastos_ranking(movements: list[Movement], range_type: str, year: int
             groups[movement.subconcept] = groups.get(movement.subconcept, 0.0) + movement.amount
 
     breakdowns = {}
-    history_subconcepts: dict[str, set] = {concept: set() for concept in concepts}
-    for movement in movements:
-        if movement.concept in history_subconcepts:
-            history_subconcepts[movement.concept].add(movement.subconcept)
     for concept, groups in subgroup_totals.items():
-        all_subconcepts = history_subconcepts[concept] | set(groups)
-        if len(all_subconcepts) <= 1:
+        if len(groups) <= 1:
             breakdowns[concept] = []
             continue
         divisor = details[concept]["mesesEvaluados"] if mode == "media" else 1
         rows = [
             {"subconcepto": subconcept, "valor": _r2(total / divisor)}
-            for subconcept, total in ((sub, groups.get(sub, 0.0)) for sub in all_subconcepts)
+            for subconcept, total in groups.items()
         ]
-        # Display completo: todos los subconceptos del concepto, ordenados por magnitud.
+        # Orden por magnitud y sin filas en cero: el desglose muestra actividad real.
         breakdowns[concept] = sorted(
-            rows,
+            (row for row in rows if row["valor"] != 0),
             key=lambda row: (-abs(row["valor"]), (row["subconcepto"] or "").casefold()),
         )
     return {
