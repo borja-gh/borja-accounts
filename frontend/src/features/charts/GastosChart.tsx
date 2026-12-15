@@ -10,7 +10,7 @@ function conceptColor(value: number, maxValue: number) {
   return `hsl(170 ${35 + 35 * intensity}% ${85 - 52 * intensity}%)`;
 }
 
-const subconceptColors = ['#8250df', '#0969da', '#bf8700', '#cf222e', '#1a7f37'];
+const subconceptColors = ['#8250df', '#0969da', '#bf8700', '#d1246e', '#0e7490'];
 
 function monthDistance(from: string, to: string) {
   return (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12
@@ -64,7 +64,7 @@ function monthlySubconcepts(movements: Movement[], concept: string, selectedMont
       lastMonth: metrics.lastMonth,
       historicalAverage: metrics.historicalAverage,
     };
-  }).sort((a, b) => b.valor - a.valor || (a.subconcepto ?? '').localeCompare(b.subconcepto ?? '', 'es'));
+  }).filter((group) => group.valor !== 0).sort((a, b) => b.valor - a.valor || (a.subconcepto ?? '').localeCompare(b.subconcepto ?? '', 'es'));
 }
 
 function dailyExpenses(movements: Movement[], concept: string) {
@@ -92,12 +92,15 @@ export function GastosChart({
 }) {
   const [openConcepts, setOpenConcepts] = useState<Set<string>>(() => new Set());
   const [openBreakdowns, setOpenBreakdowns] = useState<Set<string>>(() => new Set());
-  if (!ranking.hasGastos || !ranking.entries.length) {
+  const entries = showMonthComparison
+    ? ranking.entries.filter((entry) => entry.valor !== 0)
+    : ranking.entries;
+  if (!ranking.hasGastos || !entries.length) {
     return <p>No hay gastos para mostrar.</p>;
   }
 
-  const maxValue = Math.max(...ranking.entries.map((entry) => Math.abs(entry.valor))) || 1;
-  const signedBars = ranking.entries.some((entry) => entry.valor < 0);
+  const maxValue = Math.max(...entries.map((entry) => Math.abs(entry.valor))) || 1;
+  const signedBars = entries.some((entry) => entry.valor < 0);
   const symbol = ranking.hoverSuffix.charAt(0) || '€';
   const showMonthlyMetrics = !showMonthComparison && ranking.hoverSuffix.endsWith('/mes');
   const now = new Date();
@@ -194,19 +197,20 @@ export function GastosChart({
     return <PlotlyChart traces={traces} layout={layout} height={280} />;
   }
 
-  function comparisonChips(average: number | null, current: number, previous: number) {
+  function comparisonChips(average: number | null, current: number, previous: number, sublevel = false) {
     const historicalDifference = average === null ? null : Number((current - average).toFixed(2));
     const previousDifference = Number((current - previous).toFixed(2));
     const trendClass = (difference: number | null) => difference === null || difference === 0
       ? ''
       : difference > 0 ? 'is-spending-up' : 'is-spending-down';
+    const levelClass = sublevel ? ' is-sublevel' : '';
     return (
       <span className="gastos-comparison-chips">
-        <span className={`gastos-comparison-chip ${trendClass(historicalDifference)}`}>
+        <span className={`gastos-comparison-chip ${trendClass(historicalDifference)}${levelClass}`}>
           Media histórica <strong>{average === null ? '—' : `${average.toFixed(2)}${symbol}/mes`}</strong>
           {historicalDifference !== null && historicalDifference !== 0 && <small>{historicalDifference > 0 ? '+' : ''}{historicalDifference.toFixed(2)}{symbol}</small>}
         </span>
-        <span className={`gastos-comparison-chip ${trendClass(previousDifference)}`}>
+        <span className={`gastos-comparison-chip ${trendClass(previousDifference)}${levelClass}`}>
           Mes anterior <strong>{previous.toFixed(2)}{symbol}</strong>
           {previousDifference !== 0 && <small>{previousDifference > 0 ? '+' : ''}{previousDifference.toFixed(2)}{symbol}</small>}
         </span>
@@ -225,7 +229,7 @@ export function GastosChart({
         {showMonthlyMetrics && <span>Desviación mensual</span>}
         {showMonthComparison ? <span>Comparativa</span> : <span>Detalle</span>}
       </div>
-      {ranking.entries.map((entry) => {
+      {entries.map((entry) => {
         const isOpen = openConcepts.has(entry.concepto);
         const isBreakdownOpen = openBreakdowns.has(entry.concepto);
         const barWidth = (Math.abs(entry.valor) / maxValue) * (signedBars ? 50 : 100);
@@ -317,7 +321,7 @@ export function GastosChart({
                       <strong>{group.valor.toFixed(2)}{symbol}{showMonthlyMetrics ? '/mes' : ''}</strong>
                       {showMonthComparison && (
                         <span className="gastos-subconcept-comparison">
-                          {comparisonChips(subgroupComparison.historicalAverage, subgroupComparison.thisMonth, subgroupComparison.lastMonth)}
+                          {comparisonChips(subgroupComparison.historicalAverage, subgroupComparison.thisMonth, subgroupComparison.lastMonth, true)}
                         </span>
                       )}
                     </div>

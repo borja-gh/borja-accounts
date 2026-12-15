@@ -102,12 +102,12 @@ def rank_by_concept(
     year: int | str | None,
     reference: datetime,
     mode: str,
-    limit: int,
+    limit: int | None = None,
     currency_symbol: str = "€",
     average_from_first_occurrence: bool = False,
     signed_values: bool = False,
 ) -> tuple[list[tuple[str, float]], str, bool]:
-    """Devuelve (entries, hover_suffix, has_items), recortadas a `limit`.
+    """Devuelve (entries, hover_suffix, has_items); con `limit` recorta a N.
     signed_values conserva ceros y negativos y ordena por magnitud;
     el resto ordena los valores positivos de mayor a menor.
     has_items indica si había movimientos del tipo en el rango."""
@@ -137,4 +137,4 @@ def rank_by_concept(
     if not signed_values:
         entries = [(c, v) for c, v in entries if v > 0]
     entries.sort(key=lambda kv: abs(kv[1]) if signed_values else kv[1], reverse=True)
-    return entries[:limit], hover_suffix, True
+    return (entries if limit is None else entries[:limit]), hover_suffix, True

@@ -31,7 +31,7 @@ export function RangeFilterBar({
     ? [
       { label: allLabel, type: 'all' },
       { label: oneMonthLabel, type: '1m' },
-      { label: 'Mes pasado', type: 'custom', fromYm: previousYm, toYm: previousYm },
+      { label: 'Mes anterior', type: 'custom', fromYm: previousYm, toYm: previousYm },
     ]
     : rangeOptions(data);
 

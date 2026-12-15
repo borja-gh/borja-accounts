@@ -172,17 +172,15 @@ describe('GastosChart', () => {
     fireEvent.click(screen.getByRole('button', { name: `Mostrar desglose de ${concept}` }));
     expect(screen.getByText('Artista A')).toBeInTheDocument();
     expect(screen.getByText('Artista B')).toBeInTheDocument();
-    expect(screen.getByText('Artista C')).toBeInTheDocument();
+    expect(screen.queryByText('Artista C')).not.toBeInTheDocument();
     expect(screen.getByText('Artista D')).toBeInTheDocument();
-    expect(container.querySelectorAll('.gastos-subconcept-row.is-current-month')).toHaveLength(4);
-    expect(container.querySelectorAll('.gastos-subconcept-row.is-current-month .gastos-subconcept-comparison')).toHaveLength(4);
-    expect(screen.getByText('Artista C').closest('.gastos-subconcept-row')?.querySelector('.gastos-comparison-chip.is-spending-down'))
-      .toBeInTheDocument();
-    expect(screen.getByText('-30.00€')).toBeInTheDocument();
+    expect(container.querySelectorAll('.gastos-subconcept-row.is-current-month')).toHaveLength(3);
+    expect(container.querySelectorAll('.gastos-subconcept-row.is-current-month .gastos-subconcept-comparison')).toHaveLength(3);
     const artistAChips = screen.getByText('Artista A').closest('.gastos-subconcept-row')?.querySelectorAll('.gastos-comparison-chip');
     expect(artistAChips?.[0]).toHaveClass('is-spending-up');
-    const artistCChips = screen.getByText('Artista C').closest('.gastos-subconcept-row')?.querySelectorAll('.gastos-comparison-chip');
-    expect(artistCChips?.[0]).toHaveClass('is-spending-down');
+    expect(artistAChips?.[0]).toHaveClass('is-sublevel');
+    const conceptChips = container.querySelector('.gastos-ranking-row.is-current-month .gastos-comparison-inline .gastos-comparison-chip');
+    expect(conceptChips).not.toHaveClass('is-sublevel');
     expect(screen.getByText('Artista D').closest('.gastos-subconcept-row')?.querySelector('.gastos-comparison-chip.is-spending-up, .gastos-comparison-chip.is-spending-down'))
       .not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: `Ver detalle de ${concept}` })).not.toBeInTheDocument();

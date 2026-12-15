@@ -547,6 +547,9 @@
     .gastos-comparison-chip strong { color: var(--text); font-variant-numeric: tabular-nums; }
     .gastos-comparison-chip.is-spending-up { border-color: color-mix(in srgb, var(--red) 30%, transparent); background: color-mix(in srgb, var(--red) 8%, var(--surface)); color: var(--red-bright); }
     .gastos-comparison-chip.is-spending-down { border-color: color-mix(in srgb, var(--green) 30%, transparent); background: color-mix(in srgb, var(--green) 8%, var(--surface)); color: var(--green-bright); }
+    /* Nivel subconcepto: tinte neutro del acento para no competir con el rojo/verde del concepto */
+    .gastos-comparison-chip.is-sublevel { border-color: color-mix(in srgb, var(--accent) 16%, transparent); background: color-mix(in srgb, var(--accent) 6%, var(--surface)); color: var(--text); }
+    .gastos-comparison-chip.is-sublevel small { color: var(--muted); }
     .gastos-comparison-chip.is-spending-up strong,
     .gastos-comparison-chip.is-spending-down strong { color: inherit; }
     .gastos-subconcept-comparison { grid-column: 1 / -1; }

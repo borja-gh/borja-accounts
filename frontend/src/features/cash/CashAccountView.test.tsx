@@ -45,9 +45,9 @@ describe('CashAccountView expense periods', () => {
     await screen.findByText('Media mensual');
     fireEvent.click(screen.getByRole('button', { name: 'Total' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/accounts/cash/gastos-ranking?range=all&mode=total'));
-    fireEvent.click(screen.getByRole('button', { name: 'Mes pasado' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mes anterior' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/accounts/cash/gastos-ranking?range=custom&mode=total&year=2026-12%3A2026-12'));
-    expect(screen.getByRole('button', { name: 'Mes pasado' })).toHaveClass('active');
+    expect(screen.getByRole('button', { name: 'Mes anterior' })).toHaveClass('active');
     expect(screen.queryByRole('button', { name: 'Media/mes' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Este mes' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/accounts/cash/gastos-ranking?range=1m&mode=total'));

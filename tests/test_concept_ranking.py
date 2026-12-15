@@ -96,9 +96,9 @@ def test_breakdown_groups_subconcepts_without_changing_parent_average():
     assert entry["valor"] == 14.29
     assert entry["mesesEvaluados"] == 7
     assert entry["desglose"] == [
-        {"subconcepto": None, "valor": 1.43},
         {"subconcepto": "Artista A", "valor": 10.0},
         {"subconcepto": "Artista B", "valor": 2.86},
+        {"subconcepto": None, "valor": 1.43},
     ]
 
 

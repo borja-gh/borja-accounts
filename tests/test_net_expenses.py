@@ -78,7 +78,7 @@ def test_top_ranking_includes_large_refunds_by_magnitude():
     items = [movement("Gasto", 100, 9), movement("Devolución", 100, 10)]
     items += [movement("Gasto", 1, 10, concept=f"Other {index}") for index in range(25)]
     entries = compute_gastos_ranking(items, "1m", None, REFERENCE, "total")["entries"]
-    assert len(entries) == 20
+    assert len(entries) == 26
     assert (entries[0]["concepto"], entries[0]["valor"]) == ("Salida", -100)
 
 
