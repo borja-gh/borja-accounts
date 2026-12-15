@@ -426,7 +426,9 @@ Todas las rutas viven en `app/main.py`, que solo enruta y traduce excepciones de
 | POST | `/api/accounts/{cuenta}/portfolio-holdings/close-portfolio` | Cierra todos los lotes abiertos de una cartera |
 | GET | `/api/accounts/{cuenta}/mensual-evolucion` | Ingresos/gastos por mes |
 | GET | `/api/accounts/{cuenta}/carteras-ranking` | Ranking de conceptos `Inversión` (media/total) |
-| GET | `/api/accounts/{cuenta}/gastos-ranking` | Ranking de conceptos `Gasto` (media/total) |
+| GET | `/api/accounts/{cuenta}/gastos-ranking` | Ranking de conceptos `Gasto` (media/total); oculta del desglose los subconceptos marcados como puntuales y los devuelve en `puntualSubconceptos` |
+| GET | `/api/accounts/{cuenta}/puntual-subconceptos` | Catálogo de subconceptos `Gasto`/`Devolución` de la cuenta con su marca de puntual |
+| PUT | `/api/accounts/{cuenta}/puntual-subconceptos` | Sustituye el conjunto de subconceptos puntuales: `{ "subconceptos": [["Concepto", "Subconcepto"], …] }` |
 | GET | `/api/accounts/{cuenta}/gastos-evolucion` | Netos mensuales `meses`, `gastos` y `conceptos` con `subconceptos`; acepta `range` y `year` como los demás gráficos |
 | GET | `/api/accounts/{cuenta}/transferencias` | Recibido / enviado / neto + lista (`transfer_link_id`). **Sin sección UI** |
 | GET | `/api/accounts/{cuenta}/carteras` | Holdings abiertas (por ticker) + legado + historial |

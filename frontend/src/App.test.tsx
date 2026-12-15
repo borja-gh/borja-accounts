@@ -4,7 +4,10 @@ import App from './App';
 import { fetchAccounts } from './api/client';
 import type { AccountSummary } from './api/types';
 
-vi.mock('./api/client', () => ({ fetchAccounts: vi.fn() }));
+vi.mock('./api/client', () => ({
+  fetchAccounts: vi.fn(),
+  fetchPuntualSubconceptos: vi.fn(async () => ({ subconceptos: [] })),
+}));
 vi.mock('./features/kpis/useAccountKpis', () => ({
   useAccountKpis: () => ({ kpi: null, reload: vi.fn() }),
 }));

@@ -47,6 +47,7 @@ from application.use_cases.get_saldo_evolucion import GetSaldoEvolucionUseCase
 from application.use_cases.get_carteras_ranking import GetCarterasRankingUseCase
 from application.use_cases.get_gastos_mes_actual import GetGastosMesActualUseCase
 from application.use_cases.get_gastos_ranking import GetGastosRankingUseCase
+from application.use_cases.puntual_subconceptos import GetPuntualSubconceptosUseCase, SetPuntualSubconceptosUseCase
 from application.use_cases.get_gastos_evolucion import GetGastosEvolucionUseCase
 from application.use_cases.get_transfers_report import GetTransfersReportUseCase
 from application.use_cases.edit_portfolio_holding import EditPortfolioHoldingUseCase
@@ -421,6 +422,29 @@ def get_gastos_ranking(cuenta: str, range: str = "all", year: str | None = None,
     if err:
         return err
     return report
+
+
+@app.get("/api/accounts/{cuenta}/puntual-subconceptos")
+def get_puntual_subconceptos(cuenta: str):
+    if cuenta not in _known_account_ids():
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
+    result, err = _run(GetPuntualSubconceptosUseCase(repository).execute, cuenta)
+    if err:
+        return err
+    return result
+
+
+@app.put("/api/accounts/{cuenta}/puntual-subconceptos")
+async def set_puntual_subconceptos(cuenta: str, request: Request):
+    if cuenta not in _known_account_ids():
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
+    data, err = await _read_json(request)
+    if err:
+        return err
+    result, err = _run(SetPuntualSubconceptosUseCase(repository).execute, cuenta, data)
+    if err:
+        return err
+    return result
 
 
 @app.get("/api/accounts/{cuenta}/transferencias")

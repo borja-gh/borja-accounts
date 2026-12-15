@@ -422,6 +422,22 @@ export interface GastosRankingReport {
   ranking: GastosRankingSection;
 }
 
+export interface PuntualSubconceptoEntry {
+  concepto: string;
+  subconcepto: string;
+  puntual: boolean;
+}
+
+export interface PuntualSubconceptosReport {
+  subconceptos: PuntualSubconceptoEntry[];
+}
+
+export interface UpdatePuntualSubconceptosResult {
+  ok: boolean;
+  error?: string;
+  puntualSubconceptos?: [string, string][];
+}
+
 export interface CarterasRankingReport {
   entries: RankingEntry[];
   hoverSuffix: string;

@@ -928,6 +928,7 @@
       text-transform: uppercase;
     }
     .view-customizer-options { display: grid; gap: 6px; }
+    .puntual-subconceptos-groups { display: grid; gap: 18px; max-height: 320px; overflow-y: auto; padding-right: 4px; }
     .view-customizer-option {
       display: flex;
       align-items: center;

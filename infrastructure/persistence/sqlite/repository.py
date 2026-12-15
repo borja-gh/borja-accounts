@@ -345,6 +345,14 @@ class SQLiteMovementRepository:
             if cur.rowcount == 0:
                 raise CashBudgetNotFoundError(f"Presupuesto {budget_id} no encontrado")
 
+    def replace_puntual_subconceptos(self, account_id: str, pairs: list[tuple[str, str]]) -> None:
+        with self.transaction() as conn:
+            conn.execute("DELETE FROM puntual_subconceptos WHERE account_id = ?", (account_id,))
+            conn.executemany(
+                "INSERT INTO puntual_subconceptos (account_id, concept, subconcept) VALUES (?, ?, ?)",
+                [(account_id, concept, subconcept) for concept, subconcept in pairs],
+            )
+
     def delete_account(self, account_id: str) -> None:
         with self.transaction() as conn:
             conn.execute("DELETE FROM portfolio_holdings WHERE account_id = ?", (account_id,))

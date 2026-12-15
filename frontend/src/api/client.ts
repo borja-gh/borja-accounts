@@ -19,12 +19,14 @@ import type {
   Movement,
   MutationResult,
   PortfolioReport,
+  PuntualSubconceptosReport,
   RankingMode,
   SaldoEvolucionReport,
   TransferRequest,
   TransferResult,
   UpdateAccountThemeResult,
   UpdateAccountViewResult,
+  UpdatePuntualSubconceptosResult,
   RefreshHoldingPricesResult,
   UpdatePortfolioHoldingRequest,
   UpdatePortfolioHoldingResult,
@@ -298,6 +300,22 @@ export function fetchMensualEvolucion(cuenta: string, filter: RangeFilter): Prom
 
 export function fetchGastosRanking(cuenta: string, filter: RangeFilter, mode: RankingMode): Promise<GastosRankingReport> {
   return fetchRangeReport(`/api/accounts/${cuenta}/gastos-ranking`, filter, { mode });
+}
+
+export async function fetchPuntualSubconceptos(cuenta: string): Promise<PuntualSubconceptosReport> {
+  const res = await fetch(`/api/accounts/${cuenta}/puntual-subconceptos`);
+  if (!res.ok) throw new Error(`GET /api/accounts/${cuenta}/puntual-subconceptos failed: ${res.status}`);
+  return res.json();
+}
+
+export async function updatePuntualSubconceptos(cuenta: string, subconceptos: [string, string][]): Promise<UpdatePuntualSubconceptosResult> {
+  const res = await fetch(`/api/accounts/${cuenta}/puntual-subconceptos`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ subconceptos }),
+  });
+  const json = await res.json();
+  return { ok: res.ok, ...json };
 }
 
 export async function fetchGastosEvolucion(cuenta: string, filter: RangeFilter): Promise<GastosEvolucionReport> {

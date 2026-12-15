@@ -4,6 +4,7 @@ import type { AccountSummary } from '../api/types';
 import { DEFAULT_THEME_BY_KIND, type ThemeName } from '../styles/themes';
 import { ThemePicker } from '../features/accounts/ThemePicker';
 import { ViewCustomizer } from '../features/accounts/ViewCustomizer';
+import { PuntualSubconceptosCustomizer } from '../features/accounts/PuntualSubconceptosCustomizer';
 import { HeaderConsolidatedKpis } from './HeaderConsolidatedKpis';
 import { AgentTokensPanel } from '../features/agent-access/AgentTokensPanel';
 
@@ -143,6 +144,14 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onClose
                             accountId={selected.id}
                             kind={selected.kind}
                             visiblePanels={selected.visiblePanels}
+                            onSaved={onDataChanged}
+                          />
+                        </div>
+                        <div className="settings-field">
+                          <span className="settings-field-label">Subconceptos puntuales</span>
+                          <PuntualSubconceptosCustomizer
+                            key={selected.id}
+                            accountId={selected.id}
                             onSaved={onDataChanged}
                           />
                         </div>

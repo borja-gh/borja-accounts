@@ -89,3 +89,11 @@ class MovementRepository(Protocol):
 
     def delete_cash_budget(self, account_id: str, budget_id: int) -> None:
         ...
+
+    def list_puntual_subconceptos(self, account_id: str) -> set[tuple[str, str]]:
+        """Pares (concepto, subconcepto) marcados como puntual: eventos
+        acotados que el ranking oculta del desglose."""
+        ...
+
+    def replace_puntual_subconceptos(self, account_id: str, pairs: list[tuple[str, str]]) -> None:
+        ...
