@@ -227,6 +227,15 @@ describe('GastosChart', () => {
     expect(viejo?.querySelector('.gastos-comparison-chip')).not.toHaveTextContent('Media histórica —');
   });
 
+  it('agrega por año con la misma estructura que el agregado mensual', () => {
+    const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
+    const { container } = render(<GastosChart ranking={source} movements={[]} showDailyDetails={false} aggregation="año" />);
+    const entry = source.entries[0];
+    expect(screen.getByText(`${(entry.valor * 12).toFixed(2)}€`)).toBeInTheDocument();
+    expect(container.querySelector('.gastos-ranking-head')).toHaveTextContent('Media anual');
+    expect(container.querySelector('.gastos-ranking-deviation')).toHaveTextContent(`${(entry.desviacion * 12).toFixed(2)}€/año`);
+  });
+
   it('calcula los bins según las entradas y espacia los ticks del eje de días', () => {
     const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
     const concept = source.entries[0].concepto;
@@ -271,7 +280,7 @@ describe('GastosChart', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mostrar desglose de Salida' }));
     const dinner = screen.getByText('Cena').closest('.gastos-subconcept-row')!;
     expect(dinner.querySelector('strong')).toHaveTextContent('70.00€');
-    expect(dinner.querySelector('.gastos-comparison-chip')).toHaveTextContent('30.00€/mes+40.00€');
+    expect(dinner.querySelector('.gastos-comparison-chip')).toHaveTextContent('30.00€/mes▲40.00€');
     expect(screen.getByText('Otros').closest('.gastos-subconcept-row')?.querySelector('strong')).toHaveTextContent('-10.00€');
     expect(screen.queryByText('900.00€')).not.toBeInTheDocument();
   });

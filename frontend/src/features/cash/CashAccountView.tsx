@@ -37,6 +37,7 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
   const [gastosRange, setGastosRange] = useState<RangeFilter>(DEFAULT_RANGE_FILTER);
   const [apuestasRange, setApuestasRange] = useState<RangeFilter>(DEFAULT_RANGE_FILTER);
   const [gastosMode, setGastosMode] = useState<RankingMode>('media');
+  const [gastosAggregation, setGastosAggregation] = useState<'mes' | 'año'>('mes');
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [budgetReloadToken, setBudgetReloadToken] = useState(0);
   const [expenseEvolutionReloadToken, setExpenseEvolutionReloadToken] = useState(0);
@@ -148,7 +149,28 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
                     />}
                     {gastosRange.type !== 'all'
                       ? <span className="gastos-current-total-label">Total del mes</span>
-                      : <RankingModeToggle mode={gastosMode} onChange={setGastosMode} btnClass="gastos-mode-btn" />}
+                      : <>
+                        <div className="filter-bar" role="group" aria-label="Agregado mensual o anual">
+                          <button
+                            className={`fbtn ${gastosAggregation === 'mes' ? 'active' : ''}`}
+                            onClick={() => setGastosAggregation('mes')}
+                          >
+                            Mes
+                          </button>
+                          <button
+                            className={`fbtn ${gastosAggregation === 'año' ? 'active' : ''}`}
+                            onClick={() => setGastosAggregation('año')}
+                          >
+                            Año
+                          </button>
+                        </div>
+                        <RankingModeToggle
+                          mode={gastosMode}
+                          onChange={setGastosMode}
+                          btnClass="gastos-mode-btn"
+                          mediaLabel={gastosAggregation === 'año' ? 'Media/año' : 'Media/mes'}
+                        />
+                      </>}
                   </div>
                 </div>
                 <GastosChart
@@ -157,6 +179,7 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
                   showDailyDetails={gastosRange.type === 'all'}
                   showMonthComparison={gastosRange.type !== 'all'}
                   comparisonMonth={gastosRange.fromYm}
+                  aggregation={gastosAggregation}
                 />
               </div>
             )}
