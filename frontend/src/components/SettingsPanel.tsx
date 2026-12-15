@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { updateAccountTheme } from '../api/client';
 import type { AccountSummary } from '../api/types';
 import { DEFAULT_THEME_BY_KIND, type ThemeName } from '../styles/themes';
@@ -17,7 +17,16 @@ interface Props {
   onClose: () => void;
 }
 
+type SectionKey = 'cuenta' | 'cuentas' | 'agentes';
+
+const SECTIONS: { key: SectionKey; title: string }[] = [
+  { key: 'cuenta', title: 'Cuenta' },
+  { key: 'cuentas', title: 'Cuentas' },
+  { key: 'agentes', title: 'Agentes' },
+];
+
 export function SettingsPanel({ open, accounts, selected, onDataChanged, onClose }: Props) {
+  const [openSection, setOpenSection] = useState<SectionKey | null>('cuentas');
   const panelRef = useRef<HTMLElement>(null);
   const closeRef = useRef(onClose);
 
@@ -92,36 +101,54 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onClose
           </button>
         </header>
         <div className="settings-panel-body">
-          {selected && (
-            <section className="settings-section" aria-labelledby="settings-section-cuenta">
-              <h3 className="settings-section-title" id="settings-section-cuenta">Cuenta</h3>
-              <div className="settings-field">
-                <span className="settings-field-label">Tema</span>
-                <ThemePicker
-                  value={selected.theme ?? DEFAULT_THEME_BY_KIND[selected.kind]}
-                  onChange={handleThemeChange}
-                />
-              </div>
-              <div className="settings-field">
-                <span className="settings-field-label">Vista</span>
-                <ViewCustomizer
-                  key={selected.id}
-                  accountId={selected.id}
-                  kind={selected.kind}
-                  visiblePanels={selected.visiblePanels}
-                  onSaved={onDataChanged}
-                />
-              </div>
-            </section>
-          )}
-          <section className="settings-section" aria-labelledby="settings-section-cuentas">
-            <h3 className="settings-section-title" id="settings-section-cuentas">Cuentas</h3>
-            <HeaderConsolidatedKpis />
-          </section>
-          <section className="settings-section" aria-labelledby="settings-section-agentes">
-            <h3 className="settings-section-title" id="settings-section-agentes">Agentes</h3>
-            <AgentTokensPanel accounts={accounts ?? []} />
-          </section>
+          {SECTIONS.filter((section) => section.key !== 'cuenta' || selected).map(({ key, title }) => {
+            const expanded = openSection === key;
+            return (
+              <section key={key} className="settings-section">
+                <h3 className="settings-section-heading">
+                  <button
+                    type="button"
+                    className="settings-section-toggle"
+                    aria-expanded={expanded}
+                    aria-controls={`settings-content-${key}`}
+                    onClick={() => setOpenSection(expanded ? null : key)}
+                  >
+                    {title}
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="m7 10 5 5 5-5" />
+                    </svg>
+                  </button>
+                </h3>
+                {expanded && (
+                  <div id={`settings-content-${key}`} className="settings-section-content">
+                    {key === 'cuenta' && selected && (
+                      <>
+                        <div className="settings-field">
+                          <span className="settings-field-label">Tema</span>
+                          <ThemePicker
+                            value={selected.theme ?? DEFAULT_THEME_BY_KIND[selected.kind]}
+                            onChange={handleThemeChange}
+                          />
+                        </div>
+                        <div className="settings-field">
+                          <span className="settings-field-label">Vista</span>
+                          <ViewCustomizer
+                            key={selected.id}
+                            accountId={selected.id}
+                            kind={selected.kind}
+                            visiblePanels={selected.visiblePanels}
+                            onSaved={onDataChanged}
+                          />
+                        </div>
+                      </>
+                    )}
+                    {key === 'cuentas' && <HeaderConsolidatedKpis />}
+                    {key === 'agentes' && <AgentTokensPanel accounts={accounts ?? []} />}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
       </section>
     </div>

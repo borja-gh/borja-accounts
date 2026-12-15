@@ -62,15 +62,21 @@ export function HeaderConsolidatedKpis() {
 
   return (
     <div className="header-consolidated">
-      <PeriodSelector period={period} onChange={setPeriod} allowCustom />
-      <select
-        aria-label="Divisa del consolidado"
-        value={currency}
-        onChange={(event) => setCurrency(event.target.value as Currency)}
-      >
-        <option value="EUR">EUR</option>
-        <option value="USD">USD</option>
-      </select>
+      <div className="settings-field">
+        <span className="settings-field-label">Periodo</span>
+        <PeriodSelector period={period} onChange={setPeriod} allowCustom />
+      </div>
+      <div className="settings-field">
+        <span className="settings-field-label">Divisa</span>
+        <select
+          aria-label="Divisa del consolidado"
+          value={currency}
+          onChange={(event) => setCurrency(event.target.value as Currency)}
+        >
+          <option value="EUR">EUR</option>
+          <option value="USD">USD</option>
+        </select>
+      </div>
       {kpi ? (
         <div className="header-consolidated-metrics">
           <Metric

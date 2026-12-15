@@ -74,8 +74,14 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: 'Cuenta', level: 3 })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Cuentas', level: 3 })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Agentes', level: 3 })).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Resumen general' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Resumen general' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cuenta' }));
+    expect(await screen.findByRole('checkbox', { name: 'Resumen general' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agentes' }));
     await screen.findByText('No hay tokens emitidos.');
+    expect(screen.queryByRole('checkbox', { name: 'Resumen general' })).not.toBeInTheDocument();
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

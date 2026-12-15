@@ -153,7 +153,9 @@ export function AgentTokensPanel({ accounts }: Props) {
                 <strong>{token.name}</strong>
                 <span className={`badge agent-access-status ${status.className}`}>{status.label}</span>
               </div>
-              <span className="agent-access-token-expiry">Caduca {new Date(token.expires_at).toLocaleString()}</span>
+              <span className="agent-access-token-expiry">
+                Creado {new Date(token.created_at).toLocaleDateString()} · Caduca {new Date(token.expires_at).toLocaleString()}
+              </span>
               {!token.revoked_at && <button type="button" className="btn btn-compact btn-ghost agent-access-revoke" disabled={busy} onClick={() => revoke(token.id)} aria-label={`Revocar ${token.name}`}>Revocar</button>}
               <div className="agent-access-token-grants">
                 {Object.entries(token.grants).map(([id, values]) => <span className="agent-access-grant" key={id}>
