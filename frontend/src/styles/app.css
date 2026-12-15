@@ -584,7 +584,7 @@
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
 
     th {
-      background: color-mix(in srgb, var(--accent) 4%, var(--surface));
+      background: color-mix(in srgb, var(--accent) 6%, var(--surface));
       color: var(--muted);
       font-weight: 500;
       padding: 8px 12px;
@@ -1227,8 +1227,9 @@
     .section-kpi-label { font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; font-weight:500; margin-bottom:5px; }
     .section-kpi-value { font-family: var(--font-mono); font-size:19px; font-weight:500; letter-spacing:-.02em; font-variant-numeric: tabular-nums; }
     .section-kpi-sub { font-size:11px; color:var(--muted); margin-top:3px; }
-    .open-pos-header { padding:7px 14px 5px; font-size:10px; color:var(--ink); text-transform:uppercase; letter-spacing:.08em; font-weight:600; background:color-mix(in srgb, var(--accent) 4%, var(--surface)); }
-    .closed-pos-header { padding:7px 14px 5px; font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; font-weight:600; background:color-mix(in srgb, var(--accent) 4%, var(--surface)); }
+    .open-pos-header { padding:7px 14px 5px; font-size:10px; color:var(--ink); text-transform:uppercase; letter-spacing:.08em; font-weight:600; background:color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+    .closed-pos-header { padding:7px 14px 5px; font-size:10px; color:var(--text); text-transform:uppercase; letter-spacing:.08em; font-weight:600; background:color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+    .open-pos-header, .closed-pos-header { border-top: 1px solid color-mix(in srgb, var(--accent) 12%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--accent) 12%, transparent); }
 
     .investment-portfolio-group {
       overflow: hidden;
@@ -1265,7 +1266,7 @@
       font-variant-numeric: tabular-nums;
     }
     .investment-portfolio-history .investment-portfolio-count { background: var(--ink); color: var(--surface); }
-    .investment-portfolio-group > .portfolio-holding-header { background: color-mix(in srgb, var(--accent) 4%, var(--surface)); }
+    .investment-portfolio-group > .portfolio-holding-header { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
     .investment-portfolio-history .table-scroll { padding: 0 14px 8px; }
     .portfolio-close-area { padding: 10px 14px 14px; border-top: 1px solid var(--border); }
     .portfolio-close-panel {
