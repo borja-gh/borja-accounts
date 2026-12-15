@@ -21,7 +21,7 @@ type SectionKey = 'cuenta' | 'cuentas' | 'agentes';
 
 const SECTIONS: { key: SectionKey; title: string }[] = [
   { key: 'cuenta', title: 'Cuenta' },
-  { key: 'cuentas', title: 'Cuentas' },
+  { key: 'cuentas', title: 'KPIs generales' },
   { key: 'agentes', title: 'Agentes' },
 ];
 

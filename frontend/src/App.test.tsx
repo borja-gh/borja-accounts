@@ -72,7 +72,7 @@ describe('App', () => {
 
     expect(screen.getByRole('dialog', { name: 'Ajustes' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Cuenta', level: 3 })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Cuentas', level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'KPIs generales', level: 3 })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Agentes', level: 3 })).toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'Resumen general' })).not.toBeInTheDocument();
 

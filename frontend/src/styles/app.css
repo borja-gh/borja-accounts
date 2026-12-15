@@ -352,10 +352,9 @@
       gap: 2px;
       flex-wrap: wrap;
       padding: 3px;
-      background: var(--surface);
+      background: var(--surface2);
       border: 1px solid var(--border);
       border-radius: 10px;
-      box-shadow: var(--shadow-sm);
     }
     .filter-sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; align-self: center; }
     .fbtn {
@@ -366,25 +365,18 @@
       font-family: inherit;
       font-weight: 500;
       background: transparent;
-      border: 1px solid var(--border);
+      border: 1px solid transparent;
       color: var(--muted);
-      transition: border-color .15s, color .15s, background .15s, box-shadow .15s;
+      transition: color .15s, background .15s, box-shadow .15s;
     }
-    .fbtn:hover { border-color: var(--accent); color: var(--accent); }
+    .fbtn:hover:not(.active):not(:disabled) { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
     .fbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    .fbtn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .fbtn.active { background: var(--accent); color: #fff; box-shadow: var(--shadow-sm); }
     .fbtn:disabled,
     .fbtn.active:disabled {
       opacity: 0.45;
       cursor: not-allowed;
     }
-    .filter-bar .fbtn { border-color: transparent; }
-    .filter-bar .fbtn:hover:not(.active):not(:disabled) {
-      border-color: transparent;
-      background: var(--accent-soft);
-      color: var(--accent);
-    }
-    .filter-bar .fbtn.active { box-shadow: var(--shadow-sm); }
 
     .filter-row {
       display: flex;
@@ -769,12 +761,12 @@
     .btn-primary:hover { filter: brightness(1.08); }
     .btn-primary:disabled:hover { filter: none; }
     .btn-danger  { background: #9F2F2D; color: #fff; }
-    .btn-ghost   {
+    .btn-ghost {
       background: var(--surface2);
-      border: 1px solid var(--border);
+      border: 1px solid transparent;
       color: var(--text);
     }
-    .btn-ghost:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); opacity: 1; }
+    .btn-ghost:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); opacity: 1; }
     .btn-compact { font-size: 12px; padding: 6px 12px; }
     .btn-tiny {
       font-size: 11px;
@@ -792,11 +784,11 @@
       font-size: 12px;
       font-family: inherit;
       background: var(--surface2);
-      border: 1px solid var(--border);
+      border: 1px solid transparent;
       color: var(--muted);
-      transition: border-color .15s, color .15s;
+      transition: background .15s, color .15s;
     }
-    .qpick:hover { border-color: var(--ink); color: var(--ink); }
+    .qpick:hover { background: var(--accent-soft); color: var(--accent); }
     .qpick:focus-visible,
     .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -837,15 +829,15 @@
       font-size: 11px;
       font-family: inherit;
       background: var(--surface2);
-      border: 1px solid var(--border);
+      border: 1px solid transparent;
       color: var(--text);
       max-width: 160px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      transition: border-color .15s, background .15s;
+      transition: background .15s, color .15s;
     }
-    .chip:hover { border-color: var(--ink); background: #ebeae6; }
+    .chip:hover { background: var(--accent-soft); color: var(--accent); }
     .chip .chip-n { color: var(--muted); margin-left: 4px; font-size: 10px; }
     .hint-total { font-size: 11px; color: var(--muted); margin-top: 4px; min-height: 16px; }
     .concepto-click {
