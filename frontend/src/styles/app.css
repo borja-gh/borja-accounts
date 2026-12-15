@@ -484,7 +484,10 @@
       gap: 14px;
     }
     .gastos-ranking-head {
-      padding: 0 10px 8px;
+      padding: 10px;
+      border-bottom: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
+      border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+      background: color-mix(in srgb, var(--accent) 6%, var(--surface));
       color: var(--muted);
       font-size: 10px;
       letter-spacing: .06em;
@@ -508,7 +511,7 @@
     .gastos-breakdown-toggle span { font-size: 24px; line-height: 1; transform: translateY(-1px); transition: transform 150ms ease; }
     .gastos-breakdown-toggle.is-open span { transform: rotate(90deg) translateX(-1px); }
     .gastos-ranking-bar { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .gastos-ranking-track { height: 14px; flex: 1; overflow: hidden; border-radius: 7px; background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+    .gastos-ranking-track { height: 12px; flex: 1; overflow: hidden; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
     .gastos-ranking-track span { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: var(--accent); }
     .gastos-ranking-track.is-signed, .gastos-subconcept-track.is-signed { position: relative; }
     .gastos-ranking-track.is-signed::after, .gastos-subconcept-track.is-signed::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--muted); }
@@ -534,7 +537,7 @@
     .gastos-subconcept-row { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(100px, 1.8fr) minmax(90px, auto); align-items: center; gap: 16px; min-height: 32px; font-size: 12px; }
     .gastos-subconcept-row.is-current-month { grid-template-columns: minmax(120px, .8fr) minmax(100px, 1fr) minmax(90px, auto) minmax(300px, 1.7fr); }
     .gastos-subconcept-name { min-width: 0; overflow-wrap: anywhere; }
-    .gastos-subconcept-track { height: 9px; overflow: hidden; border-radius: 5px; background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+    .gastos-subconcept-track { height: 8px; overflow: hidden; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
     .gastos-subconcept-track span { display: block; height: 100%; min-width: 2px; border-radius: inherit; }
     .gastos-subconcept-row strong { text-align: right; white-space: nowrap; }
     .gastos-hist-empty { margin: 8px 0; color: var(--muted); font-size: 12px; }
@@ -613,6 +616,7 @@
       max-height: min(64vh, 720px);
       overflow: auto;
     }
+    th { border-bottom-color: color-mix(in srgb, var(--accent) 16%, transparent); }
     .table-scroll-y thead th {
       position: sticky;
       top: 0;
@@ -669,12 +673,14 @@
       border-radius: var(--radius-sm);
       color: var(--text);
       padding: 8px 11px;
+      border-color: color-mix(in srgb, var(--accent) 16%, transparent);
       font-size: 13px;
       font-family: inherit;
       outline: none;
       width: 100%;
       transition: border-color 0.15s;
     }
+    input:not([type="checkbox"]), select { min-height: 36px; }
     /* Firefox: tipografía web en el control rompe popups nativos de select/date */
     select,
     input[type="date"],
@@ -684,7 +690,7 @@
     }
     input[type="date"],
     input[type="datetime-local"] {
-      min-height: 38px;
+      min-height: 36px;
       position: relative;
       z-index: 2;
     }
@@ -699,8 +705,10 @@
     .date-time-field select { min-width: 0; width: 100%; }
     .date-time-field input[type="date"] { padding-inline: 8px; }
     .date-time-hour {
-      min-height: 38px;
+      min-height: 36px;
     }
+    input:hover:not(:disabled), select:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+    input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
     input:disabled, select:disabled {
       opacity: 0.55;
@@ -738,14 +746,14 @@
     .mov-search select, .mov-search input {
       width: 100%;
       min-width: 0;
-      height: 34px;
+      height: 36px;
       padding: 6px 9px;
       font-size: 12px;
     }
     .mov-search .ac-wrap { width: 100%; min-width: 0; }
-    .mov-search .fbtn { min-height: 34px; justify-self: end; }
+    .mov-search .fbtn { min-height: 36px; justify-self: end; }
     .mov-search-field { display: grid; gap: 4px; min-width: 0; }
-    .mov-search-field label { margin: 0; color: var(--muted); text-transform: none; letter-spacing: normal; font-size: 11px; }
+    .mov-search-field label { margin: 0; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-size: 11px; }
     .mov-count { font-size: 11px; color: var(--muted); }
 
     /* ── BUTTONS ── */
@@ -754,7 +762,7 @@
       border-radius: var(--radius-sm);
       cursor: pointer;
       font-size: 13px;
-      font-family: inherit;
+      font-family: var(--font-sans);
       font-weight: 500;
       border: none;
       transition: opacity 0.15s, transform 0.1s, box-shadow 0.15s, filter 0.15s, border-color 0.15s;
@@ -891,8 +899,12 @@
       box-shadow: 0 24px 48px rgba(23,19,14,.16);
       padding: 24px;
       width: 380px;
-      max-width: calc(100vw - 40px);
+      max-width: calc(100vw - 32px);
+      max-height: calc(100dvh - 32px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
     }
+    .modal > p { margin-bottom: 16px; font-size: 13px; line-height: 1.55; }
     .modal h3 { font-weight: 600; font-size: 17px; margin-bottom: 18px; }
     .modal .fg { margin-bottom: 12px; }
     .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
@@ -1055,7 +1067,7 @@
       border-radius: var(--radius-sm);
       font-size: 13px;
     }
-    .settings-panel :is(input:not([type="checkbox"]), select):hover:not(:disabled) { border-color: var(--muted); }
+    .settings-panel :is(input:not([type="checkbox"]), select):hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
     .settings-panel :is(input, select):focus { box-shadow: none; }
     .settings-panel :is(input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .settings-panel :is(input, select):disabled { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
@@ -1227,26 +1239,37 @@
     .section-kpi-label { font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; font-weight:500; margin-bottom:5px; }
     .section-kpi-value { font-family: var(--font-mono); font-size:19px; font-weight:500; letter-spacing:-.02em; font-variant-numeric: tabular-nums; }
     .section-kpi-sub { font-size:11px; color:var(--muted); margin-top:3px; }
-    .open-pos-header { padding:7px 14px 5px; font-size:10px; color:var(--ink); text-transform:uppercase; letter-spacing:.08em; font-weight:600; background:color-mix(in srgb, var(--accent) 8%, var(--surface)); }
-    .closed-pos-header { padding:7px 14px 5px; font-size:10px; color:var(--text); text-transform:uppercase; letter-spacing:.08em; font-weight:600; background:color-mix(in srgb, var(--accent) 8%, var(--surface)); }
-    .open-pos-header, .closed-pos-header { border-top: 1px solid color-mix(in srgb, var(--accent) 12%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--accent) 12%, transparent); }
+    .open-pos-header, .closed-pos-header {
+      padding: 12px 16px;
+      border-block: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
+      border-left: 3px solid var(--accent);
+      background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+      color: var(--text);
+      font-size: 11px;
+      line-height: 16px;
+      font-weight: 600;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+    }
 
     .investment-portfolio-group {
       overflow: hidden;
       margin: 18px 0 24px;
-      border: 1px solid var(--border);
+      border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
       border-radius: var(--radius);
       background: var(--surface);
     }
-    .investment-portfolio-open { border-top: 3px solid var(--accent); }
-    .investment-portfolio-history { border-top: 3px solid var(--ink); }
+    .portfolio-group-content { overflow-x: auto; overscroll-behavior-x: contain; }
+    .portfolio-group-content:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
     .investment-portfolio-heading {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 18px;
-      padding: 16px 18px 14px;
-      border-bottom: 1px solid var(--border);
+      padding: 16px;
+      border-left: 3px solid var(--accent);
+      border-bottom: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
+      background: color-mix(in srgb, var(--accent) 12%, var(--surface));
     }
     .investment-portfolio-heading h3 { margin: 2px 0 3px; font-size: 16px; letter-spacing: -.015em; }
     .investment-portfolio-heading p { margin: 0; color: var(--muted); font-size: 12px; }
@@ -1258,17 +1281,18 @@
       width: 34px;
       height: 34px;
       place-items: center;
-      border-radius: 10px;
-      background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+      border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
       color: var(--text);
       font-family: var(--font-mono);
       font-size: 13px;
       font-variant-numeric: tabular-nums;
     }
-    .investment-portfolio-history .investment-portfolio-count { background: var(--ink); color: var(--surface); }
-    .investment-portfolio-group > .portfolio-holding-header { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+    .portfolio-group-content > .portfolio-holding-header { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); border-bottom: 1px solid color-mix(in srgb, var(--accent) 16%, transparent); }
     .investment-portfolio-history .table-scroll { padding: 0 14px 8px; }
-    .portfolio-close-area { padding: 10px 14px 14px; border-top: 1px solid var(--border); }
+    .portfolio-close-area { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
+    .portfolio-close-area > .portfolio-close-panel { flex-basis: 100%; }
     .portfolio-close-panel {
       padding: 14px;
       border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
@@ -1327,7 +1351,11 @@
     .header-consolidated-empty { color: var(--muted); }
     .portfolio-holding-summary { cursor: pointer; list-style: none; font-size: 13px; }
     .portfolio-holding-summary::-webkit-details-marker { display: none; }
-    .portfolio-holding-name { font-weight: 600; }
+    .portfolio-holding-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+    .portfolio-holding-name::before { content: ''; flex: none; width: 6px; height: 6px; border-right: 1.5px solid var(--accent); border-bottom: 1.5px solid var(--accent); transform: rotate(-45deg); }
+    details[open] > summary .portfolio-holding-name::before { transform: rotate(45deg); }
+    .portfolio-holding-summary:hover, .closed-position-summary:hover { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+    .portfolio-holding-summary:focus-visible, .closed-position-summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
     .portfolio-holding-details[open] .portfolio-holding-summary { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
     .closed-position-header, .closed-position-summary {
       display: grid;
@@ -1418,6 +1446,10 @@
     .section-flush { margin-bottom: 14px; padding-top: 6px; }
     .section-raised { overflow: visible; }
     .pos-block { border-bottom: 1px solid var(--border); }
+    .position-close-summary { display: grid; gap: 12px; margin-bottom: 16px; padding: 16px; border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent); border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+    .position-close-summary > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+    .position-close-summary span { color: var(--muted); font-size: 12px; }
+    .position-close-summary b { max-width: 65%; color: var(--text); font-size: 13px; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
     .close-row {
       display: flex;
       gap: 4px;
@@ -1435,6 +1467,7 @@
       -webkit-overflow-scrolling: touch;
     }
     .holdings-table {
+      min-width: 1100px;
       table-layout: fixed;
       width: 100%;
     }
@@ -1570,12 +1603,13 @@
       .section-kpi { flex-basis: 100%; border-right: none; border-bottom: 1px solid var(--border); }
       .section-kpi:last-child { border-bottom: none; }
       .filter-row { justify-content: flex-start; }
-      .portfolio-holding-header,
-      .portfolio-holding-summary { min-width: 520px; }
-      .closed-position-header,
-      .closed-position-summary { min-width: 720px; }
+      .portfolio-group-content > .portfolio-holding-header,
+      .portfolio-group-content > .portfolio-holding-details { min-width: 760px; }
+      .investment-portfolio-history .portfolio-group-content > .portfolio-holding-header,
+      .investment-portfolio-history .portfolio-group-content > .portfolio-holding-details { min-width: 1040px; }
       .investment-portfolio-heading { padding: 14px; }
       .portfolio-close-heading { align-items: stretch; flex-direction: column; }
+      .portfolio-close-panel { max-width: calc(100vw - 80px); }
       .portfolio-close-heading label { width: 100%; }
       .toast { right: 12px; left: 12px; max-width: none; }
     }
