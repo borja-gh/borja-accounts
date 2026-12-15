@@ -27,9 +27,7 @@ describe('Header', () => {
     expect(screen.getByText('Total USD')).toBeInTheDocument();
     expect(fetchFxRate).toHaveBeenCalledWith('USD', 'EUR');
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Divisa del capital estimado' }), {
-      target: { value: 'USD' },
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'USD' }));
 
     await waitFor(() => expect(screen.getByText('311,11$')).toBeInTheDocument());
     expect(fetchFxRate).toHaveBeenLastCalledWith('EUR', 'USD');
@@ -38,7 +36,7 @@ describe('Header', () => {
   it('no muestra estimación agregada si todas las cuentas comparten divisa', () => {
     render(<Header accounts={[accounts[0]]} onOpenTransfer={() => {}} onOpenSettings={() => {}} />);
 
-    expect(screen.queryByRole('combobox', { name: 'Divisa del capital estimado' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Divisa del capital estimado' })).not.toBeInTheDocument();
     expect(fetchFxRate).not.toHaveBeenCalled();
   });
 

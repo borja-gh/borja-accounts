@@ -100,14 +100,19 @@ export function Header({ accounts, onOpenTransfer, onOpenSettings }: {
               {hasMultipleCurrencies && (
                 <span className="patrimonio-estimate">
                   <span>Capital estimado en</span>
-                  <select
-                    aria-label="Divisa del capital estimado"
-                    value={estimateCurrency}
-                    onChange={(event) => setEstimateCurrency(event.target.value as AccountSummary['currency'])}
-                  >
-                    <option value="EUR">EUR</option>
-                    <option value="USD">USD</option>
-                  </select>
+                  <span className="estimate-seg" role="group" aria-label="Divisa del capital estimado">
+                    {(['EUR', 'USD'] as const).map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={`estimate-seg-btn ${estimateCurrency === value ? 'active' : ''}`}
+                        aria-pressed={estimateCurrency === value}
+                        onClick={() => setEstimateCurrency(value)}
+                      >
+                        {value}
+                      </button>
+                    ))}
+                  </span>
                   <b>{estimatedTotal === null ? '—' : money(estimatedTotal, estimateCurrency)}</b>
                 </span>
               )}
