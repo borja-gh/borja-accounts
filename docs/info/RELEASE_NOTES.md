@@ -1,5 +1,27 @@
 # Notas de release
 
+## 0.1.0-beta.5
+
+Beta local de borja-accounts para macOS y Linux. Retira la recurrencia por concepto, reordena el análisis de gastos y unifica el lenguaje visual de la interfaz. No modifica el esquema de la base.
+
+### Gastos e indicadores
+
+- La recurrencia por concepto se retira del producto: las medias dividen entre los meses de calendario de la ventana (rango fijo: meses del rango; `Todo`: desde el primer movimiento de la cuenta hasta el mes de referencia), incluyendo meses sin movimientos. La columna `recurrente` de bases existentes queda inerte.
+- El ranking muestra todos los conceptos y el desglose completo de subconceptos por concepto, ordenado por magnitud; los subconceptos sin movimiento en un rango estrecho se muestran en cero.
+- Al ver un mes concreto (Este mes, Mes anterior o Elegir mes) se ocultan los conceptos y subconceptos con valor cero en ese mes.
+- Las píldoras de comparativa a nivel de subconcepto usan un tinte neutro del acento; el rojo y el verde quedan reservados para la comparativa a nivel de concepto.
+- El filtro de la sección de gastos ofrece por defecto Histórico, Este mes, Mes anterior y Elegir mes.
+
+### Interfaz
+
+- Panel de ajustes en cajón lateral (engranaje del header) con secciones de carga perezosa: Cuenta (tema y vista), KPIs generales y Agentes.
+- Lenguaje visual unificado: tintes derivados del acento de la cuenta con hairlines, activo en píldora llena, controles segmentados, entradas blancas con borde claro y bandas de grupo con presencia sobre la tarjeta.
+- Correcciones de jerarquía y densidad: cabeceras de columnas y filas distinguibles, tablas con scroll enfocable en viewports estrechos, formularios y modales con alturas y espaciados consistentes.
+
+### Actualización y datos
+
+La actualización no modifica el esquema de la base. Haz una copia antes de actualizar y arranca indicando su ruta con `BORJA_ACCOUNTS_DB`.
+
 ## 0.1.0-beta.4
 
 Beta local de borja-accounts para macOS y Linux. Añade las tablas de tokens, permisos y versiones de movimientos de agentes; se crean automáticamente al arrancar y la actualización no requiere migración manual.
