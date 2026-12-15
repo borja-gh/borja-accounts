@@ -65,7 +65,7 @@ export function GastosEvolucionSection({ account, currency, theme, movements, re
   const layout: Partial<Layout> = {
     ...base,
     showlegend: false,
-    xaxis: { ...base.xaxis, type: 'category' },
+    xaxis: { ...base.xaxis, type: 'category', nticks: 5, tickangle: 0, automargin: true },
     yaxis: { ...base.yaxis, ticksuffix: symbol, rangemode: 'tozero' },
   };
 

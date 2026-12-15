@@ -106,14 +106,14 @@ export function GastosChart({
   const histogramYAxisStep = (maxCount: number) => Math.max(1, Math.ceil(maxCount / 5));
   const dailyLayout: Partial<Layout> = {
     ...base,
-    margin: { l: 56, r: 18, t: 28, b: 96 },
+    margin: { l: 48, r: 16, t: 28, b: 56 },
     xaxis: {
       ...base.xaxis,
       type: 'category',
-      tickangle: -45,
-      tickfont: { color: '#57606a', size: 9 },
+      tickangle: 0,
+      tickfont: { color: '#6F6E6A', size: 10 },
       automargin: true,
-      title: { text: '<b>Rango del gasto neto diario</b>' },
+      title: { text: 'Rango del gasto neto diario', font: { size: 11 } },
     },
     yaxis: {
       ...base.yaxis,
@@ -121,7 +121,7 @@ export function GastosChart({
       rangemode: 'tozero',
       dtick: 1,
       tickformat: '.0f',
-      title: { text: '<b>Días con movimientos</b>' },
+      title: { text: 'Días con movimientos', font: { size: 11 } },
     },
     showlegend: false,
   };
@@ -169,14 +169,23 @@ export function GastosChart({
       y: counts,
       type: 'bar',
       marker: { color: conceptColor(entry.valor, maxValue) },
-      text: counts.map(String),
+      text: counts.map((count) => bins.length <= 16 && count ? String(count) : ''),
       textposition: 'outside',
       cliponaxis: false,
       textfont: { color: '#24292f', size: 10 },
       hovertemplate: `Rango: <b>%{x}</b><br>Días: <b>%{y}</b><extra></extra>`,
     } as Data];
+    const tickStep = Math.max(1, Math.ceil(bins.length / 4));
+    const tickIndices = bins.map((_, index) => index)
+      .filter((index) => index % tickStep === 0 || index === bins.length - 1);
     const layout: Partial<Layout> = {
       ...dailyLayout,
+      xaxis: {
+        ...dailyLayout.xaxis,
+        tickmode: 'array',
+        tickvals: tickIndices.map((index) => bins[index]),
+        ticktext: tickIndices.map((index) => `${(binStart + (index + 0.5) * binSize).toLocaleString('es-ES', { maximumFractionDigits: 2 })}${symbol}`),
+      },
       yaxis: {
         ...dailyLayout.yaxis,
         dtick: histogramYAxisStep(Math.max(...counts)),

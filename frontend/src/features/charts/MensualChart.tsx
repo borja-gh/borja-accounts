@@ -39,7 +39,7 @@ export function MensualChart({ report }: { report: MensualEvolucionReport }) {
   const layout: Partial<Layout> = {
     ...L,
     barmode: 'overlay',
-    xaxis: { ...L.xaxis, type: 'category' },
+    xaxis: { ...L.xaxis, type: 'category', nticks: 5, tickangle: 0, automargin: true },
     yaxis: { ...L.yaxis, ticksuffix: '€', zeroline: true, zerolinecolor: 'rgba(0,0,0,.1)' },
   };
 
