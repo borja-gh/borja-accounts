@@ -186,6 +186,47 @@ describe('GastosChart', () => {
     expect(screen.queryByRole('button', { name: `Ver detalle de ${concept}` })).not.toBeInTheDocument();
   });
 
+  it('un subconcepto sin historial anterior muestra la media histórica en guion', () => {
+    const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
+    const concept = source.entries[0].concepto;
+    const makeDate = (offset: number) => {
+      const date = new Date();
+      date.setMonth(date.getMonth() + offset, 12);
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-15 12:00:00`;
+    };
+    const movements = [
+      { date: makeDate(-1), subconcept: 'Viejo', total: 10 },
+      { date: makeDate(0), subconcept: 'Viejo', total: 7 },
+      { date: makeDate(0), subconcept: 'Estreno', total: 5 },
+    ].map((item, index) => ({
+      Fecha: item.date,
+      Tipo: 'Gasto',
+      Concepto: concept,
+      Subconcepto: item.subconcept,
+      Total: item.total,
+      Saldo: 0,
+      _idx: index,
+    }));
+    const ranking = {
+      ...source,
+      entries: [{
+        ...source.entries[0],
+        valor: 12,
+        desglose: [],
+      }],
+    };
+
+    const { container } = render(<GastosChart ranking={ranking} movements={movements} showDailyDetails={false} showMonthComparison />);
+    fireEvent.click(screen.getByRole('button', { name: `Mostrar desglose de ${concept}` }));
+    const rows = [...container.querySelectorAll('.gastos-subconcept-row')];
+    const estreno = rows.find((row) => row.textContent?.includes('Estreno'));
+    const viejo = rows.find((row) => row.textContent?.includes('Viejo'));
+    expect(estreno).toBeInTheDocument();
+    expect(viejo).toBeInTheDocument();
+    expect(estreno?.querySelector('.gastos-comparison-chip')).toHaveTextContent('Media histórica —');
+    expect(viejo?.querySelector('.gastos-comparison-chip')).not.toHaveTextContent('Media histórica —');
+  });
+
   it('calcula los bins según las entradas y espacia los ticks del eje de días', () => {
     const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
     const concept = source.entries[0].concepto;

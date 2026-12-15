@@ -48,7 +48,8 @@ function comparison(movements: Movement[], concept: string, selectedMonth: strin
   return {
     thisMonth: totalInMonth(selectedMonth),
     lastMonth: totalInMonth(lastMonth),
-    historicalAverage: historicalMonths ? historicalTotal / historicalMonths : null,
+    // Sin gasto anterior no hay media que mostrar: null deja la píldora en "—".
+    historicalAverage: historicalMonths && historicalTotal > 0 ? historicalTotal / historicalMonths : null,
   };
 }
 
