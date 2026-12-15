@@ -37,6 +37,9 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
   const [gastosRange, setGastosRange] = useState<RangeFilter>(DEFAULT_RANGE_FILTER);
   const [apuestasRange, setApuestasRange] = useState<RangeFilter>(DEFAULT_RANGE_FILTER);
   const [gastosMode, setGastosMode] = useState<RankingMode>('media');
+  const [gastosAggregation, setGastosAggregation] = useState<'mes' | 'año'>('mes');
+  const [gastosYearRange, setGastosYearRange] = useState<RangeFilter>({ type: 'all' });
+  const activeGastosRange = gastosAggregation === 'año' ? gastosYearRange : gastosRange;
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [budgetReloadToken, setBudgetReloadToken] = useState(0);
   const [expenseEvolutionReloadToken, setExpenseEvolutionReloadToken] = useState(0);
@@ -53,9 +56,9 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
     [account.id],
   );
   const { report: gastosRanking, reload: reloadGastosRanking } = useRangeReport(
-    (f) => fetchGastosRanking(account.id, f, f.type === 'all' ? gastosMode : 'total'),
-    gastosRange,
-    [account.id, gastosMode],
+    (f) => fetchGastosRanking(account.id, f, f.type === 'all' || f.type === 'year' ? gastosMode : 'total'),
+    activeGastosRange,
+    [account.id, gastosMode, gastosAggregation],
   );
   const { report: gastosMesActual, reload: reloadGastosMesActual } = useGastosMesActual(account.id);
   const visiblePanels = new Set(account.visiblePanels ?? defaultVisiblePanels(account.kind));
@@ -140,23 +143,46 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
                   <div className="chart-head-controls">
                     {data && <RangeFilterBar
                       data={data}
-                      filter={gastosRange}
-                      onChange={setGastosRange}
+                      filter={activeGastosRange}
+                      onChange={gastosAggregation === 'año' ? setGastosYearRange : setGastosRange}
                       allLabel="Histórico"
                       oneMonthLabel="Este mes"
                       historicalAndRecentMonthsOnly
+                      aggregation={gastosAggregation}
                     />}
-                    {gastosRange.type !== 'all'
+                    {gastosAggregation === 'mes' && gastosRange.type !== 'all'
                       ? <span className="gastos-current-total-label">Total del mes</span>
-                      : <RankingModeToggle mode={gastosMode} onChange={setGastosMode} btnClass="gastos-mode-btn" />}
+                      : <>
+                        <div className="filter-bar" role="group" aria-label="Agregado mensual o anual">
+                          <button
+                            className={`fbtn ${gastosAggregation === 'mes' ? 'active' : ''}`}
+                            onClick={() => setGastosAggregation('mes')}
+                          >
+                            Mes
+                          </button>
+                          <button
+                            className={`fbtn ${gastosAggregation === 'año' ? 'active' : ''}`}
+                            onClick={() => setGastosAggregation('año')}
+                          >
+                            Año
+                          </button>
+                        </div>
+                        <RankingModeToggle
+                          mode={gastosMode}
+                          onChange={setGastosMode}
+                          btnClass="gastos-mode-btn"
+                          mediaLabel={gastosAggregation === 'año' ? 'Media/año' : 'Media/mes'}
+                        />
+                      </>}
                   </div>
                 </div>
                 <GastosChart
                   ranking={gastosRanking.ranking}
                   movements={data ?? []}
-                  showDailyDetails={gastosRange.type === 'all'}
-                  showMonthComparison={gastosRange.type !== 'all'}
+                  showDailyDetails={activeGastosRange.type === 'all'}
+                  showMonthComparison={gastosAggregation === 'mes' && gastosRange.type !== 'all'}
                   comparisonMonth={gastosRange.fromYm}
+                  aggregation={gastosAggregation}
                 />
               </div>
             )}

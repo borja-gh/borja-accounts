@@ -53,10 +53,13 @@ function comparison(movements: Movement[], concept: string, selectedMonth: strin
   };
 }
 
-function monthlySubconcepts(movements: Movement[], concept: string, selectedMonth: string) {
+function monthlySubconcepts(movements: Movement[], concept: string, selectedMonth: string, puntual: [string, string][] = []) {
+  const puntualSet = new Set(puntual.filter(([c]) => c === concept).map(([, sub]) => sub));
   const subconcepts = [...new Set(movements
     .filter((movement) => (movement.Tipo === 'Gasto' || movement.Tipo === 'Devolución') && movement.Concepto === concept)
-    .map((movement) => movement.Subconcepto))];
+    .map((movement) => movement.Subconcepto))].filter(
+    (sub) => sub === null || !puntualSet.has(sub),
+  );
   return subconcepts.map((subconcepto) => {
     const metrics = comparison(movements, concept, selectedMonth, subconcepto);
     return {
@@ -84,12 +87,14 @@ export function GastosChart({
   showDailyDetails = true,
   showMonthComparison = false,
   comparisonMonth,
+  aggregation = 'mes',
 }: {
   ranking: GastosRankingSection;
   movements?: Movement[];
   showDailyDetails?: boolean;
   showMonthComparison?: boolean;
   comparisonMonth?: string;
+  aggregation?: 'mes' | 'año';
 }) {
   const [openConcepts, setOpenConcepts] = useState<Set<string>>(() => new Set());
   const [openBreakdowns, setOpenBreakdowns] = useState<Set<string>>(() => new Set());
@@ -104,6 +109,11 @@ export function GastosChart({
   const signedBars = entries.some((entry) => entry.valor < 0);
   const symbol = ranking.hoverSuffix.charAt(0) || '€';
   const showMonthlyMetrics = !showMonthComparison && ranking.hoverSuffix.endsWith('/mes');
+  // Agregado anual: misma estructura, unidades por año (meses/12) sobre los
+  // valores mensuales que ya calcula el backend.
+  const yearlyMetrics = aggregation === 'año' && showMonthlyMetrics;
+  const scale = yearlyMetrics ? 12 : 1;
+  const unit = yearlyMetrics ? '/año' : showMonthlyMetrics ? '/mes' : '';
   const now = new Date();
   const selectedMonth = comparisonMonth ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const base = baseLayout();
@@ -205,15 +215,20 @@ export function GastosChart({
       ? ''
       : difference > 0 ? 'is-spending-up' : 'is-spending-down';
     const levelClass = sublevel ? ' is-sublevel' : '';
+    // Código propio del nivel subconcepto: flecha en vez de signo para no
+    // confundirlo con la píldora llena del concepto.
+    const diffText = (difference: number) => sublevel
+      ? `${difference > 0 ? '▲' : '▼'}${Math.abs(difference).toFixed(2)}${symbol}`
+      : `${difference > 0 ? '+' : ''}${difference.toFixed(2)}${symbol}`;
     return (
       <span className="gastos-comparison-chips">
         <span className={`gastos-comparison-chip ${trendClass(historicalDifference)}${levelClass}`}>
           Media histórica <strong>{average === null ? '—' : `${average.toFixed(2)}${symbol}/mes`}</strong>
-          {historicalDifference !== null && historicalDifference !== 0 && <small>{historicalDifference > 0 ? '+' : ''}{historicalDifference.toFixed(2)}{symbol}</small>}
+          {historicalDifference !== null && historicalDifference !== 0 && <small>{diffText(historicalDifference)}</small>}
         </span>
         <span className={`gastos-comparison-chip ${trendClass(previousDifference)}${levelClass}`}>
           Mes anterior <strong>{previous.toFixed(2)}{symbol}</strong>
-          {previousDifference !== 0 && <small>{previousDifference > 0 ? '+' : ''}{previousDifference.toFixed(2)}{symbol}</small>}
+          {previousDifference !== 0 && <small>{diffText(previousDifference)}</small>}
         </span>
       </span>
     );
@@ -226,7 +241,7 @@ export function GastosChart({
         aria-hidden="true"
       >
         <span>Concepto</span>
-        <span>{showMonthlyMetrics ? 'Media mensual' : showMonthComparison ? 'Total del mes' : 'Total'}</span>
+        <span>{yearlyMetrics ? 'Media anual' : showMonthlyMetrics ? 'Media mensual' : showMonthComparison ? 'Total del mes' : 'Total'}</span>
         {showMonthlyMetrics && <span>Desviación mensual</span>}
         {showMonthComparison ? <span>Comparativa</span> : <span>Detalle</span>}
       </div>
@@ -236,7 +251,7 @@ export function GastosChart({
         const barWidth = (Math.abs(entry.valor) / maxValue) * (signedBars ? 50 : 100);
         const currentComparison = comparison(movements, entry.concepto, selectedMonth);
         const breakdown = showMonthComparison
-          ? monthlySubconcepts(movements, entry.concepto, selectedMonth)
+          ? monthlySubconcepts(movements, entry.concepto, selectedMonth, ranking.puntualSubconceptos ?? [])
           : entry.desglose;
         const signedBreakdown = breakdown.some((group) => group.valor < 0);
         const maxSubgroupValue = Math.max(0, ...breakdown.map((group) => Math.abs(group.valor))) || 1;
@@ -270,11 +285,11 @@ export function GastosChart({
                     }}
                   />
                 </div>
-                <strong>{entry.valor.toFixed(2)}{symbol}</strong>
+                <strong>{(entry.valor * scale).toFixed(2)}{symbol}</strong>
               </div>
               {showMonthlyMetrics && (
                 <span className="gastos-ranking-deviation">
-                  <small>σ</small> {entry.desviacion.toFixed(2)}{symbol}/mes
+                  <small>σ</small> {(entry.desviacion * scale).toFixed(2)}{symbol}{unit}
                 </span>
               )}
               {showMonthComparison && (
@@ -319,7 +334,7 @@ export function GastosChart({
                           backgroundColor: subconceptColors[index % subconceptColors.length],
                         }} />
                       </div>
-                      <strong>{group.valor.toFixed(2)}{symbol}{showMonthlyMetrics ? '/mes' : ''}</strong>
+                      <strong>{(group.valor * scale).toFixed(2)}{symbol}{unit}</strong>
                       {showMonthComparison && (
                         <span className="gastos-subconcept-comparison">
                           {comparisonChips(subgroupComparison.historicalAverage, subgroupComparison.thisMonth, subgroupComparison.lastMonth, true)}

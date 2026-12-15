@@ -1,5 +1,6 @@
 import type { Movement } from '../../api/types';
 import { MonthRangeChip } from './MonthRangeChip';
+import { YearPickerChip } from './YearPickerChip';
 import { rangeOptions, type RangeOption } from './rangeOptions';
 import type { RangeFilter } from './RangeFilter';
 
@@ -10,6 +11,7 @@ interface Props {
   allLabel?: string;
   oneMonthLabel?: string;
   historicalAndRecentMonthsOnly?: boolean;
+  aggregation?: 'mes' | 'año';
 }
 
 // Cada instancia controla el rango de su propio grupo de paneles.
@@ -20,6 +22,7 @@ export function RangeFilterBar({
   allLabel = 'Todo',
   oneMonthLabel = 'Mes',
   historicalAndRecentMonthsOnly = false,
+  aggregation = 'mes',
 }: Props) {
   const now = new Date();
   const previousMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
@@ -27,13 +30,21 @@ export function RangeFilterBar({
   const firstYear = data.reduce((year, movement) => Math.min(year, Number(movement.Fecha.slice(0, 4))), previousMonth.getFullYear());
   const lastYear = data.reduce((year, movement) => Math.max(year, Number(movement.Fecha.slice(0, 4))), now.getFullYear());
   const years = Array.from({ length: lastYear - firstYear + 1 }, (_, index) => String(firstYear + index));
-  const options: RangeOption[] = historicalAndRecentMonthsOnly
+  const yearly = aggregation === 'año';
+  const quickYears = [now.getFullYear(), now.getFullYear() - 1];
+  const options: RangeOption[] = yearly
     ? [
       { label: allLabel, type: 'all' },
-      { label: oneMonthLabel, type: '1m' },
-      { label: 'Mes anterior', type: 'custom', fromYm: previousYm, toYm: previousYm },
+      { label: 'Este año', type: 'year', year: quickYears[0] },
+      { label: 'Año anterior', type: 'year', year: quickYears[1] },
     ]
-    : rangeOptions(data);
+    : historicalAndRecentMonthsOnly
+      ? [
+        { label: allLabel, type: 'all' },
+        { label: oneMonthLabel, type: '1m' },
+        { label: 'Mes anterior', type: 'custom', fromYm: previousYm, toYm: previousYm },
+      ]
+      : rangeOptions(data);
 
   return (
     <div className="filter-bar">
@@ -52,7 +63,15 @@ export function RangeFilterBar({
           </button>
         );
       })}
-      {historicalAndRecentMonthsOnly ? (
+      {yearly ? (
+        <YearPickerChip
+          key={filter.type}
+          active={filter.type === 'year' && !quickYears.includes(filter.year ?? -1)}
+          year={filter.year}
+          years={years.map(Number)}
+          onApply={(year) => onChange({ type: 'year', year })}
+        />
+      ) : historicalAndRecentMonthsOnly ? (
         <MonthRangeChip
           key={filter.type}
           active={filter.type === 'custom' && filter.fromYm !== previousYm}

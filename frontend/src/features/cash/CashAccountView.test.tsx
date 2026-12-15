@@ -117,7 +117,7 @@ describe('CashAccountView expense periods', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mostrar desglose de Salida' }));
     const dinner = screen.getByText('Cena').closest('.gastos-subconcept-row')!;
     expect(dinner.querySelector('strong')).toHaveTextContent('50.00€');
-    expect(dinner.querySelectorAll('.gastos-comparison-chip')[1]).toHaveTextContent('Mes anterior 70.00€-20.00€');
+    expect(dinner.querySelectorAll('.gastos-comparison-chip')[1]).toHaveTextContent('Mes anterior 70.00€▼20.00€');
     expect(screen.getByText('Otros').closest('.gastos-subconcept-row')?.querySelector('strong')).toHaveTextContent('-80.00€');
 
     fireEvent.click(screen.getByRole('button', { name: 'ene 2027' }));

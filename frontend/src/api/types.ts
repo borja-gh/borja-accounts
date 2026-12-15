@@ -406,6 +406,8 @@ export interface GastosRankingSection {
   hasGastos: boolean;
   hoverSuffix: string;
   meses: string[];
+  /** Pares [concepto, subconcepto] marcados como puntual: ocultos del desglose. */
+  puntualSubconceptos?: [string, string][];
 }
 
 export interface GastosRankingEntry extends RankingEntry {

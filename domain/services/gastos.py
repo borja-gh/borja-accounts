@@ -55,7 +55,8 @@ def compute_gasto_alert(movements: list[Movement], reference: datetime) -> Gasto
 
 
 def compute_gastos_ranking(movements: list[Movement], range_type: str, year: int | str | None,
-                           reference: datetime, mode: str = "media", limit: int | None = None) -> dict:
+                           reference: datetime, mode: str = "media", limit: int | None = None,
+                           puntual: set[tuple[str, str]] | None = None) -> dict:
     movements = net_expense_movements(movements)
     entries, hover_suffix, has_gastos = rank_by_concept(
         movements, "Gasto", range_type, year, reference, mode, limit,
@@ -81,6 +82,7 @@ def compute_gastos_ranking(movements: list[Movement], range_type: str, year: int
         rows = [
             {"subconcepto": subconcept, "valor": _r2(total / divisor)}
             for subconcept, total in groups.items()
+            if not (puntual and (concept, subconcept) in puntual)
         ]
         # Orden por magnitud y sin filas en cero: el desglose muestra actividad real.
         breakdowns[concept] = sorted(
@@ -95,4 +97,7 @@ def compute_gastos_ranking(movements: list[Movement], range_type: str, year: int
         "meses": months,
         "hoverSuffix": hover_suffix,
         "hasGastos": has_gastos,
+        "puntualSubconceptos": sorted(
+            [concept, subconcept] for concept, subconcept in (puntual or set())
+        ),
     }

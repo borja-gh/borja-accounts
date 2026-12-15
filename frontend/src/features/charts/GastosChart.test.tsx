@@ -227,6 +227,15 @@ describe('GastosChart', () => {
     expect(viejo?.querySelector('.gastos-comparison-chip')).not.toHaveTextContent('Media histórica —');
   });
 
+  it('agrega por año con la misma estructura que el agregado mensual', () => {
+    const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
+    const { container } = render(<GastosChart ranking={source} movements={[]} showDailyDetails={false} aggregation="año" />);
+    const entry = source.entries[0];
+    expect(screen.getByText(`${(entry.valor * 12).toFixed(2)}€`)).toBeInTheDocument();
+    expect(container.querySelector('.gastos-ranking-head')).toHaveTextContent('Media anual');
+    expect(container.querySelector('.gastos-ranking-deviation')).toHaveTextContent(`${(entry.desviacion * 12).toFixed(2)}€/año`);
+  });
+
   it('calcula los bins según las entradas y espacia los ticks del eje de días', () => {
     const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
     const concept = source.entries[0].concepto;
@@ -271,8 +280,28 @@ describe('GastosChart', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mostrar desglose de Salida' }));
     const dinner = screen.getByText('Cena').closest('.gastos-subconcept-row')!;
     expect(dinner.querySelector('strong')).toHaveTextContent('70.00€');
-    expect(dinner.querySelector('.gastos-comparison-chip')).toHaveTextContent('30.00€/mes+40.00€');
+    expect(dinner.querySelector('.gastos-comparison-chip')).toHaveTextContent('30.00€/mes▲40.00€');
     expect(screen.getByText('Otros').closest('.gastos-subconcept-row')?.querySelector('strong')).toHaveTextContent('-10.00€');
     expect(screen.queryByText('900.00€')).not.toBeInTheDocument();
+  });
+
+  it('oculta del desglose los subconceptos marcados como puntual', () => {
+    const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
+    const movements = [
+      { Fecha: '2026-12-01', Tipo: 'Gasto', Total: 100, Subconcepto: 'Cena' },
+      { Fecha: '2026-12-05', Tipo: 'Gasto', Total: 50, Subconcepto: 'Taxi' },
+      { Fecha: '2026-12-15', Tipo: 'Devolución', Total: 10, Subconcepto: null },
+    ].map((item, _idx) => ({ ...item, Concepto: 'Salida', Saldo: 0, _idx }));
+    const ranking = {
+      ...source,
+      hoverSuffix: '€',
+      entries: [{ ...source.entries[0], concepto: 'Salida', valor: 60 }],
+      puntualSubconceptos: [['Salida', 'Cena']] as [string, string][],
+    };
+    render(<GastosChart ranking={ranking} movements={movements} showDailyDetails={false} showMonthComparison comparisonMonth="2026-12" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar desglose de Salida' }));
+    expect(screen.queryByText('Cena')).not.toBeInTheDocument();
+    expect(screen.getByText('Taxi')).toBeInTheDocument();
+    expect(screen.getByText('Otros')).toBeInTheDocument();
   });
 });
