@@ -14,7 +14,6 @@ describe('ViewCustomizer', () => {
         <ViewCustomizer accountId="investment" kind="INVESTMENT" visiblePanels={['portfolios', 'add_movement', 'movement_total']} onSaved={() => {}} />
       </ToastProvider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Personalizar vista' }));
     expect(screen.getByRole('checkbox', { name: 'Añadir movimiento' })).toBeChecked();
     expect(screen.queryByRole('checkbox', { name: 'Total por tipo y concepto' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
@@ -37,7 +36,6 @@ describe('ViewCustomizer', () => {
       </ToastProvider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Personalizar vista' }));
     expect(screen.queryByRole('checkbox', { name: 'Asistente IA' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Gastos por concepto' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Evolución del gasto mensual' }));
@@ -60,7 +58,6 @@ describe('ViewCustomizer', () => {
       </ToastProvider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Personalizar vista' }));
     expect(screen.getByRole('checkbox', { name: 'Resumen general' })).not.toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Restaurar predeterminada' }));
     expect(screen.getByRole('checkbox', { name: 'Resumen general' })).toBeChecked();
@@ -83,7 +80,6 @@ describe('ViewCustomizer', () => {
       </ToastProvider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Personalizar vista' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Añadir movimiento' }));
     expect(screen.getByRole('checkbox', { name: 'Total por tipo y concepto' })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));

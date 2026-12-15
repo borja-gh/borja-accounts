@@ -25,6 +25,10 @@ describe('MensualChart', () => {
     const [, traces, layout] = newPlot.mock.calls[0];
     const expected = rawFrontendSnapshot.cash1_charts_all['c-mensual'];
     expect(traces).toEqual(expected.traces);
-    expect(layout).toEqual(withCurrentFont(expected.layout));
+    const expectedLayout = withCurrentFont(expected.layout);
+    expect(layout).toEqual({
+      ...expectedLayout,
+      xaxis: { ...expectedLayout.xaxis, nticks: 5, tickangle: 0, automargin: true },
+    });
   });
 });

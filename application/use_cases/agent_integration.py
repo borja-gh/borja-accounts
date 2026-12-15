@@ -33,7 +33,7 @@ class AgentIntegration:
         return {"id": str(movement.id), "occurred_at": movement.occurred_at.isoformat(),
                 "type": movement.type, "concept": None if linked else movement.concept,
                 "subconcept": None if linked else movement.subconcept, "amount": movement.amount,
-                "recurrent": movement.recurrente, "editable": can_update and not linked and movement.type in ORDINARY_TYPES,
+                "editable": can_update and not linked and movement.type in ORDINARY_TYPES,
                 "version": self.tokens.version(movement.id)}
 
     def movements(self, secret, account_id, *, offset, limit, date_from, date_to, movement_type, concept):
@@ -108,7 +108,7 @@ class AgentIntegration:
     @staticmethod
     def _data(data):
         mapping = {"type": "tipo", "concept": "concepto", "subconcept": "subconcepto",
-                   "amount": "total", "occurred_at": "fecha", "recurrent": "recurrente"}
+                   "amount": "total", "occurred_at": "fecha"}
         return {mapping[k]: v for k, v in data.items()}
 
     def create(self, secret, account_id, key, data):

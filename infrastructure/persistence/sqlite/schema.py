@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS movements (
     concept TEXT NOT NULL,
     amount REAL NOT NULL,
     balance REAL NOT NULL,
+    -- Inert legacy column: per-concept expense recurrence was removed from
+    -- the product. Kept (DEFAULT 0) so existing databases stay untouched.
     recurrente INTEGER NOT NULL DEFAULT 0 CHECK (recurrente IN (0, 1)),
     subconcept TEXT
 );
@@ -92,8 +94,6 @@ def ensure_schema(conn):
         conn.execute("ALTER TABLE portfolio_holdings ADD COLUMN current_price_usd REAL")
     if "transfer_link_id" not in movement_columns:
         conn.execute("ALTER TABLE movements ADD COLUMN transfer_link_id TEXT")
-    if "recurrente" not in movement_columns:
-        conn.execute("ALTER TABLE movements ADD COLUMN recurrente INTEGER NOT NULL DEFAULT 0 CHECK (recurrente IN (0, 1))")
     if "subconcept" not in movement_columns:
         conn.execute("ALTER TABLE movements ADD COLUMN subconcept TEXT")
     conn.commit()

@@ -55,9 +55,9 @@
   display: grid;
   gap: 10px;
   padding: 14px 16px;
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--accent) 10%, transparent);
   border-radius: var(--radius-sm);
-  background: var(--surface2);
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
 }
 .agent-access-connection-field { display: grid; gap: 5px; min-width: 0; }
 .agent-access-field-label {
@@ -158,9 +158,9 @@
   align-items: center;
   gap: 7px;
   padding: 5px 11px;
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
   border-radius: 999px;
-  background: var(--surface2);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
   color: var(--text);
   font-size: 12px;
   text-transform: none;
@@ -168,10 +168,14 @@
   cursor: pointer;
   transition: border-color .15s, background .15s, color .15s;
 }
-.agent-access-permission:hover { border-color: var(--accent); color: var(--accent); }
+.agent-access-permission:hover {
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface));
+  color: var(--accent);
+}
 .agent-access-permission:has(input:checked) {
   border-color: var(--accent);
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
   color: var(--accent);
   font-weight: 600;
 }
@@ -215,9 +219,9 @@
 .agent-access-tokens-head h3 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: -0.1px; }
 .agent-access-count {
   padding: 1px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
   border-radius: 999px;
-  background: var(--surface2);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -276,9 +280,9 @@
 }
 .agent-access-grant {
   padding: 2px 9px;
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
   border-radius: 999px;
-  background: var(--surface2);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
   color: var(--muted);
   font-size: 11px;
   white-space: nowrap;

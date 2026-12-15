@@ -79,27 +79,14 @@ export function ClosePositionModal({ account, request, onClose, onSaved }: Props
     <div className="overlay on">
       <div className="modal">
         <h3>Cerrar apuesta</h3>
-        <div
-          style={{
-            background: 'var(--surface2)',
-            border: '1px solid var(--border)',
-            borderRadius: 'var(--radius)',
-            padding: '12px 14px',
-            marginBottom: 16,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 12, color: 'var(--muted)' }}>Concepto</span>
-            <b style={{ fontSize: 13, textAlign: 'right', maxWidth: 200 }}>
-              {request.subconcepto ? `${request.concepto} · ${request.subconcepto}` : request.concepto}
-            </b>
+        <div className="position-close-summary">
+          <div>
+            <span>Concepto</span>
+            <b>{request.subconcepto ? `${request.concepto} · ${request.subconcepto}` : request.concepto}</b>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 12, color: 'var(--muted)' }}>Banca</span>
-            <b style={{ fontSize: 13 }}>{eur(request.monto)}</b>
+          <div>
+            <span>Banca</span>
+            <b>{eur(request.monto)}</b>
           </div>
         </div>
         <div className="fg">
@@ -112,7 +99,7 @@ export function ClosePositionModal({ account, request, onClose, onSaved }: Props
             onChange={(e) => setTotal(e.target.value)}
           />
         </div>
-        <div className="fg" style={{ marginTop: 10 }}>
+        <div className="fg">
           <label>Fecha y hora de cierre</label>
           <DateTimeField className="date-input" value={fecha} onChange={setFecha} />
         </div>

@@ -12,8 +12,6 @@ import type {
   GastosMesActualReport,
   GastosRankingReport,
   GastosEvolucionReport,
-  ExpenseRecurrenceList,
-  ExpenseRecurrenceUpdateResult,
   InvestmentKpis,
   KpiPeriod,
   KpiPeriodFilter,
@@ -308,25 +306,6 @@ export async function fetchGastosEvolucion(cuenta: string, filter: RangeFilter):
   );
   if (report.error || report.detail) throw new Error(report.error || report.detail);
   return report;
-}
-
-export async function fetchExpenseRecurrences(cuenta: string): Promise<ExpenseRecurrenceList> {
-  const res = await fetch(`/api/accounts/${cuenta}/gastos/recurrentes`);
-  return res.json();
-}
-
-export async function updateExpenseRecurrence(
-  cuenta: string,
-  concepto: string,
-  recurrente: boolean,
-): Promise<ExpenseRecurrenceUpdateResult> {
-  const res = await fetch(`/api/accounts/${cuenta}/gastos/recurrentes`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ concepto, recurrente }),
-  });
-  const json = await res.json();
-  return { ok: res.ok, ...json };
 }
 
 export function fetchCarterasRanking(cuenta: string, filter: RangeFilter, mode: RankingMode): Promise<CarterasRankingReport> {

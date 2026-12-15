@@ -10,7 +10,7 @@ function conceptColor(value: number, maxValue: number) {
   return `hsl(170 ${35 + 35 * intensity}% ${85 - 52 * intensity}%)`;
 }
 
-const subconceptColors = ['#8250df', '#0969da', '#bf8700', '#cf222e', '#1a7f37'];
+const subconceptColors = ['#8250df', '#0969da', '#bf8700', '#d1246e', '#0e7490'];
 
 function monthDistance(from: string, to: string) {
   return (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12
@@ -22,26 +22,24 @@ function previousMonth(value: string) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
-function comparison(movements: Movement[], concept: string, recurrente: boolean, selectedMonth: string, subconcept?: string | null) {
+function comparison(movements: Movement[], concept: string, selectedMonth: string, subconcept?: string | null) {
   const conceptExpenses = movements.filter((movement) => (movement.Tipo === 'Gasto' || movement.Tipo === 'Devolución') && movement.Concepto === concept);
   const expenses = subconcept === undefined
     ? conceptExpenses
     : conceptExpenses.filter((movement) => movement.Subconcepto === subconcept);
   const lastMonth = previousMonth(selectedMonth);
-  const firstConceptMonth = conceptExpenses.reduce<string | null>((first, movement) => {
-    const month = movement.Fecha.slice(0, 7);
-    return first === null || month < first ? month : first;
-  }, null);
+  // La media histórica divide entre los meses de calendario desde el primer
+  // movimiento de la cuenta, incluyendo meses sin movimientos: es la misma
+  // ventana que usa el ranking del backend.
   const recordStart = movements.reduce<string | null>((first, movement) => {
     const month = movement.Fecha.slice(0, 7);
     return first === null || month < first ? month : first;
   }, null);
-  const startMonth = recurrente ? firstConceptMonth : recordStart;
-  const historicalMonths = startMonth && startMonth <= lastMonth ? monthDistance(startMonth, lastMonth) : 0;
-  const historicalTotal = startMonth
+  const historicalMonths = recordStart && recordStart <= lastMonth ? monthDistance(recordStart, lastMonth) : 0;
+  const historicalTotal = recordStart
     ? expenses.reduce((total, movement) => {
       const month = movement.Fecha.slice(0, 7);
-      return month >= startMonth && month <= lastMonth ? total + expenseAmount(movement) : total;
+      return month >= recordStart && month <= lastMonth ? total + expenseAmount(movement) : total;
     }, 0)
     : 0;
   const totalInMonth = (month: string) => expenses
@@ -54,19 +52,19 @@ function comparison(movements: Movement[], concept: string, recurrente: boolean,
   };
 }
 
-function monthlySubconcepts(movements: Movement[], concept: string, recurrente: boolean, selectedMonth: string) {
+function monthlySubconcepts(movements: Movement[], concept: string, selectedMonth: string) {
   const subconcepts = [...new Set(movements
     .filter((movement) => (movement.Tipo === 'Gasto' || movement.Tipo === 'Devolución') && movement.Concepto === concept)
     .map((movement) => movement.Subconcepto))];
   return subconcepts.map((subconcepto) => {
-    const metrics = comparison(movements, concept, recurrente, selectedMonth, subconcepto);
+    const metrics = comparison(movements, concept, selectedMonth, subconcepto);
     return {
       subconcepto,
       valor: metrics.thisMonth,
       lastMonth: metrics.lastMonth,
       historicalAverage: metrics.historicalAverage,
     };
-  }).sort((a, b) => b.valor - a.valor || (a.subconcepto ?? '').localeCompare(b.subconcepto ?? '', 'es'));
+  }).filter((group) => group.valor !== 0).sort((a, b) => b.valor - a.valor || (a.subconcepto ?? '').localeCompare(b.subconcepto ?? '', 'es'));
 }
 
 function dailyExpenses(movements: Movement[], concept: string) {
@@ -94,12 +92,15 @@ export function GastosChart({
 }) {
   const [openConcepts, setOpenConcepts] = useState<Set<string>>(() => new Set());
   const [openBreakdowns, setOpenBreakdowns] = useState<Set<string>>(() => new Set());
-  if (!ranking.hasGastos || !ranking.entries.length) {
+  const entries = showMonthComparison
+    ? ranking.entries.filter((entry) => entry.valor !== 0)
+    : ranking.entries;
+  if (!ranking.hasGastos || !entries.length) {
     return <p>No hay gastos para mostrar.</p>;
   }
 
-  const maxValue = Math.max(...ranking.entries.map((entry) => Math.abs(entry.valor))) || 1;
-  const signedBars = ranking.entries.some((entry) => entry.valor < 0);
+  const maxValue = Math.max(...entries.map((entry) => Math.abs(entry.valor))) || 1;
+  const signedBars = entries.some((entry) => entry.valor < 0);
   const symbol = ranking.hoverSuffix.charAt(0) || '€';
   const showMonthlyMetrics = !showMonthComparison && ranking.hoverSuffix.endsWith('/mes');
   const now = new Date();
@@ -108,14 +109,14 @@ export function GastosChart({
   const histogramYAxisStep = (maxCount: number) => Math.max(1, Math.ceil(maxCount / 5));
   const dailyLayout: Partial<Layout> = {
     ...base,
-    margin: { l: 56, r: 18, t: 28, b: 96 },
+    margin: { l: 48, r: 16, t: 28, b: 56 },
     xaxis: {
       ...base.xaxis,
       type: 'category',
-      tickangle: -45,
-      tickfont: { color: '#57606a', size: 9 },
+      tickangle: 0,
+      tickfont: { color: '#6F6E6A', size: 10 },
       automargin: true,
-      title: { text: '<b>Rango del gasto neto diario</b>' },
+      title: { text: 'Rango del gasto neto diario', font: { size: 11 } },
     },
     yaxis: {
       ...base.yaxis,
@@ -123,7 +124,7 @@ export function GastosChart({
       rangemode: 'tozero',
       dtick: 1,
       tickformat: '.0f',
-      title: { text: '<b>Días con movimientos</b>' },
+      title: { text: 'Días con movimientos', font: { size: 11 } },
     },
     showlegend: false,
   };
@@ -171,14 +172,23 @@ export function GastosChart({
       y: counts,
       type: 'bar',
       marker: { color: conceptColor(entry.valor, maxValue) },
-      text: counts.map(String),
+      text: counts.map((count) => bins.length <= 16 && count ? String(count) : ''),
       textposition: 'outside',
       cliponaxis: false,
       textfont: { color: '#24292f', size: 10 },
       hovertemplate: `Rango: <b>%{x}</b><br>Días: <b>%{y}</b><extra></extra>`,
     } as Data];
+    const tickStep = Math.max(1, Math.ceil(bins.length / 4));
+    const tickIndices = bins.map((_, index) => index)
+      .filter((index) => index % tickStep === 0 || index === bins.length - 1);
     const layout: Partial<Layout> = {
       ...dailyLayout,
+      xaxis: {
+        ...dailyLayout.xaxis,
+        tickmode: 'array',
+        tickvals: tickIndices.map((index) => bins[index]),
+        ticktext: tickIndices.map((index) => `${(binStart + (index + 0.5) * binSize).toLocaleString('es-ES', { maximumFractionDigits: 2 })}${symbol}`),
+      },
       yaxis: {
         ...dailyLayout.yaxis,
         dtick: histogramYAxisStep(Math.max(...counts)),
@@ -187,19 +197,20 @@ export function GastosChart({
     return <PlotlyChart traces={traces} layout={layout} height={280} />;
   }
 
-  function comparisonChips(average: number | null, current: number, previous: number) {
+  function comparisonChips(average: number | null, current: number, previous: number, sublevel = false) {
     const historicalDifference = average === null ? null : Number((current - average).toFixed(2));
     const previousDifference = Number((current - previous).toFixed(2));
     const trendClass = (difference: number | null) => difference === null || difference === 0
       ? ''
       : difference > 0 ? 'is-spending-up' : 'is-spending-down';
+    const levelClass = sublevel ? ' is-sublevel' : '';
     return (
       <span className="gastos-comparison-chips">
-        <span className={`gastos-comparison-chip ${trendClass(historicalDifference)}`}>
+        <span className={`gastos-comparison-chip ${trendClass(historicalDifference)}${levelClass}`}>
           Media histórica <strong>{average === null ? '—' : `${average.toFixed(2)}${symbol}/mes`}</strong>
           {historicalDifference !== null && historicalDifference !== 0 && <small>{historicalDifference > 0 ? '+' : ''}{historicalDifference.toFixed(2)}{symbol}</small>}
         </span>
-        <span className={`gastos-comparison-chip ${trendClass(previousDifference)}`}>
+        <span className={`gastos-comparison-chip ${trendClass(previousDifference)}${levelClass}`}>
           Mes anterior <strong>{previous.toFixed(2)}{symbol}</strong>
           {previousDifference !== 0 && <small>{previousDifference > 0 ? '+' : ''}{previousDifference.toFixed(2)}{symbol}</small>}
         </span>
@@ -218,13 +229,13 @@ export function GastosChart({
         {showMonthlyMetrics && <span>Desviación mensual</span>}
         {showMonthComparison ? <span>Comparativa</span> : <span>Detalle</span>}
       </div>
-      {ranking.entries.map((entry) => {
+      {entries.map((entry) => {
         const isOpen = openConcepts.has(entry.concepto);
         const isBreakdownOpen = openBreakdowns.has(entry.concepto);
         const barWidth = (Math.abs(entry.valor) / maxValue) * (signedBars ? 50 : 100);
-        const currentComparison = comparison(movements, entry.concepto, entry.recurrente, selectedMonth);
+        const currentComparison = comparison(movements, entry.concepto, selectedMonth);
         const breakdown = showMonthComparison
-          ? monthlySubconcepts(movements, entry.concepto, entry.recurrente, selectedMonth)
+          ? monthlySubconcepts(movements, entry.concepto, selectedMonth)
           : entry.desglose;
         const signedBreakdown = breakdown.some((group) => group.valor < 0);
         const maxSubgroupValue = Math.max(0, ...breakdown.map((group) => Math.abs(group.valor))) || 1;
@@ -233,15 +244,6 @@ export function GastosChart({
           <div className="gastos-ranking-item" key={entry.concepto}>
             <div className={`gastos-ranking-row ${showMonthlyMetrics ? 'is-average' : showMonthComparison ? 'is-current-month' : 'is-total'}`}>
               <div className="gastos-ranking-concept">
-                {showMonthlyMetrics && entry.recurrente && (
-                  <span
-                    className="gastos-ranking-recurrence"
-                    title={`Gasto en ${entry.mesesConGasto} de ${entry.mesesEvaluados} meses desde la primera aparición del concepto recurrente`}
-                    aria-label={`Gasto en ${entry.mesesConGasto} de ${entry.mesesEvaluados} meses desde la primera aparición del concepto recurrente`}
-                  >
-                    {entry.mesesConGasto}/{entry.mesesEvaluados} meses
-                  </span>
-                )}
                 <strong>{entry.concepto}</strong>
                 {breakdown.length > 1 && (
                   <button
@@ -304,7 +306,7 @@ export function GastosChart({
                   const percentage = signedBreakdown
                     ? (Math.abs(group.valor) / maxSubgroupValue) * 50
                     : entry.valor > 0 ? Math.min(100, (group.valor / entry.valor) * 100) : 0;
-                  const subgroupComparison = comparison(movements, entry.concepto, entry.recurrente, selectedMonth, group.subconcepto);
+                  const subgroupComparison = comparison(movements, entry.concepto, selectedMonth, group.subconcepto);
                   return (
                     <div className={`gastos-subconcept-row ${showMonthComparison ? 'is-current-month' : ''}`} key={group.subconcepto ?? '__otros__'}>
                       <span className="gastos-subconcept-name">{group.subconcepto ?? 'Otros'}</span>
@@ -319,7 +321,7 @@ export function GastosChart({
                       <strong>{group.valor.toFixed(2)}{symbol}{showMonthlyMetrics ? '/mes' : ''}</strong>
                       {showMonthComparison && (
                         <span className="gastos-subconcept-comparison">
-                          {comparisonChips(subgroupComparison.historicalAverage, subgroupComparison.thisMonth, subgroupComparison.lastMonth)}
+                          {comparisonChips(subgroupComparison.historicalAverage, subgroupComparison.thisMonth, subgroupComparison.lastMonth, true)}
                         </span>
                       )}
                     </div>

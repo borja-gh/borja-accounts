@@ -59,7 +59,7 @@ export function CarterasChart({ report, currency, kind, theme }: Props) {
           autorange: 'reversed',
           automargin: true,
           tickvals: names,
-          ticktext: names.map((name) => name.length > 26 ? `${name.slice(0, 24)}…` : name),
+          ticktext: names.map((name) => name.length > 16 ? `${name.slice(0, 14)}…` : name),
           tickfont: { color: '#17130e', size: 12 },
         },
         showlegend: false,

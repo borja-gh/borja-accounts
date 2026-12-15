@@ -1,7 +1,6 @@
 from .atomic import atomic_write
 
 from domain.entities import Movement
-from domain.exceptions import InvalidExpenseRecurrenceError
 from domain.services.ledger import LedgerService
 
 from .shared import parse_fecha, parse_total
@@ -26,17 +25,9 @@ class AddMovementUseCase:
 
         matching_expenses = [m for m in movements if tipo == "Gasto" and m.type == tipo and m.concept == concepto]
         concepto_nuevo = tipo == "Gasto" and not matching_expenses
-        if matching_expenses:
-            recurrente = matching_expenses[0].recurrente
-        elif tipo == "Gasto":
-            recurrente = data.get("recurrente", True)
-            if type(recurrente) is not bool:
-                raise InvalidExpenseRecurrenceError("El valor recurrente debe ser booleano")
-        else:
-            recurrente = False
         nuevo = Movement(
             account_id=account_id, occurred_at=fecha, type=tipo, concept=concepto,
-            amount=total, recurrente=recurrente, subconcept=subconcept,
+            amount=total, subconcept=subconcept,
         )
         movements = sorted(movements + [nuevo], key=lambda m: m.occurred_at)
         movements = self.ledger.recalculate_balances(movements)

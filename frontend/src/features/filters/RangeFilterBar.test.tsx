@@ -21,14 +21,14 @@ describe('RangeFilterBar', () => {
       />,
     );
 
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Histórico', 'Este mes', 'Mes pasado', 'Elegir mes']);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Histórico', 'Este mes', 'Mes anterior', 'Elegir mes']);
     fireEvent.click(screen.getByRole('button', { name: 'Este mes' }));
     expect(onChange).toHaveBeenCalledWith({ type: '1m' });
-    fireEvent.click(screen.getByRole('button', { name: 'Mes pasado' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mes anterior' }));
     expect(onChange).toHaveBeenLastCalledWith({ type: 'custom', fromYm: '2026-12', toYm: '2026-12' });
 
     rerender(<RangeFilterBar data={[]} filter={{ type: 'custom', fromYm: '2026-12', toYm: '2026-12' }} onChange={onChange} historicalAndRecentMonthsOnly />);
-    expect(screen.getByRole('button', { name: 'Mes pasado' })).toHaveClass('active');
+    expect(screen.getByRole('button', { name: 'Mes anterior' })).toHaveClass('active');
     expect(screen.getByRole('button', { name: 'Mes' })).not.toHaveClass('active');
     expect(screen.getByRole('button', { name: 'Elegir mes' })).not.toHaveClass('active');
     fireEvent.click(screen.getByRole('button', { name: 'Elegir mes' }));

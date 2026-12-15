@@ -71,7 +71,7 @@ horaria, entre 1900 y 2200. El formato ISO con microsegundos conserva la
 precisión del ledger. La caducidad de tokens sí exige zona horaria.
 
 Los movimientos incluyen UUID, fecha, tipo, concepto, subconcepto,
-importe, recurrencia, `editable` y `version`. No incluyen saldo acumulado,
+importe, `editable` y `version`. No incluyen saldo acumulado,
 tipo de cambio, enlace de transferencia ni identificadores de otras
 cuentas. Las transferencias ocultan concepto y subconcepto para no
 revelar su contraparte. `editable` requiere permiso de edición y un
@@ -95,15 +95,12 @@ lo ejecutan. Todas las respuestas de integración llevan
   "concept": "Compra sintética",
   "subconcept": "Ejemplo",
   "amount": 12.5,
-  "occurred_at": "2025-01-03T12:00:00.123456",
-  "recurrent": false
+  "occurred_at": "2025-01-03T12:00:00.123456"
 }
 ```
 
 Los tipos permitidos son `Gasto`, `Devolución`, `Ingreso` y `Nómina`,
-limitados además por el tipo de cuenta mediante `LedgerService`.
-`recurrent` solo decide la clasificación de un concepto de gasto nuevo;
-si ya existe, se hereda su clasificación. Su default es `true`. El importe
+limitados además por el tipo de cuenta mediante `LedgerService`. El importe
 debe ser finito y mayor que cero. Una devolución requiere un gasto origen
 del mismo concepto y, cuando se indica, subconcepto.
 
@@ -116,8 +113,8 @@ versión actual del movimiento tras escrituras posteriores.
 ETag fuerte exacto obtenido al consultar el movimiento, incluidas las
 comillas. Admite cualquier subconjunto no vacío de `type`, `concept`,
 `subconcept`, `amount` y `occurred_at`. `subconcept: null` lo elimina;
-otros campos no aceptan `null`. No admite `recurrent`: la recurrencia se
-hereda según las reglas existentes de edición, sin reclasificar vecinos.
+otros campos no aceptan `null`. No admite `recurrent`: el campo fue retirado
+del producto y cualquier clave extra devuelve `422`.
 La edición no puede dejar devoluciones sin su gasto origen.
 
 El resultado de ambas escrituras es `{id, version}` con cabecera `ETag`.

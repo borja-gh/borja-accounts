@@ -42,7 +42,6 @@ class MovementResponse(BaseModel):
     concept: str | None
     subconcept: str | None
     amount: float
-    recurrent: bool
     editable: bool
     version: str
 
@@ -125,7 +124,6 @@ class MovementCreate(MovementPatch):
     concept: str = Field(min_length=1, max_length=500)
     amount: float = Field(gt=0)
     occurred_at: datetime
-    recurrent: bool = Field(default=True, strict=True)
 
 
 def install_error_handlers(app):
@@ -237,7 +235,7 @@ def create_agent_api(repository):
                responses={200: {"headers": ETAG_HEADER}})
     def update(account_id: str, movement_id: UUID, body: MovementPatch, token: Secret, response: Response,
                if_match: str | None = Header(default=None)):
-        """If-Match exige un ETag fuerte exacto. La recurrencia se hereda del concepto y no se modifica con PATCH."""
+        """If-Match exige un ETag fuerte exacto."""
         result = integration.update(token, account_id, movement_id, if_match, body.model_dump(exclude_unset=True))
         return receipt(response, result)
 

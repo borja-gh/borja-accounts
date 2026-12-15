@@ -41,10 +41,14 @@ function Metric({ label, value, delta, averageDelta, average, historyTitle, curr
 }) {
   return (
     <div className="header-consolidated-metric" title={title}>
-      <span className="header-consolidated-label">{label}</span>
-      <span className={`header-consolidated-value ${className ?? ''}`}>{money(value, currency)}</span>
-      <Comparison label="Anterior" delta={delta} currency={currency} inverse={inverse} />
-      <Comparison label="Media" delta={averageDelta} average={average} title={historyTitle} currency={currency} inverse={inverse} />
+      <div className="header-consolidated-metric-head">
+        <span className="header-consolidated-label">{label}</span>
+        <span className={`header-consolidated-value ${className ?? ''}`}>{money(value, currency)}</span>
+      </div>
+      <div className="header-consolidated-comparisons">
+        <Comparison label="Anterior" delta={delta} currency={currency} inverse={inverse} />
+        <Comparison label="Media" delta={averageDelta} average={average} title={historyTitle} currency={currency} inverse={inverse} />
+      </div>
     </div>
   );
 }
@@ -62,15 +66,26 @@ export function HeaderConsolidatedKpis() {
 
   return (
     <div className="header-consolidated">
-      <PeriodSelector period={period} onChange={setPeriod} allowCustom />
-      <select
-        aria-label="Divisa del consolidado"
-        value={currency}
-        onChange={(event) => setCurrency(event.target.value as Currency)}
-      >
-        <option value="EUR">EUR</option>
-        <option value="USD">USD</option>
-      </select>
+      <div className="settings-field">
+        <span className="settings-field-label">Periodo</span>
+        <PeriodSelector period={period} onChange={setPeriod} allowCustom />
+      </div>
+      <div className="settings-field">
+        <span className="settings-field-label">Divisa</span>
+        <div className="filter-bar settings-currency" role="group" aria-label="Divisa del consolidado">
+          {(['EUR', 'USD'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              className={`fbtn ${currency === value ? 'active' : ''}`}
+              aria-pressed={currency === value}
+              onClick={() => setCurrency(value)}
+            >
+              {value}
+            </button>
+          ))}
+        </div>
+      </div>
       {kpi ? (
         <div className="header-consolidated-metrics">
           <Metric

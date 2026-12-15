@@ -121,7 +121,6 @@ def test_create_idempotent_and_no_balance_leak(api):
     assert create(client, amount=20).status_code == 409
     assert len(repository.load("cash")) == 1
     assert repository.load("cash")[0].occurred_at.microsecond == 123456
-    assert repository.load("cash")[0].recurrente is True
     with repository._connect() as conn:
         assert conn.execute("SELECT count(*) FROM agent_audit").fetchone()[0] == 1
         assert conn.execute("SELECT token_id FROM agent_audit").fetchone()[0] == token["id"]
@@ -134,18 +133,16 @@ def test_create_idempotent_and_no_balance_leak(api):
     assert len(repository.load("cash")) == 2
 
 
-def test_patch_version_ui_conflict_and_recurrence_neighbors(api):
+def test_patch_version_conflict_and_removed_field_rejected(api):
     client, repository, _ = api
-    first = create(client, recurrent=False).json()
-    second = create(client, "second", recurrent=True).json()
+    first = create(client).json()
+    second = create(client, "second").json()
     path = "/api/v1/accounts/cash/movements/" + first["id"]
     current = client.get(path)
-    assert current.json()["recurrent"] is False
     assert client.patch(path, json={"amount": 12}).status_code == 428
     assert client.patch(path, headers={"If-Match": current.headers["etag"]}, json={"recurrent": True}).status_code == 422
     updated = client.patch(path, headers={"If-Match": current.headers["etag"]}, json={"amount": 12})
     assert updated.status_code == 200, updated.text
-    assert all(m.recurrente is False for m in repository.load("cash"))
     assert next(m for m in repository.load("cash") if str(m.id) == second["id"]).amount == 10
     assert client.patch(path, headers={"If-Match": current.headers["etag"]}, json={"amount": 13}).status_code == 412
     fresh = client.get(path)

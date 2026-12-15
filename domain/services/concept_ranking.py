@@ -48,12 +48,6 @@ def _range_month_bounds(
     return None, reference_month
 
 
-def _months_for_concept(first_month: str, range_start: str | None, range_end: str) -> int:
-    start_month = max(first_month, range_start) if range_start else first_month
-    end_month = max(start_month, range_end)
-    return months_between(start_month, end_month)
-
-
 def _record_start_month(movements: list[Movement], default: str) -> str:
     return min((_fecha_str(movement)[:7] for movement in movements), default=default)
 
@@ -64,23 +58,8 @@ def monthly_concept_details(
 ) -> tuple[list[str], dict[str, dict[str, float | int | list[float]]]]:
     reference_local = reference.astimezone(TZ)
     range_start, range_end = _range_month_bounds(range_type, year, reference_local)
-    first_month_by_concept: dict[str, str] = {}
-    recurrence_by_concept: dict[str, bool] = {}
-    for movement in movements:
-        if movement.type != tipo or movement.amount is None or movement.concept not in concepts:
-            continue
-        month = _fecha_str(movement)[:7]
-        first_month_by_concept[movement.concept] = min(
-            month, first_month_by_concept.get(movement.concept, month)
-        )
-        recurrence_by_concept[movement.concept] = movement.recurrente
-
-    starts = {
-        concept: (
-            max(first_month_by_concept[concept], range_start) if range_start else first_month_by_concept[concept]
-        ) if recurrence_by_concept[concept] else (range_start or _record_start_month(movements, range_end))
-        for concept in concepts
-    }
+    start_month = range_start or _record_start_month(movements, range_end)
+    starts = {concept: start_month for concept in concepts}
     ends = {concept: max(starts[concept], range_end) for concept in concepts}
     first_shared_month = min(starts.values())
     months = [
@@ -108,7 +87,6 @@ def monthly_concept_details(
         average = sum(values) / len(values)
         deviation = sqrt(sum((value - average) ** 2 for value in values) / len(values))
         details[concept] = {
-            "recurrente": recurrence_by_concept[concept],
             "mesesConGasto": sum(value > 0 for value in values),
             "mesesEvaluados": len(values),
             "desviacion": _r2(deviation),
@@ -124,12 +102,12 @@ def rank_by_concept(
     year: int | str | None,
     reference: datetime,
     mode: str,
-    limit: int,
+    limit: int | None = None,
     currency_symbol: str = "€",
     average_from_first_occurrence: bool = False,
     signed_values: bool = False,
 ) -> tuple[list[tuple[str, float]], str, bool]:
-    """Devuelve (entries, hover_suffix, has_items), recortadas a `limit`.
+    """Devuelve (entries, hover_suffix, has_items); con `limit` recorta a N.
     signed_values conserva ceros y negativos y ordena por magnitud;
     el resto ordena los valores positivos de mayor a menor.
     has_items indica si había movimientos del tipo en el rango."""
@@ -146,29 +124,10 @@ def rank_by_concept(
 
     if mode == "media":
         if average_from_first_occurrence:
-            first_month_by_concept: dict[str, str] = {}
-            recurrence_by_concept: dict[str, bool] = {}
-            for movement in movements:
-                if movement.type != tipo or movement.amount is None:
-                    continue
-                month = _fecha_str(movement)[:7]
-                first_month_by_concept[movement.concept] = min(
-                    month, first_month_by_concept.get(movement.concept, month)
-                )
-                recurrence_by_concept[movement.concept] = movement.recurrente
             range_start, range_end = _range_month_bounds(range_type, year, reference_local)
             total_range_start = range_start or _record_start_month(movements, range_end)
-            entries = [
-                (
-                    concept,
-                    _r2(total / (
-                        _months_for_concept(first_month_by_concept[concept], range_start, range_end)
-                        if recurrence_by_concept[concept]
-                        else months_between(total_range_start, range_end)
-                    )),
-                )
-                for concept, total in by_concepto.items()
-            ]
+            n_months = months_between(total_range_start, range_end)
+            entries = [(concept, _r2(total / n_months)) for concept, total in by_concepto.items()]
         else:
             n_months = n_months_for_range(items, range_type)
             entries = [(c, _r2(t / n_months)) for c, t in by_concepto.items()]
@@ -178,4 +137,4 @@ def rank_by_concept(
     if not signed_values:
         entries = [(c, v) for c, v in entries if v > 0]
     entries.sort(key=lambda kv: abs(kv[1]) if signed_values else kv[1], reverse=True)
-    return entries[:limit], hover_suffix, True
+    return (entries if limit is None else entries[:limit]), hover_suffix, True

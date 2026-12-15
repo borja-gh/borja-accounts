@@ -15,10 +15,10 @@ from domain.services.mensual import compute_mensual
 REFERENCE = datetime(2026, 10, 26, tzinfo=ZoneInfo("Europe/Madrid"))
 
 
-def movement(kind, amount, month, concept="Salida", subconcept=None, recurrente=True):
+def movement(kind, amount, month, concept="Salida", subconcept=None):
     return Movement(
         account_id="cash", occurred_at=REFERENCE.replace(month=month, day=5),
-        type=kind, amount=amount, concept=concept, subconcept=subconcept, recurrente=recurrente,
+        type=kind, amount=amount, concept=concept, subconcept=subconcept,
     )
 
 
@@ -63,14 +63,13 @@ def test_fully_refunded_concept_stays_visible_and_subconcepts_preserve_their_sig
     assert october["mensual"] == [-100]
 
 
-def test_refunds_inherit_concept_recurrence_without_changing_average_window():
+def test_refunds_do_not_change_the_average_window():
     items = [
         movement("Ingreso", 1000, 1),
-        movement("Gasto", 100, 9, recurrente=False),
-        movement("Devolución", 60, 10, recurrente=True),
+        movement("Gasto", 100, 9),
+        movement("Devolución", 60, 10),
     ]
     entry = compute_gastos_ranking(items, "all", None, REFERENCE, "media")["entries"][0]
-    assert entry["recurrente"] is False
     assert entry["mesesEvaluados"] == 10
     assert entry["valor"] == 4
 
@@ -79,7 +78,7 @@ def test_top_ranking_includes_large_refunds_by_magnitude():
     items = [movement("Gasto", 100, 9), movement("Devolución", 100, 10)]
     items += [movement("Gasto", 1, 10, concept=f"Other {index}") for index in range(25)]
     entries = compute_gastos_ranking(items, "1m", None, REFERENCE, "total")["entries"]
-    assert len(entries) == 20
+    assert len(entries) == 26
     assert (entries[0]["concepto"], entries[0]["valor"]) == ("Salida", -100)
 
 

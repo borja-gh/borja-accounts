@@ -1,18 +1,17 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/ToastContext';
-import { addMovement, updateExpenseRecurrence } from '../../api/client';
+import { addMovement } from '../../api/client';
 import { AddMovementForm } from './AddMovementForm';
 
-vi.mock('../../api/client', () => ({ addMovement: vi.fn(), updateExpenseRecurrence: vi.fn() }));
+vi.mock('../../api/client', () => ({ addMovement: vi.fn() }));
 
 describe('AddMovementForm', () => {
   beforeEach(() => {
     vi.mocked(addMovement).mockResolvedValue({ ok: true, saldo: 0, conceptoNuevo: true });
-    vi.mocked(updateExpenseRecurrence).mockResolvedValue({ ok: true });
   });
 
-  it.each(['.', ','])('acepta importes con %s y persiste la recurrencia del concepto nuevo', async (separator) => {
+  it.each(['.', ','])('acepta importes con %s y guarda sin pedir clasificación del concepto nuevo', async (separator) => {
     render(
       <ToastProvider>
         <AddMovementForm account="cash1" kind="CASH" currency="EUR" data={[]} onSaved={vi.fn()} />
@@ -20,19 +19,17 @@ describe('AddMovementForm', () => {
     );
 
     fireEvent.change(screen.getByPlaceholderText('Empieza a escribir…'), { target: { value: 'Dentista' } });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: `42${separator}35` } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
 
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Dentista');
+    expect(await screen.findByText(/Saldo: 0,00€/)).toBeInTheDocument();
     expect(addMovement).toHaveBeenCalledWith('cash1', expect.objectContaining({
       tipo: 'Gasto', concepto: 'Dentista', total: 42.35, subconcepto: null,
     }));
-    fireEvent.click(screen.getByRole('button', { name: 'No, puntual' }));
-    await waitFor(() => expect(updateExpenseRecurrence).toHaveBeenCalledWith('cash1', 'Dentista', false));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('envía subconcepto en el gasto y no pregunta recurrencia si el concepto ya existe', async () => {
+  it('envía subconcepto en el gasto', async () => {
     vi.mocked(addMovement).mockResolvedValue({ ok: true, saldo: 0, conceptoNuevo: false });
     render(
       <ToastProvider>

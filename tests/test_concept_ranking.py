@@ -9,7 +9,7 @@ TZ = ZoneInfo("Europe/Madrid")
 REFERENCE = datetime(2026, 10, 15, 12, tzinfo=TZ)
 
 
-def movement(concept: str, date: str, amount: float, recurrente: bool = False,
+def movement(concept: str, date: str, amount: float,
              subconcept: str | None = None) -> Movement:
     return Movement(
         account_id="cash",
@@ -17,7 +17,6 @@ def movement(concept: str, date: str, amount: float, recurrente: bool = False,
         type="Gasto",
         concept=concept,
         amount=amount,
-        recurrente=recurrente,
         subconcept=subconcept,
     )
 
@@ -54,25 +53,24 @@ def test_average_uses_selected_range_for_existing_and_new_concepts():
     assert [entry["mesesEvaluados"] for entry in result["entries"]] == [3, 3]
 
 
-def test_media_recurrente_desde_aparicion_y_puntual_sobre_todo_el_registro():
+def test_media_divides_by_every_month_of_the_range_for_any_concept():
     movements = [
         Movement(
             account_id="cash", occurred_at=datetime(2026, 1, 1, tzinfo=TZ),
             type="Saldo Inicial", concept="Apertura", amount=1000,
         ),
-        movement("Recurrente", "2026-04-12", 70, recurrente=True),
+        movement("Tardío", "2026-04-12", 70),
         movement("Puntual", "2026-10-12", 70),
     ]
 
     result = compute_gastos_ranking(movements, "all", None, REFERENCE, "media")
     entries = {entry["concepto"]: entry for entry in result["entries"]}
 
-    assert entries["Recurrente"]["valor"] == 10.0
-    assert entries["Recurrente"]["recurrente"] is True
-    assert (entries["Recurrente"]["mesesConGasto"], entries["Recurrente"]["mesesEvaluados"]) == (1, 7)
+    assert entries["Tardío"]["valor"] == 7.0
+    assert (entries["Tardío"]["mesesConGasto"], entries["Tardío"]["mesesEvaluados"]) == (1, 10)
     assert entries["Puntual"]["valor"] == 7.0
-    assert entries["Puntual"]["recurrente"] is False
     assert (entries["Puntual"]["mesesConGasto"], entries["Puntual"]["mesesEvaluados"]) == (1, 10)
+    assert all("recurrente" not in entry for entry in result["entries"])
 
 
 def test_total_mode_is_unchanged():
@@ -85,23 +83,22 @@ def test_total_mode_is_unchanged():
     ]
 
 
-def test_breakdown_groups_subconcepts_without_changing_parent_recurrence_or_average():
+def test_breakdown_groups_subconcepts_without_changing_parent_average():
     movements = [
-        movement("Concierto", "2026-04-12", 70, recurrente=True, subconcept="Artista A"),
-        movement("Concierto", "2026-05-12", 20, recurrente=True, subconcept="Artista B"),
-        movement("Concierto", "2026-05-13", 10, recurrente=True),
+        movement("Concierto", "2026-04-12", 70, subconcept="Artista A"),
+        movement("Concierto", "2026-05-12", 20, subconcept="Artista B"),
+        movement("Concierto", "2026-05-13", 10),
     ]
 
     result = compute_gastos_ranking(movements, "all", None, REFERENCE, "media")
     entry = result["entries"][0]
 
     assert entry["valor"] == 14.29
-    assert entry["recurrente"] is True
     assert entry["mesesEvaluados"] == 7
     assert entry["desglose"] == [
-        {"subconcepto": None, "valor": 1.43},
         {"subconcepto": "Artista A", "valor": 10.0},
         {"subconcepto": "Artista B", "valor": 2.86},
+        {"subconcepto": None, "valor": 1.43},
     ]
 
 

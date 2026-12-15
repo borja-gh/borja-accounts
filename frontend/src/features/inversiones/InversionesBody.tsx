@@ -574,23 +574,25 @@ export function InversionesBody({ account, report, currency, onSaved }: Props) {
             </div>
             <span className="investment-portfolio-count">{report.openCount}</span>
           </header>
-          <div className="portfolio-holding-header">
-            <span>Cartera</span>
-            <span>Inicio</span>
-            <span className="r">Capital</span>
-            <span className="r">PnL</span>
-            <span className="r"></span>
+          <div className="portfolio-group-content" role="region" aria-label="Carteras abiertas: tabla" tabIndex={0}>
+            <div className="portfolio-holding-header">
+              <span>Cartera</span>
+              <span>Inicio</span>
+              <span className="r">Capital</span>
+              <span className="r">PnL</span>
+              <span className="r"></span>
+            </div>
+            {report.openPositions.map((p) => (
+              <OpenPortfolioRow
+                key={p.concepto}
+                account={account}
+                p={p}
+                currency={currency}
+                onSaved={onSaved}
+                onRename={setRenamingPortfolio}
+              />
+            ))}
           </div>
-          {report.openPositions.map((p) => (
-            <OpenPortfolioRow
-              key={p.concepto}
-              account={account}
-              p={p}
-              currency={currency}
-              onSaved={onSaved}
-              onRename={setRenamingPortfolio}
-            />
-          ))}
         </section>
       )}
 
@@ -604,25 +606,27 @@ export function InversionesBody({ account, report, currency, onSaved }: Props) {
             </div>
             <span className="investment-portfolio-count">{report.closedPositions.length}</span>
           </header>
-          <div className="portfolio-holding-header closed-position-header">
-            <span>Cartera</span>
-            <span>Inicio</span>
-            <span>Cierre</span>
-            <span className="r">Capital</span>
-            <span className="r">Devuelto</span>
-            <span className="r">Balance</span>
-            <span className="r">ROI</span>
-            <span className="r"></span>
+          <div className="portfolio-group-content" role="region" aria-label="Historial de carteras: tabla" tabIndex={0}>
+            <div className="portfolio-holding-header closed-position-header">
+              <span>Cartera</span>
+              <span>Inicio</span>
+              <span>Cierre</span>
+              <span className="r">Capital</span>
+              <span className="r">Devuelto</span>
+              <span className="r">Balance</span>
+              <span className="r">ROI</span>
+              <span className="r"></span>
+            </div>
+            {report.closedPositions.map((row, index) => (
+              <ClosedPositionRow
+                key={`${row.Concepto}-${index}`}
+                account={account}
+                row={row}
+                currency={currency}
+                onRename={setRenamingPortfolio}
+              />
+            ))}
           </div>
-          {report.closedPositions.map((row, index) => (
-            <ClosedPositionRow
-              key={`${row.Concepto}-${index}`}
-              account={account}
-              row={row}
-              currency={currency}
-              onRename={setRenamingPortfolio}
-            />
-          ))}
         </section>
       )}
       {renamingPortfolio && (
