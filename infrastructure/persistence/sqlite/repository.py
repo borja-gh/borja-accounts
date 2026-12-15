@@ -102,14 +102,6 @@ class SQLiteMovementRepository:
             for r in rows
         ]
 
-    def list_puntual_subconceptos(self, account_id: str) -> set[tuple[str, str]]:
-        with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT concept, subconcept FROM puntual_subconceptos WHERE account_id = ?",
-                (account_id,),
-            ).fetchall()
-        return {(r[0], r[1]) for r in rows}
-
     def load_movement_versions(self, account_id: str) -> dict[str, int]:
         with self._connect() as conn:
             return dict(conn.execute(

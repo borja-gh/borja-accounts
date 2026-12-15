@@ -284,24 +284,4 @@ describe('GastosChart', () => {
     expect(screen.getByText('Otros').closest('.gastos-subconcept-row')?.querySelector('strong')).toHaveTextContent('-10.00€');
     expect(screen.queryByText('900.00€')).not.toBeInTheDocument();
   });
-
-  it('oculta del desglose los subconceptos marcados como puntual', () => {
-    const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
-    const movements = [
-      { Fecha: '2026-12-01', Tipo: 'Gasto', Total: 100, Subconcepto: 'Cena' },
-      { Fecha: '2026-12-05', Tipo: 'Gasto', Total: 50, Subconcepto: 'Taxi' },
-      { Fecha: '2026-12-15', Tipo: 'Devolución', Total: 10, Subconcepto: null },
-    ].map((item, _idx) => ({ ...item, Concepto: 'Salida', Saldo: 0, _idx }));
-    const ranking = {
-      ...source,
-      hoverSuffix: '€',
-      entries: [{ ...source.entries[0], concepto: 'Salida', valor: 60 }],
-      puntualSubconceptos: [['Salida', 'Cena']] as [string, string][],
-    };
-    render(<GastosChart ranking={ranking} movements={movements} showDailyDetails={false} showMonthComparison comparisonMonth="2026-12" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Mostrar desglose de Salida' }));
-    expect(screen.queryByText('Cena')).not.toBeInTheDocument();
-    expect(screen.getByText('Taxi')).toBeInTheDocument();
-    expect(screen.getByText('Otros')).toBeInTheDocument();
-  });
 });

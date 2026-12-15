@@ -10,6 +10,5 @@ class GetGastosRankingUseCase:
     def execute(self, account_id: str, range_type: str, year: int | str | None,
                 reference: datetime, mode: str) -> dict:
         movements = self.repository.load(account_id)
-        puntual = self.repository.list_puntual_subconceptos(account_id)
-        ranking = compute_gastos_ranking(movements, range_type, year, reference, mode, puntual=puntual)
+        ranking = compute_gastos_ranking(movements, range_type, year, reference, mode)
         return {"ranking": ranking}
