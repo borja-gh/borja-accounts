@@ -53,10 +53,13 @@ function comparison(movements: Movement[], concept: string, selectedMonth: strin
   };
 }
 
-function monthlySubconcepts(movements: Movement[], concept: string, selectedMonth: string) {
+function monthlySubconcepts(movements: Movement[], concept: string, selectedMonth: string, puntual: [string, string][] = []) {
+  const puntualSet = new Set(puntual.filter(([c]) => c === concept).map(([, sub]) => sub));
   const subconcepts = [...new Set(movements
     .filter((movement) => (movement.Tipo === 'Gasto' || movement.Tipo === 'Devolución') && movement.Concepto === concept)
-    .map((movement) => movement.Subconcepto))];
+    .map((movement) => movement.Subconcepto))].filter(
+    (sub) => sub === null || !puntualSet.has(sub),
+  );
   return subconcepts.map((subconcepto) => {
     const metrics = comparison(movements, concept, selectedMonth, subconcepto);
     return {
@@ -248,7 +251,7 @@ export function GastosChart({
         const barWidth = (Math.abs(entry.valor) / maxValue) * (signedBars ? 50 : 100);
         const currentComparison = comparison(movements, entry.concepto, selectedMonth);
         const breakdown = showMonthComparison
-          ? monthlySubconcepts(movements, entry.concepto, selectedMonth)
+          ? monthlySubconcepts(movements, entry.concepto, selectedMonth, ranking.puntualSubconceptos ?? [])
           : entry.desglose;
         const signedBreakdown = breakdown.some((group) => group.valor < 0);
         const maxSubgroupValue = Math.max(0, ...breakdown.map((group) => Math.abs(group.valor))) || 1;

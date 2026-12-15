@@ -69,6 +69,15 @@ CREATE TABLE IF NOT EXISTS cash_budgets (
 
 CREATE INDEX IF NOT EXISTS idx_cash_budgets_account ON cash_budgets(account_id);
 
+-- Subconceptos marcados como puntual: eventos acotados que no tienen sentido
+-- en desgloses ni comparativas mensuales o anuales; el ranking los oculta.
+CREATE TABLE IF NOT EXISTS puntual_subconceptos (
+    account_id TEXT NOT NULL REFERENCES accounts(id),
+    concept TEXT NOT NULL,
+    subconcept TEXT NOT NULL,
+    PRIMARY KEY (account_id, concept, subconcept)
+);
+
 """
 
 def ensure_schema(conn):

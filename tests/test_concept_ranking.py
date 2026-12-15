@@ -102,6 +102,19 @@ def test_breakdown_groups_subconcepts_without_changing_parent_average():
     ]
 
 
+def test_puntual_subconceptos_quedan_fuera_del_desglose():
+    movements = [
+        movement("Salida", "2026-04-10", 40, subconcept="Cena"),
+        movement("Salida", "2026-05-10", 20, subconcept="Viaje"),
+    ]
+    ranking = compute_gastos_ranking(
+        movements, "all", None, REFERENCE, "total", puntual={("Salida", "Viaje")},
+    )
+    entry = ranking["entries"][0]
+    assert [g["subconcepto"] for g in entry["desglose"]] == ["Cena"]
+    assert ranking["puntualSubconceptos"] == [["Salida", "Viaje"]]
+
+
 def test_breakdown_is_omitted_when_only_one_subconcept_value_exists():
     result = compute_gastos_ranking(
         [movement("Café", "2026-10-12", 8, subconcept="Desayuno")],
