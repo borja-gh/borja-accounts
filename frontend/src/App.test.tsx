@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { fetchAccounts } from './api/client';
 import type { AccountSummary } from './api/types';
@@ -29,6 +29,8 @@ const ACCOUNT: AccountSummary = {
 };
 
 describe('App', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it('con la BD vacía muestra el onboarding y el CTA abre el modal de alta', async () => {
     vi.mocked(fetchAccounts).mockResolvedValue([]);
     render(<App />);
@@ -55,7 +57,29 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: ACCOUNT.name })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /(?:Ocultar|Mostrar) agente/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Configurar asistente' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Personalizar vista' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ajustes' })).toBeInTheDocument();
+  });
+
+  it('el engranaje abre el panel de ajustes con sus secciones y Esc lo cierra devolviendo el foco', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ tokens: [] }) }));
+    vi.mocked(fetchAccounts).mockResolvedValue([ACCOUNT]);
+    render(<App />);
+
+    await screen.findByRole('heading', { name: ACCOUNT.name });
+    const gear = screen.getByRole('button', { name: 'Ajustes' });
+    gear.focus();
+    fireEvent.click(gear);
+
+    expect(screen.getByRole('dialog', { name: 'Ajustes' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Cuenta', level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Cuentas', level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Agentes', level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Resumen general' })).toBeInTheDocument();
+    await screen.findByText('No hay tokens emitidos.');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(gear);
   });
 
   it('muestra un estado de carga mientras llegan las cuentas', async () => {

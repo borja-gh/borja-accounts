@@ -1,11 +1,9 @@
 import { forwardRef, useImperativeHandle, useState } from 'react';
 import { AccountMark } from '../../components/AccountMark';
 import { SectionHeading } from '../../components/SectionHeading';
-import { fetchCarteras, fetchSaldoEvolucion, refreshHoldingPrices, updateAccountTheme } from '../../api/client';
+import { fetchCarteras, fetchSaldoEvolucion, refreshHoldingPrices } from '../../api/client';
 import { useToast } from '../../components/ToastContext';
-import { ThemePicker } from '../accounts/ThemePicker';
 import { DeleteAccountModal } from '../accounts/DeleteAccountModal';
-import { DEFAULT_THEME_BY_KIND, type ThemeName } from '../../styles/themes';
 import { KpiCardsInvestment } from '../kpis/KpiCardsInvestment';
 import { PeriodSelector } from '../kpis/PeriodSelector';
 import { useInvestmentKpis } from '../kpis/useInvestmentKpis';
@@ -13,7 +11,6 @@ import { MovimientosSection } from '../movimientos/MovimientosSection';
 import { useAccountData } from '../movimientos/useAccountData';
 import { CreateHoldingModal } from '../inversiones/CreateHoldingModal';
 import { InversionesSection } from '../inversiones/InversionesSection';
-import { ViewCustomizer } from '../accounts/ViewCustomizer';
 import { defaultVisiblePanels } from '../accounts/viewPanels';
 import { DEFAULT_RANGE_FILTER, type RangeFilter } from '../filters/RangeFilter';
 import { RangeFilterBar } from '../filters/RangeFilterBar';
@@ -69,11 +66,6 @@ export const InvestmentAccountView = forwardRef<AccountViewHandle, Props>(functi
 
   useImperativeHandle(ref, () => ({ refreshAll }));
 
-  async function handleThemeChange(theme: ThemeName) {
-    await updateAccountTheme(account.id, theme);
-    onDataChanged();
-  }
-
   async function handleRefreshPrices() {
     setRefreshingPrices(true);
     setPriceBanner(null);
@@ -101,7 +93,6 @@ export const InvestmentAccountView = forwardRef<AccountViewHandle, Props>(functi
   return (
     <>
       <div className="account-hero">
-        <ThemePicker value={account.theme ?? DEFAULT_THEME_BY_KIND[account.kind]} onChange={handleThemeChange} />
         <AccountMark name={account.name} kind={account.kind} theme={account.theme} />
         <div className="account-hero-copy">
           <div className="account-hero-title">
@@ -111,12 +102,6 @@ export const InvestmentAccountView = forwardRef<AccountViewHandle, Props>(functi
           <p>Capital y carteras</p>
         </div>
         <div className="account-hero-actions">
-          <ViewCustomizer
-            accountId={account.id}
-            kind={account.kind}
-            visiblePanels={account.visiblePanels}
-            onSaved={onDataChanged}
-          />
           <button className="btn btn-ghost btn-compact" onClick={() => setDeleteModalOpen(true)}>
             Eliminar cuenta
           </button>

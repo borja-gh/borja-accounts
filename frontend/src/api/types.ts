@@ -126,7 +126,6 @@ export interface AddMovementRequest {
   concepto: string;
   total: number;
   subconcepto?: string | null;
-  recurrente?: boolean;
 }
 
 export interface EditMovementRequest {
@@ -410,28 +409,11 @@ export interface GastosRankingSection {
 }
 
 export interface GastosRankingEntry extends RankingEntry {
-  recurrente: boolean;
   mesesConGasto: number;
   mesesEvaluados: number;
   desviacion: number;
   mensual: number[];
   desglose: Array<{ subconcepto: string | null; valor: number }>;
-}
-
-export interface ExpenseRecurrenceConcept {
-  concepto: string;
-  recurrente: boolean;
-}
-
-export interface ExpenseRecurrenceList {
-  conceptos: ExpenseRecurrenceConcept[];
-}
-
-export interface ExpenseRecurrenceUpdateResult {
-  ok: boolean;
-  concepto?: string;
-  recurrente?: boolean;
-  error?: string;
 }
 
 export interface GastosRankingReport {

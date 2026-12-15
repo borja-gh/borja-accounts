@@ -17,7 +17,6 @@ vi.mock('../movimientos/useAccountData', () => ({
 vi.mock('../gastos/useGastosMesActual', () => ({
   useGastosMesActual: () => ({ report: null, reload: vi.fn() }),
 }));
-vi.mock('../gastos/ExpenseRecurrenceSection', () => ({ ExpenseRecurrenceSection: () => null }));
 vi.mock('../movimientos/MovimientosSection', () => ({ MovimientosSection: vi.fn(() => null) }));
 vi.mock('plotly.js-dist-min', () => ({ default: { newPlot: vi.fn(), purge: vi.fn() } }));
 
@@ -71,7 +70,7 @@ describe('CashAccountView expense periods', () => {
     ].map((item, _idx) => ({ ...item, Concepto: 'Salida', Saldo: 0, _idx }));
     vi.mocked(useAccountData).mockReturnValue({ data: movements, reload: vi.fn() });
     const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
-    const ranking = { ...source, entries: [{ ...source.entries[0], concepto: 'Salida', recurrente: true, valor: -30 }] };
+    const ranking = { ...source, entries: [{ ...source.entries[0], concepto: 'Salida', valor: -30 }] };
     const fetch = vi.fn(async (path: string) => ({
       ok: true,
       json: async () => {

@@ -6,10 +6,10 @@ import { fetchAccounts } from './api/client';
 import type { AccountId, AccountSummary } from './api/types';
 import { CashAccountView } from './features/cash/CashAccountView';
 import { InvestmentAccountView } from './features/investment/InvestmentAccountView';
-import { AgentTokensPanel } from './features/agent-access/AgentTokensPanel';
 import { TransferModal } from './features/transferencias/TransferModal';
 import { CreateAccountModal } from './features/accounts/CreateAccountModal';
 import { OnboardingEmptyState } from './components/OnboardingEmptyState';
+import { SettingsPanel } from './components/SettingsPanel';
 import type { AccountViewHandle } from './features/shared/viewHandle';
 import { resolveTheme } from './styles/themes';
 import './styles/app.css';
@@ -19,6 +19,7 @@ function App() {
   const [account, setAccount] = useState<AccountId | null>(null);
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [createAccountModalOpen, setCreateAccountModalOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const viewRef = useRef<AccountViewHandle>(null);
 
   const [loadError, setLoadError] = useState(false);
@@ -50,7 +51,11 @@ function App() {
 
   return (
     <ToastProvider>
-      <Header accounts={accounts} onOpenTransfer={() => setTransferModalOpen(true)} />
+      <Header
+        accounts={accounts}
+        onOpenTransfer={() => setTransferModalOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
       {accounts && (
         <Tabs
           accounts={accounts}
@@ -60,7 +65,6 @@ function App() {
         />
       )}
       <main className="content">
-        {accounts && <AgentTokensPanel accounts={accounts} />}
         {!accounts && !loadError && (
           <div className="loading" role="status">
             Cargando cuentas…
@@ -103,6 +107,13 @@ function App() {
             />
           ))}
       </main>
+      <SettingsPanel
+        open={settingsOpen}
+        accounts={accounts}
+        selected={selected}
+        onDataChanged={refreshAccounts}
+        onClose={() => setSettingsOpen(false)}
+      />
       <TransferModal
         open={transferModalOpen}
         accounts={accounts ?? []}

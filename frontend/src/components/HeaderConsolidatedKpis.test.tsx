@@ -86,9 +86,7 @@ describe('HeaderConsolidatedKpis', () => {
     expect(screen.queryByText('Sin histórico')).not.toBeInTheDocument();
   });
 
-  it('pliega capital y KPIs conservando periodo, divisa, navegación y datos de cuentas', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => kpi });
-    vi.stubGlobal('fetch', fetchMock);
+  it('pliega el capital conservando la navegación y los datos de cuentas', () => {
     const accounts: AccountSummary[] = [
       { id: 'cash', name: 'Cash demo', kind: 'CASH', currency: 'EUR', saldo: 100 },
       { id: 'inv', name: 'Inversión demo', kind: 'INVESTMENT', currency: 'EUR', saldo: 200 },
@@ -96,20 +94,14 @@ describe('HeaderConsolidatedKpis', () => {
     const onOpenTransfer = vi.fn();
     const onChange = vi.fn();
     render(<>
-      <Header accounts={accounts} onOpenTransfer={onOpenTransfer} />
+      <Header accounts={accounts} onOpenTransfer={onOpenTransfer} onOpenSettings={vi.fn()} />
       <Tabs accounts={accounts} account="cash" onChange={onChange} onOpenNewAccount={vi.fn()} />
       <main>Movimientos de Cash demo</main>
     </>);
-    await screen.findByText('1180,00€');
-    fireEvent.click(screen.getByRole('button', { name: 'Trimestral' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Divisa del consolidado' }), { target: { value: 'USD' } });
-    await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith('/api/kpis/consolidated?period=trimestre&currency=USD'));
-    const calls = fetchMock.mock.calls.length;
     fireEvent.click(screen.getByRole('button', { name: 'Reducir resumen de todas las cuentas' }));
     const expand = screen.getByRole('button', { name: 'Expandir resumen de todas las cuentas' });
     expect(expand).toHaveAttribute('aria-expanded', 'false');
     expect(document.getElementById(expand.getAttribute('aria-controls')!)).not.toBeVisible();
-    expect(screen.getByText('1180,00€')).not.toBeVisible();
     expect(screen.getByText('Total EUR')).not.toBeVisible();
     expect(screen.getByText('Movimientos de Cash demo')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /Inversión demo/ }));
@@ -118,10 +110,7 @@ describe('HeaderConsolidatedKpis', () => {
     expect(onOpenTransfer).toHaveBeenCalledOnce();
     fireEvent.click(expand);
     expect(screen.getByRole('button', { name: 'Reducir resumen de todas las cuentas' })).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('button', { name: 'Trimestral' })).toHaveClass('active');
-    expect(screen.getByRole('combobox', { name: 'Divisa del consolidado' })).toHaveValue('USD');
-    expect(screen.getByText('1180,00€')).toBeVisible();
-    expect(fetchMock).toHaveBeenCalledTimes(calls);
+    expect(screen.getByText('Total EUR')).toBeVisible();
   });
 
   it('muestra un guion si el consolidado no está disponible', async () => {

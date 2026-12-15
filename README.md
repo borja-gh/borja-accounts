@@ -64,7 +64,7 @@ Tras arrancar la app, `./run.sh` pregunta en una terminal interactiva si quieres
 
 Al aceptar, el launcher inicia el servidor de integración en `127.0.0.1:8002` con la misma SQLite que el panel local. Comprueba los permisos sobre el puerto 443 y espera hasta diez minutos por la conexión HTTPS en segundo plano, incluida la primera propagación DNS. Tras verificarla, muestra la URL pública `*.ts.net` y la ruta `/api/v1/openapi.json`. El listener publicado contiene solo la API de integración. El panel y la gestión de tokens se sirven en `127.0.0.1:8001`.
 
-En **Acceso para agentes**, pon nombre al token y concede permisos por cuenta con caducidad. Configura el agente con el enlace OpenAPI y el token en su almacén de credenciales. Para un agente local, copia OpenAPI directamente desde el panel. Para un agente remoto, usa el enlace HTTPS que imprime el launcher. [Contrato y permisos de la API](docs/info/AGENT_API.md)
+En la sección **Agentes** del panel de ajustes, pon nombre al token y concede permisos por cuenta con caducidad. Configura el agente con el enlace OpenAPI y el token en su almacén de credenciales. Para un agente local, copia OpenAPI directamente desde el panel. Para un agente remoto, usa el enlace HTTPS que imprime el launcher. [Contrato y permisos de la API](docs/info/AGENT_API.md)
 
 Funnel usa el puerto HTTPS 443 de Tailscale. Si Serve o Funnel ya lo utiliza, o si falla algún requisito, el launcher informa del motivo y continúa con el producto local. Ctrl+C detiene también el listener de integración y el túnel de esa ejecución. [Referencia del comando Funnel](https://tailscale.com/kb/1311/tailscale-funnel)
 
@@ -164,17 +164,25 @@ El saldo se recalcula siempre desde cero (barrido completo) cada vez que se aña
 
 ### Header
 
-Muestra los saldos **agregados por divisa nativa** y el desglose por cuenta. Si hay cuentas EUR y USD, añade una estimación del capital total con selector EUR/USD, calculada con el tipo de cambio al contado consultado a yfinance. La estimación no sustituye ni modifica los saldos nativos. Con 2 o más cuentas, el botón "⇄ Transferencia" abre el modal de transferencia.
+Muestra los saldos **agregados por divisa nativa** y el desglose por cuenta. Si hay cuentas EUR y USD, añade una estimación del capital total con selector EUR/USD, calculada con el tipo de cambio al contado consultado a yfinance. La estimación no sustituye ni modifica los saldos nativos. Con 2 o más cuentas, el botón "⇄ Transferencia" abre el modal de transferencia. El engranaje abre el **panel de ajustes**.
 
-**Todas las cuentas** permite reducir y expandir el bloque de capital y KPIs consolidados. La selección de periodo y divisa se conserva mientras la aplicación está abierta; el plegado no modifica cuentas, movimientos ni la navegación entre cuentas.
-
-Las tarjetas de **Ingresos**, **Gastos** y **Balance** distinguen el delta frente al periodo **Anterior** y frente a la **Media** histórica. La media y sus deltas se calculan en el backend con las mismas reglas de flujos y el mismo tipo de cambio al contado que el periodo seleccionado. Usa meses, trimestres o años naturales anteriores; un rango personalizado usa bloques contiguos de la misma duración, alineados hacia atrás desde su inicio. Todos los indicadores comparten el intervalo desde el primer periodo con algún movimiento en cualquier cuenta hasta el último periodo anterior completo, incluyendo los periodos sin movimientos como cero. El primer periodo registrado se incluye tal como está, aunque sea parcial, sin prorratear; el periodo mostrado y los periodos aún no terminados se excluyen. La vista del periodo en curso muestra lo registrado en ese periodo, sin extrapolarlo a su final. El detalle de la media indica cuántos periodos y qué intervalo abarca. Sin periodos previos aparece **Sin histórico**; una media cero conserva su comparación. Bajar el gasto es favorable, también cuando el neto es negativo por devoluciones.
+**Todas las cuentas** permite reducir y expandir el bloque de capital; el plegado no modifica cuentas, movimientos ni la navegación entre cuentas.
 
 ### Selector de cuenta (tabs)
 
 Una pestaña por cuenta (nombre de la cuenta, no una marca fija). Pestaña **"+ Cuenta"** para el alta. Cada vista es CASH o INVESTMENT según `account.kind`; el hero muestra un badge de kind (`Cash` / `Inversión`). Al cambiar de pestaña el componente se remonta (`key={account.id}`): los filtros vuelven a su valor por defecto.
 
 Sin cuentas, un onboarding vacío invita a crear la primera.
+
+### Panel de ajustes
+
+Drawer lateral que entra desde la izquierda; cierra con Esc, clic en el overlay o su botón de cierre, y devuelve el foco al engranaje. Reúne la configuración en tres secciones:
+
+- **Cuenta**: el tema de la cuenta seleccionada y **Personalizar vista**, con persistencia por cuenta.
+- **Cuentas**: el resumen consolidado de todas las cuentas; la selección de periodo y divisa se conserva mientras la aplicación está abierta.
+- **Agentes**: emisión y revocación de tokens, permisos por cuenta y enlaces de conexión y documentación.
+
+Las tarjetas de **Ingresos**, **Gastos** y **Balance** distinguen el delta frente al periodo **Anterior** y frente a la **Media** histórica. La media y sus deltas se calculan en el backend con las mismas reglas de flujos y el mismo tipo de cambio al contado que el periodo seleccionado. Usa meses, trimestres o años naturales anteriores; un rango personalizado usa bloques contiguos de la misma duración, alineados hacia atrás desde su inicio. Todos los indicadores comparten el intervalo desde el primer periodo con algún movimiento en cualquier cuenta hasta el último periodo anterior completo, incluyendo los periodos sin movimientos como cero. El primer periodo registrado se incluye tal como está, aunque sea parcial, sin prorratear; el periodo mostrado y los periodos aún no terminados se excluyen. La vista del periodo en curso muestra lo registrado en ese periodo, sin extrapolarlo a su final. El detalle de la media indica cuántos periodos y qué intervalo abarca. Sin periodos previos aparece **Sin histórico**; una media cero conserva su comparación. Bajar el gasto es favorable, también cuando el neto es negativo por devoluciones.
 
 ---
 
@@ -224,11 +232,11 @@ Línea de saldo a lo largo del tiempo, en la divisa de la cuenta. **No hay media
 
 #### Gráfico: Evolución del gasto mensual
 
-Panel CASH situado después de Gastos por concepto y antes de Movimientos. Muestra el gasto neto mensual (`Gasto` − `Devolución`), sin aplicar medias o recurrencia y conservando valores negativos. Permite seleccionar el total, un concepto o uno de sus subconceptos, sin el límite de conceptos del ranking. Los movimientos sin subconcepto aparecen como **Otros (sin subconcepto)**.
+Panel CASH situado después de Gastos por concepto y antes de Movimientos. Muestra el gasto neto mensual (`Gasto` − `Devolución`), sin aplicar medias y conservando valores negativos. Permite seleccionar el total, un concepto o uno de sus subconceptos, sin el límite de conceptos del ranking. Los movimientos sin subconcepto aparecen como **Otros (sin subconcepto)**.
 
 Tiene un rango temporal propio: todo el histórico, últimos meses de calendario, año o intervalo personalizado. Incluye meses sin gasto a cero; el histórico empieza en el primer movimiento de la cuenta y termina en el mes actual. Los años en curso terminan en el mes actual; los intervalos personalizados incluyen ambos meses extremos. El mes actual contiene lo registrado hasta el momento. Los selectores conservan el catálogo histórico al cambiar de rango.
 
-El panel usa el tema y la divisa de la cuenta y se refresca al modificar movimientos. Se activa u oculta de forma independiente en **Personalizar vista**, con persistencia por cuenta. Forma parte de la vista predeterminada; las vistas personalizadas existentes conservan su selección y pueden activarlo desde ese diálogo. Los filtros se reinician al cambiar de cuenta, igual que en los demás gráficos.
+El panel usa el tema y la divisa de la cuenta y se refresca al modificar movimientos. Se activa u oculta de forma independiente en **Personalizar vista** (sección **Cuenta** del panel de ajustes), con persistencia por cuenta. Forma parte de la vista predeterminada; las vistas personalizadas existentes conservan su selección y pueden activarlo desde esa sección. Los filtros se reinician al cambiar de cuenta, igual que en los demás gráficos.
 
 #### Gráfico: Evolución mensual
 
@@ -238,9 +246,9 @@ Barras de ingresos y gastos por mes, con línea de balance neto. Respeta el Rang
 
 El selector ofrece **Histórico**, **Este mes**, **Mes pasado** y **Elegir mes**, con controles de mes y año para consultar cualquier mes individual del historial, incluidos los huecos sin movimientos. Histórico permite elegir **Media/mes** o **Total** y conserva su detalle. Cada mes muestra el total neto del mes natural seleccionado, con desglose por subconcepto y comparativas frente al mes calendario inmediatamente anterior y a la media histórica de los meses previos al seleccionado. Los meses se consultan completos, también al cambiar de año; los meses sin movimientos muestran el estado vacío. La selección solo afecta a Gastos por concepto.
 
-**Ranking** — barras horizontales con los 20 conceptos de mayor gasto neto en valor absoluto, conservando el signo y los conceptos totalmente compensados a cero. Las barras negativas se dibujan a la izquierda del cero. Cada concepto conserva su identidad propia; el subconcepto es un detalle opcional del movimiento, no una categoría padre común. La sección **Recurrencia de gastos**, debajo del ranking, permite clasificar cada concepto de la cuenta como recurrente o puntual; el cambio afecta a todos sus gastos y los nuevos movimientos heredan esa marca. Un concepto nuevo se guarda como recurrente y, tras guardarlo, un diálogo permite marcarlo puntual. En modo **Media/mes**, los recurrentes dividen el gasto del período por los meses desde su primera aparición hasta el fin del rango. Los puntuales dividen por todos los meses del rango; en `Todo`, desde el primer movimiento registrado en la cuenta hasta el mes actual. Los gastos existentes reciben `recurrente = false` al migrar la base de datos y se pueden clasificar desde esa sección. También hay modo **Total**.
+**Ranking** — barras horizontales con los 20 conceptos de mayor gasto neto en valor absoluto, conservando el signo y los conceptos totalmente compensados a cero. Las barras negativas se dibujan a la izquierda del cero. Cada concepto conserva su identidad propia; el subconcepto es un detalle opcional del movimiento, no una categoría padre común. En modo **Media/mes**, el gasto del período divide entre los meses de calendario de la ventana, incluyendo meses sin movimientos; en `Todo`, la ventana va desde el primer movimiento registrado en la cuenta hasta el mes actual. También hay modo **Total**.
 
-El ranking y sus métricas (media, desviación, recurrencia e histograma diario neto) se mantienen agrupados por concepto padre. **Ver histograma** muestra la distribución de los netos diarios de los días con gastos o devoluciones, incluidos ceros y negativos, y el desglose presenta los importes netos por subconcepto en el rango activo; las filas del desglose no tienen histograma ni desviación propia. Un subconcepto nulo se etiqueta **Otros**; si solo hay un valor de subconcepto para el concepto en el rango, se omite el desglose. En movimientos, el subconcepto opcional se puede añadir y editar para cualquier tipo y se expone en su propia columna.
+El ranking y sus métricas (media, desviación e histograma diario neto) se mantienen agrupados por concepto padre. **Ver histograma** muestra la distribución de los netos diarios de los días con gastos o devoluciones, incluidos ceros y negativos, y el desglose presenta los importes netos por subconcepto en el rango activo; las filas del desglose no tienen histograma ni desviación propia. Un subconcepto nulo se etiqueta **Otros**; si solo hay un valor de subconcepto para el concepto en el rango, se omite el desglose. En movimientos, el subconcepto opcional se puede añadir y editar para cualquier tipo y se expone en su propia columna.
 
 #### Análisis de apuestas
 
@@ -273,7 +281,7 @@ Permite sumar un concepto con un subconcepto opcional y un intervalo de fechas. 
 
 #### Formulario: Añadir movimiento
 
-A la derecha de la tabla. Autocompletado de concepto por frecuencia (prefijo, case-insensitive) y campo opcional de subconcepto para todos los tipos. Todos los formularios de fecha y hora usan un calendario y un selector de horas completas de `00:00` a `23:00`, sin AM/PM; se inicializan con la hora local actual. Este selector se aplica al alta y edición de movimientos, alta de holdings, transferencias y cierres de posiciones, carteras y apuestas. Si se registra un concepto de gasto nuevo, el backend lo detecta en la operación de alta; tras guardar, el formulario abre un diálogo para clasificarlo como recurrente o puntual.
+A la derecha de la tabla. Autocompletado de concepto por frecuencia (prefijo, case-insensitive) y campo opcional de subconcepto para todos los tipos. Todos los formularios de fecha y hora usan un calendario y un selector de horas completas de `00:00` a `23:00`, sin AM/PM; se inicializan con la hora local actual. Este selector se aplica al alta y edición de movimientos, alta de holdings, transferencias y cierres de posiciones, carteras y apuestas.
 
 **Validaciones del servidor:**
 
@@ -294,7 +302,7 @@ Botón en el hero. `DELETE /api/accounts/{cuenta}` borra la cuenta y su históri
 
 ### Vista INVESTMENT
 
-Vista de cartera de inversión (no cuenta corriente), en la **divisa de esa cuenta** (`accounts.currency`). El acento visual y el monograma se eligen por cuenta (tema por defecto: forest para cuentas nuevas INVESTMENT, editable en el hero).
+Vista de cartera de inversión (no cuenta corriente), en la **divisa de esa cuenta** (`accounts.currency`). El acento visual y el monograma se eligen por cuenta (tema por defecto: forest para cuentas nuevas INVESTMENT, editable en el panel de ajustes).
 
 Los campos de importes, precios, títulos y tipo de cambio aceptan coma o punto como separador decimal, sin separadores de miles. El alta de holdings usa el selector de fecha y hora común a toda la app (`00:00` a `23:00`).
 
@@ -420,8 +428,6 @@ Todas las rutas viven en `app/main.py`, que solo enruta y traduce excepciones de
 | GET | `/api/accounts/{cuenta}/carteras-ranking` | Ranking de conceptos `Inversión` (media/total) |
 | GET | `/api/accounts/{cuenta}/gastos-ranking` | Ranking de conceptos `Gasto` (media/total) |
 | GET | `/api/accounts/{cuenta}/gastos-evolucion` | Netos mensuales `meses`, `gastos` y `conceptos` con `subconceptos`; acepta `range` y `year` como los demás gráficos |
-| GET | `/api/accounts/{cuenta}/gastos/recurrentes` | Lista conceptos de gasto y su clasificación recurrente/puntual |
-| PUT | `/api/accounts/{cuenta}/gastos/recurrentes` | Actualiza la clasificación de un concepto de gasto para todo su histórico |
 | GET | `/api/accounts/{cuenta}/transferencias` | Recibido / enviado / neto + lista (`transfer_link_id`). **Sin sección UI** |
 | GET | `/api/accounts/{cuenta}/carteras` | Holdings abiertas (por ticker) + legado + historial |
 | POST | `/api/accounts/{cuenta}/portfolio-holdings/refresh-prices` | Refresca `current_price_usd` de holdings abiertas (yfinance) |
@@ -440,7 +446,7 @@ Todas las rutas viven en `app/main.py`, que solo enruta y traduce excepciones de
 - **Filtros:** PeriodSelector (solo KPIs) + RangeFilterBar (gráficos y listas) por vista. Rangos = meses de calendario. El buscador de movimientos es independiente.
 - **KPIs de apuestas/carteras de sección son lifetime.** El rango solo recorta el historial cerrado (fecha de cierre `fr`).
 - **`portfolio_holdings.current_price_usd`** se refresca a mano (yfinance). Puede fallar por ticker; un símbolo no cotizado puede colisionar con otro instrumento.
-- **Tema por cuenta** (`accounts.theme`, seis paletas). Default por `kind`, editable en el hero.
+- **Tema por cuenta** (`accounts.theme`, seis paletas). Default por `kind`, editable en el panel de ajustes.
 - **`run.sh`** abre el navegador por defecto y reconstruye `frontend/dist/` antes de arrancar.
 - **Saldo chart:** sin media móvil.
 - **Transferencias:** `transfer_link_id` en ambas patas. Tipo de cambio consultable con yfinance, confirmado por el usuario.

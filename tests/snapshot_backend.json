@@ -42,7 +42,6 @@
           ],
           "mesesConGasto": 3,
           "mesesEvaluados": 3,
-          "recurrente": true,
           "valor": 900.0
         },
         {
@@ -56,7 +55,6 @@
           ],
           "mesesConGasto": 3,
           "mesesEvaluados": 3,
-          "recurrente": true,
           "valor": 196.67
         },
         {
@@ -70,7 +68,6 @@
           ],
           "mesesConGasto": 3,
           "mesesEvaluados": 3,
-          "recurrente": true,
           "valor": 60.0
         },
         {
@@ -84,7 +81,6 @@
           ],
           "mesesConGasto": 2,
           "mesesEvaluados": 3,
-          "recurrente": true,
           "valor": 26.67
         },
         {
@@ -98,7 +94,6 @@
           ],
           "mesesConGasto": 1,
           "mesesEvaluados": 3,
-          "recurrente": false,
           "valor": 15.0
         }
       ],
@@ -129,7 +124,6 @@
           ],
           "mesesConGasto": 7,
           "mesesEvaluados": 7,
-          "recurrente": true,
           "valor": 900.0
         },
         {
@@ -147,7 +141,6 @@
           ],
           "mesesConGasto": 7,
           "mesesEvaluados": 7,
-          "recurrente": true,
           "valor": 220.0
         },
         {
@@ -165,7 +158,6 @@
           ],
           "mesesConGasto": 7,
           "mesesEvaluados": 7,
-          "recurrente": true,
           "valor": 60.0
         },
         {
@@ -183,7 +175,6 @@
           ],
           "mesesConGasto": 6,
           "mesesEvaluados": 7,
-          "recurrente": true,
           "valor": 34.29
         },
         {
@@ -201,7 +192,6 @@
           ],
           "mesesConGasto": 1,
           "mesesEvaluados": 7,
-          "recurrente": false,
           "valor": 6.43
         },
         {
@@ -219,7 +209,6 @@
           ],
           "mesesConGasto": 1,
           "mesesEvaluados": 7,
-          "recurrente": false,
           "valor": 0.0
         }
       ],

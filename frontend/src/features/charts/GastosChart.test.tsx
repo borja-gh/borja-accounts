@@ -25,7 +25,7 @@ describe('GastosChart', () => {
       { Fecha: date(0), Tipo: 'Devolución', Total: 40, Subconcepto: 'Cena' },
       { Fecha: date(0), Tipo: 'Devolución', Total: 20, Subconcepto: null },
     ].map((item, _idx) => ({ ...item, Concepto: 'Salida', Saldo: 0, _idx }));
-    const ranking = { ...source, entries: [{ ...source.entries[0], concepto: 'Salida', recurrente: true, valor: -60 }] };
+    const ranking = { ...source, entries: [{ ...source.entries[0], concepto: 'Salida', valor: -60 }] };
     const { container } = render(<GastosChart ranking={ranking} movements={movements} showMonthComparison />);
     const row = container.querySelector('.gastos-ranking-row')!;
     expect(row.querySelector('.gastos-ranking-bar strong')).toHaveTextContent('-60.00€');
@@ -59,7 +59,7 @@ describe('GastosChart', () => {
     expect(newPlot.mock.calls.at(-1)?.[1][0].x).toEqual(['-0.01–0.00€']);
   });
 
-  it('muestra recurrencia, barra, desviación y desglose solo cuando hay varios subconceptos', () => {
+  it('muestra barra, desviación y desglose solo cuando hay varios subconceptos', () => {
     const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
     const ranking = {
       ...source,
@@ -70,10 +70,7 @@ describe('GastosChart', () => {
           : index === 1 ? [{ subconcepto: 'Único', valor: 4 }] : [],
       })),
     };
-    const { container } = render(<GastosChart ranking={ranking} />);
-    expect(screen.getAllByText(/meses$/)).toHaveLength(ranking.entries.filter((entry) => entry.recurrente).length);
-    expect(container.querySelector('.gastos-ranking-recurrence'))
-      .toHaveAttribute('title', expect.stringContaining('desde la primera aparición del concepto recurrente'));
+    render(<GastosChart ranking={ranking} />);
     expect(screen.getAllByRole('button', { name: /^Ver detalle de / })).toHaveLength(ranking.entries.length);
     expect(screen.getAllByText(/σ/)).toHaveLength(ranking.entries.length);
     const colors = ranking.entries.map((entry) => {
@@ -161,7 +158,6 @@ describe('GastosChart', () => {
       entries: [{
         ...source.entries[0],
         valor: 70,
-        recurrente: true,
         desglose: [],
       }],
     };
@@ -226,7 +222,7 @@ describe('GastosChart', () => {
       { Fecha: '2027-01-01', Tipo: 'Gasto', Total: 900, Subconcepto: 'Cena' },
     ].map((item, _idx) => ({ ...item, Concepto: 'Salida', Saldo: 0, _idx }));
     const ranking = { ...source, hoverSuffix: '€', entries: [{
-      ...source.entries[0], concepto: 'Salida', recurrente: true, valor: 60,
+      ...source.entries[0], concepto: 'Salida', valor: 60,
     }] };
     const { container } = render(<GastosChart ranking={ranking} movements={movements} showDailyDetails={false} showMonthComparison comparisonMonth="2026-12" />);
 

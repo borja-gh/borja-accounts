@@ -1,10 +1,8 @@
 import { forwardRef, useImperativeHandle, useState } from 'react';
 import { AccountMark } from '../../components/AccountMark';
 import { SectionHeading } from '../../components/SectionHeading';
-import { fetchSaldoEvolucion, fetchMensualEvolucion, fetchGastosRanking, updateAccountTheme } from '../../api/client';
-import { ThemePicker } from '../accounts/ThemePicker';
+import { fetchSaldoEvolucion, fetchMensualEvolucion, fetchGastosRanking } from '../../api/client';
 import { DeleteAccountModal } from '../accounts/DeleteAccountModal';
-import { DEFAULT_THEME_BY_KIND, type ThemeName } from '../../styles/themes';
 import { KpiCards } from '../kpis/KpiCards';
 import { PeriodSelector } from '../kpis/PeriodSelector';
 import { useAccountKpis } from '../kpis/useAccountKpis';
@@ -21,9 +19,7 @@ import { GastosEvolucionSection } from '../charts/GastosEvolucionSection';
 import { RankingModeToggle } from '../charts/RankingModeToggle';
 import { GastoAlert } from '../gastos/GastoAlert';
 import { useGastosMesActual } from '../gastos/useGastosMesActual';
-import { ExpenseRecurrenceSection } from '../gastos/ExpenseRecurrenceSection';
 import { CashBudgetSection } from '../presupuestos/CashBudgetSection';
-import { ViewCustomizer } from '../accounts/ViewCustomizer';
 import { defaultVisiblePanels } from '../accounts/viewPanels';
 import type { AccountViewHandle } from '../shared/viewHandle';
 import type { AccountSummary, KpiPeriodFilter, RankingMode } from '../../api/types';
@@ -43,7 +39,6 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
   const [gastosMode, setGastosMode] = useState<RankingMode>('media');
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [budgetReloadToken, setBudgetReloadToken] = useState(0);
-  const [recurrenceReloadToken, setRecurrenceReloadToken] = useState(0);
   const [expenseEvolutionReloadToken, setExpenseEvolutionReloadToken] = useState(0);
   const { kpi, reload: reloadKpis } = useAccountKpis(account.id, period);
   const { data, reload: reloadData } = useAccountData(account.id);
@@ -75,21 +70,14 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
     reloadGastosMesActual();
     setExpenseEvolutionReloadToken((value) => value + 1);
     setBudgetReloadToken((value) => value + 1);
-    setRecurrenceReloadToken((value) => value + 1);
     onDataChanged();
   }
 
   useImperativeHandle(ref, () => ({ refreshAll }));
 
-  async function handleThemeChange(theme: ThemeName) {
-    await updateAccountTheme(account.id, theme);
-    onDataChanged();
-  }
-
   return (
     <>
       <div className="account-hero">
-        <ThemePicker value={account.theme ?? DEFAULT_THEME_BY_KIND[account.kind]} onChange={handleThemeChange} />
         <AccountMark name={account.name} kind={account.kind} theme={account.theme} />
         <div className="account-hero-copy">
           <div className="account-hero-title">
@@ -99,12 +87,6 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
           <p>Día a día · gastos, nómina y apuestas</p>
         </div>
         <div className="account-hero-actions">
-          <ViewCustomizer
-            accountId={account.id}
-            kind={account.kind}
-            visiblePanels={account.visiblePanels}
-            onSaved={onDataChanged}
-          />
           <button className="btn btn-ghost btn-compact" onClick={() => setDeleteModalOpen(true)}>
             Eliminar cuenta
           </button>
@@ -175,15 +157,6 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
                   showDailyDetails={gastosRange.type === 'all'}
                   showMonthComparison={gastosRange.type !== 'all'}
                   comparisonMonth={gastosRange.fromYm}
-                />
-              </div>
-            )}
-            {visiblePanels.has('expenses') && (
-              <div className="chart-card full">
-                <ExpenseRecurrenceSection
-                  account={account.id}
-                  reloadToken={recurrenceReloadToken}
-                  onUpdated={refreshAll}
                 />
               </div>
             )}

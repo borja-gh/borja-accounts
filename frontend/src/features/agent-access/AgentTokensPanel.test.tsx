@@ -16,16 +16,14 @@ function reply(body: unknown, status = 200) {
 describe('AgentTokensPanel', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('emite permisos explícitos y descarta el secreto al cerrar', async () => {
+  it('emite permisos explícitos y oculta el secreto al confirmarlo', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(reply({ tokens: [] }))
-      .mockResolvedValueOnce(reply({ ...token, secret: 'ba_synthetic_once' }, 201))
-      .mockResolvedValueOnce(reply({ tokens: [token] }));
+      .mockResolvedValueOnce(reply({ ...token, secret: 'ba_synthetic_once' }, 201));
     vi.stubGlobal('fetch', fetchMock);
     const copy = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
     render(<AgentTokensPanel accounts={accounts} />);
-    fireEvent.click(screen.getByRole('button', { name: /Acceso para agentes/ }));
     await screen.findByText('No hay tokens emitidos.');
     expect(screen.getByRole('button', { name: 'Emitir token' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Nombre del agente'), { target: { value: 'Synthetic agent' } });
@@ -41,9 +39,8 @@ describe('AgentTokensPanel', () => {
     await waitFor(() => expect(copy).toHaveBeenCalledWith('ba_synthetic_once'));
     fireEvent.click(screen.getByRole('button', { name: 'Copiar OpenAPI' }));
     await waitFor(() => expect(copy).toHaveBeenCalledWith(`${window.location.origin}/api/v1/openapi.json`));
-    fireEvent.click(screen.getByRole('button', { name: /Acceso para agentes/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Acceso para agentes/ }));
     await screen.findByRole('button', { name: 'Revocar Synthetic agent' });
+    fireEvent.click(screen.getByRole('button', { name: 'Ya lo he guardado' }));
     expect(screen.queryByText('ba_synthetic_once')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Copiar token' })).not.toBeInTheDocument();
   });
@@ -52,7 +49,6 @@ describe('AgentTokensPanel', () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(reply({ tokens: [token] })).mockResolvedValueOnce(reply(null, 204));
     vi.stubGlobal('fetch', fetchMock);
     render(<AgentTokensPanel accounts={accounts} />);
-    fireEvent.click(screen.getByRole('button', { name: /Acceso para agentes/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Revocar Synthetic agent' }));
     await screen.findByText(/Token revocado/);
     expect(fetchMock).toHaveBeenLastCalledWith('/api/agent-tokens/synthetic-id/revoke', expect.objectContaining({ method: 'POST' }));
@@ -65,7 +61,6 @@ describe('AgentTokensPanel', () => {
     const copy = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
     render(<AgentTokensPanel accounts={[]} />);
-    fireEvent.click(screen.getByRole('button', { name: /Acceso para agentes/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Origen inválido');
     fireEvent.click(screen.getByRole('button', { name: 'Copiar enlace de conexión' }));
     await waitFor(() => expect(copy).toHaveBeenCalledWith(`${window.location.origin}/api/v1`));

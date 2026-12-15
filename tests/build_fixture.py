@@ -1,9 +1,9 @@
 """
 Genera cash1.example.csv / investment1.example.csv con un dataset sintético
-que ejercita todo el dominio (gastos recurrentes, nómina, devolución,
-apuestas abiertas/cerradas ganadora y perdedora, inversiones abiertas/
-cerradas ganadora y perdedora, transferencia entre cuentas, y dos filas
-con timestamp idéntico para validar la estabilidad del mergesort).
+que ejercita todo el dominio (gastos mensuales en varios conceptos, nómina,
+devolución, apuestas abiertas/cerradas ganadora y perdedora, inversiones
+abiertas/cerradas ganadoras y perdedora, transferencia entre cuentas, y dos
+filas con timestamp idéntico para validar la estabilidad del mergesort).
 
 "Hoy simulado" de referencia para el golden master: 2026-07-15.
 Reutiliza recalcular_saldo() de app.py para que el Saldo del fixture sea

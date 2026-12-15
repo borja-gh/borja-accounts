@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   connectionUrl, documentationUrl, issueToken, listTokens, openApiUrl, permissions, revokeToken,
 } from './client';
@@ -24,7 +24,6 @@ function tokenStatus(token: AgentToken): { label: string; className: string } {
 }
 
 export function AgentTokensPanel({ accounts }: Props) {
-  const [expanded, setExpanded] = useState(false);
   const [tokens, setTokens] = useState<AgentToken[]>([]);
   const [name, setName] = useState('');
   const [days, setDays] = useState(30);
@@ -34,13 +33,11 @@ export function AgentTokensPanel({ accounts }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const contentId = useId();
   const currentGrants = Object.fromEntries(Object.entries(grants).filter(
     ([id, values]) => values.length && accounts.some((account) => account.id === id),
   ));
 
   useEffect(() => {
-    if (!expanded) return;
     let active = true;
     setLoading(true);
     listTokens().then((items) => {
@@ -49,7 +46,7 @@ export function AgentTokensPanel({ accounts }: Props) {
       if (active) setError(reason.message);
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [expanded]);
+  }, []);
 
   function togglePermission(accountId: string, permission: Permission) {
     setGrants((current) => {
@@ -94,19 +91,7 @@ export function AgentTokensPanel({ accounts }: Props) {
 
   return (
     <section className="agent-access">
-      <button type="button" className="agent-access-toggle" aria-expanded={expanded} aria-controls={contentId}
-        onClick={() => { setExpanded(!expanded); setIssued(null); setNotice(''); }}>
-        <span className="agent-access-toggle-copy">
-          <strong>Acceso para agentes</strong>
-          <span>Tokens y permisos por cuenta</span>
-        </span>
-        <span className={`agent-access-chevron${expanded ? ' is-open' : ''}`} aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m7 10 5 5 5-5" />
-          </svg>
-        </span>
-      </button>
-      {expanded && <div id={contentId} className="agent-access-content">
+      <div className="agent-access-content">
         <p className="agent-access-intro">Un agente solo accede a las cuentas y operaciones que autorices. Las altas y ediciones se ejecutan directamente y quedan auditadas localmente.</p>
         <div className="agent-access-connection">
           <div className="agent-access-connection-field">
@@ -179,7 +164,7 @@ export function AgentTokensPanel({ accounts }: Props) {
             </li>;
           })}
         </ul>}
-      </div>}
+      </div>
     </section>
   );
 }

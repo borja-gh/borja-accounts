@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { addMovement, updateExpenseRecurrence } from '../../api/client';
+import { addMovement } from '../../api/client';
 import type { AccountId, AccountKind, Movement } from '../../api/types';
 import { TIPOS_POR_KIND, displayTipo } from '../../domain/tipos';
 import { isValidMovementAmount, parseDecimal } from '../../lib/math';
@@ -34,8 +34,6 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
   const [concepto, setConcepto] = useState('');
   const [subconcepto, setSubconcepto] = useState('');
   const [total, setTotal] = useState('');
-  const [newExpenseConcept, setNewExpenseConcept] = useState<string | null>(null);
-  const [savingRecurrence, setSavingRecurrence] = useState(false);
   const conceptoRef = useRef<HTMLInputElement>(null);
   const showToast = useToast();
   const trimmedConcepto = concepto.trim();
@@ -46,7 +44,6 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
     setConcepto('');
     setSubconcepto('');
     setTotal('');
-    setNewExpenseConcept(null);
   }, [account, kind]);
 
   useImperativeHandle(
@@ -98,29 +95,9 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
       setConcepto('');
       setSubconcepto('');
       setTotal('');
-      if (body.conceptoNuevo) setNewExpenseConcept(trimmedConcepto);
       onSaved();
     } catch {
       showToast('Error de conexión', 'err');
-    }
-  }
-
-  async function chooseRecurrence(recurrente: boolean) {
-    if (!newExpenseConcept) return;
-    setSavingRecurrence(true);
-    try {
-      const result = await updateExpenseRecurrence(account, newExpenseConcept, recurrente);
-      if (!result.ok) {
-        showToast(result.error || 'No se pudo actualizar la recurrencia', 'err');
-        return;
-      }
-      showToast(recurrente ? 'Concepto marcado como recurrente' : 'Concepto marcado como puntual', 'ok');
-      setNewExpenseConcept(null);
-      onSaved();
-    } catch {
-      showToast('Error de conexión', 'err');
-    } finally {
-      setSavingRecurrence(false);
     }
   }
 
@@ -187,22 +164,6 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
           Guardar
         </button>
       </div>
-      {newExpenseConcept && (
-        <div className="overlay on" role="presentation">
-          <section className="modal new-expense-recurrence" role="dialog" aria-modal="true" aria-labelledby="new-expense-recurrence-title">
-            <h3 id="new-expense-recurrence-title">¿Es recurrente “{newExpenseConcept}”?</h3>
-            <p>El concepto se ha guardado como recurrente por defecto. Puedes clasificarlo como puntual.</p>
-            <div className="modal-actions">
-              <button className="btn btn-ghost" type="button" disabled={savingRecurrence} onClick={() => chooseRecurrence(false)}>
-                No, puntual
-              </button>
-              <button className="btn btn-primary" type="button" disabled={savingRecurrence} onClick={() => chooseRecurrence(true)}>
-                Sí, recurrente
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
     </div>
   );
 });

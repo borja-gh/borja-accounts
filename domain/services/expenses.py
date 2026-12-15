@@ -12,10 +12,8 @@ def expense_amount(movement: Movement) -> float:
 
 
 def net_expense_movements(movements: list[Movement]) -> list[Movement]:
-    recurrence = {m.concept: m.recurrente for m in movements if m.type == "Gasto"}
-    # Other types preserve the account's first month for non-recurring averages.
     return [
-        replace(m, type="Gasto", amount=expense_amount(m), recurrente=recurrence.get(m.concept, False))
+        replace(m, type="Gasto", amount=expense_amount(m))
         if m.type == "Devolución" else m
         for m in movements
     ]

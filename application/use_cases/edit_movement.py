@@ -41,18 +41,9 @@ class EditMovementUseCase:
             account.kind, movements, tipo, concepto, subconcept, exclude_id=objetivo.id,
         )
 
-        recurrente = objetivo.recurrente if tipo == "Gasto" and concepto == objetivo.concept and objetivo.type == "Gasto" else next(
-            (
-                m.recurrente for m in movements
-                if m.id != objetivo.id and tipo == "Gasto" and m.type == tipo and m.concept == concepto
-            ),
-            False,
-        )
-
         objetivo.type = tipo
         objetivo.concept = concepto
         objetivo.amount = total
-        objetivo.recurrente = recurrente if tipo == "Gasto" else False
         if "subconcepto" in data:
             objetivo.subconcept = subconcept
         elif tipo != tipo_original:
