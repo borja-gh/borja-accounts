@@ -43,17 +43,24 @@ uv sync --frozen --python 3.13
 URL="http://127.0.0.1:8001"
 server_pid=
 funnel_pid=
+funnel_owner_dir=
 
 cleanup() {
   status=$?
-  trap - EXIT INT TERM
+  trap - EXIT
+  trap '' INT TERM HUP
   if [ -n "${funnel_pid:-}" ]; then
+    exec 3>&-
     kill -TERM -- "-$funnel_pid" 2>/dev/null || true
     wait "$funnel_pid" 2>/dev/null || true
   fi
   if [ -n "${server_pid:-}" ]; then
     kill -TERM -- "-$server_pid" 2>/dev/null || true
     wait "$server_pid" 2>/dev/null || true
+  fi
+  if [ -n "${funnel_owner_dir:-}" ]; then
+    rm -f -- "$funnel_owner_dir/owner"
+    rmdir -- "$funnel_owner_dir"
   fi
   exit "$status"
 }
@@ -87,13 +94,17 @@ if [ "$attempt" -eq 50 ]; then
 fi
 
 if [ -t 0 ]; then
-  printf '\n%s' "¿Publicar la API de agentes en Internet con Tailscale Funnel durante esta ejecución? [s/N] "
+  printf '\n%s' "¿Publicar la API de agentes en Internet con Tailscale Funnel durante un máximo de 30 minutos? [s/N] "
   funnel_answer=
   if IFS= read -r funnel_answer; then
     case "$funnel_answer" in
       s|S|si|sí|SI|SÍ|y|Y|yes|YES)
+        funnel_owner_dir=$(mktemp -d "${TMPDIR:-/tmp}/accounts-funnel-owner.XXXXXX")
+        mkfifo "$funnel_owner_dir/owner"
+        # Only the launcher holds the writer; EOF revokes publication even after SIGKILL.
+        exec 3<> "$funnel_owner_dir/owner"
         set -m
-        uv run --frozen python scripts/agent_funnel.py </dev/null &
+        "$UV_PROJECT_ENVIRONMENT/bin/python" scripts/agent_funnel.py --launcher-pid "$$" < "$funnel_owner_dir/owner" 3>&- &
         funnel_pid=$!
         set +m
         ;;
@@ -104,10 +115,10 @@ if [ -t 0 ]; then
 fi
 
 if [ "${ACCOUNTS_OPEN_BROWSER:-1}" != 0 ]; then
-  if [ "$(uname -s)" = Darwin ] && command -v open >/dev/null 2>&1; then
-    open "$URL" >/dev/null 2>&1 || true
+  if [ "$(uname -s 3>&-)" = Darwin ] && command -v open >/dev/null 2>&1; then
+    open "$URL" 3>&- >/dev/null 2>&1 || true
   elif command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$URL" >/dev/null 2>&1 || true
+    xdg-open "$URL" 3>&- >/dev/null 2>&1 || true
   else
     printf '%s\n' "Abre $URL en el navegador cuando quieras." >&2
   fi

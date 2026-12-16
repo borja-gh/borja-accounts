@@ -2,6 +2,7 @@ import json
 import os
 import pty
 import select
+import shutil
 import signal
 import socket
 import subprocess
@@ -30,7 +31,7 @@ def launcher_env(tmp_path):
         port_probe.bind(("127.0.0.1", 0))
         port = port_probe.getsockname()[1]
     (project / "run.sh").write_text(LAUNCHER.read_text().replace("8001", str(port)))
-    log_path = tmp_path / "commands.jsonl"
+    log_path = tmp_path / "launcher-commands.jsonl"
     pid_path = tmp_path / "server.pid"
     worker_pid_path = tmp_path / "worker.pid"
     fake_command = f"#!{sys.executable}\n" + """
@@ -64,11 +65,11 @@ if name == "uname":
     print("Darwin")
     sys.exit(0)
 
-if name == "uv" and args[:2] == ["run", "--frozen"]:
-    if args[2] == "python" and os.environ.get("FAKE_FUNNEL_EXIT"):
+if name == "python" or (name == "uv" and args[:2] == ["run", "--frozen"]):
+    if name == "python" and os.environ.get("FAKE_FUNNEL_EXIT"):
         sys.exit(int(os.environ["FAKE_FUNNEL_EXIT"]))
     if os.environ.get("FAKE_SERVER_MODE") == "block":
-        suffix = ".funnel" if args[2] == "python" else ""
+        suffix = ".funnel" if name == "python" else ""
         with open(os.environ["FAKE_SERVER_PID"] + suffix, "w", encoding="utf-8") as pid_file:
             pid_file.write(str(os.getpid()))
         server_code = "import subprocess,sys,time; child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(300)']); open(sys.argv[1],'w').write(str(child.pid)); time.sleep(300)"
@@ -85,6 +86,14 @@ sys.exit(0)
         executable = bin_dir / name
         executable.write_text(fake_command, encoding="utf-8")
         executable.chmod(0o755)
+
+    for name in ("mktemp", "mkfifo", "rm", "rmdir"):
+        (bin_dir / name).symlink_to(shutil.which(name))
+
+    python = tmp_path / "venv outside repo" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text(fake_command, encoding="utf-8")
+    python.chmod(0o755)
 
     env = os.environ.copy()
     env.update(

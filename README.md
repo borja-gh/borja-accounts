@@ -66,7 +66,11 @@ Al aceptar, el launcher inicia el servidor de integración en `127.0.0.1:8002` c
 
 En la sección **Agentes** del panel de ajustes, pon nombre al token y concede permisos por cuenta con caducidad. Configura el agente con el enlace OpenAPI y el token en su almacén de credenciales. Para un agente local, copia OpenAPI directamente desde el panel. Para un agente remoto, usa el enlace HTTPS que imprime el launcher. [Contrato y permisos de la API](docs/info/AGENT_API.md)
 
-Funnel usa el puerto HTTPS 443 de Tailscale. Si Serve o Funnel ya lo utiliza, o si falla algún requisito, el launcher informa del motivo y continúa con el producto local. Ctrl+C detiene también el listener de integración y el túnel de esa ejecución. [Referencia del comando Funnel](https://tailscale.com/kb/1311/tailscale-funnel)
+Funnel usa el puerto HTTPS 443 de Tailscale. Si Serve o Funnel ya lo utiliza, o si falla algún requisito, el launcher informa del motivo y continúa con el producto local. Cada apertura requiere una confirmación interactiva: Intro, una respuesta negativa o una entrada por pipe mantienen la API de integración apagada. La apertura caduca a los 30 minutos, incluido el tiempo de verificación HTTPS, y no se renueva ni se vuelve a abrir automáticamente. Para publicar de nuevo, detén el launcher si sigue abierto, ejecútalo y confirma otra apertura.
+
+Ctrl+C y el cierre de la terminal detienen el listener de integración y el túnel de esa ejecución. El supervisor vigila un canal de vida cuyo único escritor es el launcher. Un proceso independiente protege el mismo grupo de procesos: cierra la API y Funnel si muere el supervisor o caduca la apertura, y fuerza su terminación tras cinco segundos de gracia. El panel local puede seguir abierto cuando caduca la publicación. [Referencia del comando Funnel](https://tailscale.com/kb/1311/tailscale-funnel)
+
+Al apagar o reiniciar el equipo, termina la API local. Funnel se ejecuta en primer plano y su publicación también termina con esa sesión. Al volver a encender el equipo, publica de nuevo solo si ejecutas el launcher y confirmas. [Comportamiento de Funnel al reiniciar](https://tailscale.com/docs/reference/tailscale-cli/funnel#effects-of-rebooting-and-restarting)
 
 ### Datos, actualización y recuperación
 
