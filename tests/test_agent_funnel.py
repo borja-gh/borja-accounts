@@ -540,6 +540,11 @@ name = os.path.basename(sys.argv[0])''',
         while "owned" not in json.loads(session["state"].read_text()).get("Foreground", {}) and time.monotonic() < deadline:
             time.sleep(0.01)
         assert "owned" in json.loads(session["state"].read_text())["Foreground"]
+        published_pids = [
+            call["pid"] for call in session["calls"]()
+            if call["name"] == "uv" or call["args"][:2] == ["funnel", "--https=443"]
+        ]
+        assert len(published_pids) == 2
         if stop_signal in ("supervisor", "launcher-and-supervisor"):
             if stop_signal == "launcher-and-supervisor":
                 os.killpg(process.pid, signal.SIGKILL)
@@ -559,7 +564,9 @@ name = os.path.basename(sys.argv[0])''',
             assert code == expected_code
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            if json.loads(session["state"].read_text()) == original and not session["ready"].exists():
+            if (json.loads(session["state"].read_text()) == original
+                    and not session["ready"].exists()
+                    and not any(process_is_running(pid) for pid in published_pids)):
                 break
             time.sleep(0.05)
         assert json.loads(session["state"].read_text()) == original
@@ -569,9 +576,7 @@ name = os.path.basename(sys.argv[0])''',
             time.sleep(0.5)
             assert json.loads(session["state"].read_text()) == original
             assert not session["ready"].exists()
-        for call in session["calls"]():
-            if call["name"] == "uv" or call["args"][:2] == ["funnel", "--https=443"]:
-                assert not process_is_running(call["pid"])
+        assert not any(process_is_running(pid) for pid in published_pids)
         assert not any("scripts/agent_funnel.py" in call["args"] for call in command_log(launcher_env))
     finally:
         os.close(master)
