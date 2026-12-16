@@ -1,8 +1,10 @@
 """Supervise the optional API listener and an ephemeral Tailscale Funnel session."""
 
+import argparse
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import socket
@@ -19,6 +21,7 @@ from urllib.request import ProxyHandler, build_opener
 API_URL = "http://127.0.0.1:8002"
 DISCOVERY_PATH = "/api/v1/openapi.json"
 PUBLIC_VERIFY_TIMEOUT = 600
+SESSION_MAX_SECONDS = 30 * 60
 HTTP = build_opener(ProxyHandler({}))
 PREREQUISITES = (
     "Revisa Tailscale conectado, MagicDNS, HTTPS y el permiso Funnel para este nodo en "
@@ -115,16 +118,19 @@ def schema(url):
     return result
 
 
-def wait_api(api):
+def wait_api(api, check_running):
     deadline = time.monotonic() + 10
     while api.poll() is None and time.monotonic() < deadline:
+        check_running()
         try:
             result = schema(API_URL)
+            check_running()
             if api.poll() is None:
                 return result
         except (OSError, URLError, ValueError):
             pass
         time.sleep(0.2)
+    check_running()
     raise ValueError("La API de agentes no está preparada en 127.0.0.1:8002.")
 
 
@@ -143,8 +149,9 @@ def session_active(config, previous, hostname):
     return False
 
 
-def wait_public(cli, api, funnel, previous, hostname, expected):
+def wait_public(cli, api, funnel, previous, hostname, expected, check_running):
     def check_processes():
+        check_running()
         if api.poll() is not None or funnel.poll() is not None:
             raise ValueError("La API o Funnel se ha detenido durante la verificación HTTPS.")
 
@@ -173,29 +180,84 @@ def wait_public(cli, api, funnel, previous, hostname, expected):
     raise ValueError("Funnel no se ha verificado por HTTPS en 10 minutos; revisa DNS, certificados y permisos.")
 
 
-def stop(process):
+def watch_group(group_id, lifetime):
+    stopping = False
+
+    def request_stop(*_):
+        nonlocal stopping
+        stopping = True
+
+    for stop_signal in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(stop_signal, request_stop)
+    deadline = time.monotonic() + lifetime
+    wall_deadline = time.time() + lifetime
+    print("ready", flush=True)
+    while True:
+        remaining = min(deadline - time.monotonic(), wall_deadline - time.time())
+        if stopping or remaining <= 0 or select.select([sys.stdin], [], [], min(0.5, remaining))[0]:
+            break
+    for stop_signal in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(stop_signal, signal.SIG_IGN)
+    os.killpg(group_id, signal.SIGTERM)
+    time.sleep(5)
+    os.killpg(group_id, signal.SIGKILL)
+
+
+def stop(process, shared_group=False):
     if process is not None:
-        # uv may retain a uvicorn child; terminate only this invocation's process group.
+        terminate = os.kill if shared_group else os.killpg
         try:
-            os.killpg(process.pid, signal.SIGTERM)
+            terminate(process.pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
         try:
             process.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
+            terminate(process.pid, signal.SIGKILL)
             process.wait()
 
 
-def main():
-    api = funnel = None
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
-    # Without a HUP handler the interpreter dies on terminal close and orphans the public session.
-    signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))
+def main(launcher_pid=None, session_timeout=SESSION_MAX_SECONDS):
+    api = funnel = guardian = None
+    stopping = False
+    deadline = time.monotonic() + session_timeout
+    wall_deadline = time.time() + session_timeout
+
+    def request_stop(*_):
+        nonlocal stopping
+        stopping = True
+
+    def check_running():
+        owner_closed = launcher_pid is not None and (
+            os.getppid() != launcher_pid or bool(select.select([sys.stdin], [], [], 0)[0])
+        )
+        if time.monotonic() >= deadline or time.time() >= wall_deadline:
+            print("Apertura caducada. Vuelve a ejecutar ./run.sh y confirma para publicar de nuevo.", flush=True)
+            raise SystemExit(0)
+        if stopping or owner_closed or (guardian is not None and guardian.poll() is not None):
+            raise SystemExit(0)
+
+    # Defer shutdown until Popen has assigned its child, including repeated signals.
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+    signal.signal(signal.SIGHUP, request_stop)
     with tempfile.TemporaryDirectory(prefix="accounts-funnel-") as temporary:
         log_path = Path(temporary) / "session.log"
         try:
+            check_running()
+            if launcher_pid is not None:
+                if os.getpgrp() != os.getpid():
+                    raise ValueError("El supervisor debe arrancar en su propio grupo mediante ./run.sh.")
+                # The guard shares the children's group and survives a killed supervisor.
+                guardian = subprocess.Popen(
+                    [sys.executable, str(Path(__file__).resolve()), "--watch-group", str(os.getpgrp()),
+                     "--lifetime", str(session_timeout)],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                )
+                if not select.select([guardian.stdout], [], [], 5)[0] or guardian.stdout.readline() != b"ready\n":
+                    raise ValueError("La protección de cierre no está preparada; no se abre la API.")
+                guardian.stdout.close()
+                check_running()
             cli = shutil.which("tailscale")
             if cli is None:
                 raise ValueError("Falta la CLI tailscale en PATH; el uso local no la necesita.")
@@ -211,12 +273,14 @@ def main():
                 if probe.connect_ex(("127.0.0.1", 8002)) == 0:
                     raise ValueError("El puerto 8002 ya está ocupado; cierra su propietario antes de reintentar.")
             with log_path.open("w") as log:
+                check_running()
                 api = subprocess.Popen(
                     ["uv", "run", "--frozen", "uvicorn", "app.agent_api_server:app",
                      "--host", "127.0.0.1", "--port", "8002"],
-                    stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=launcher_pid is None,
                 )
-                expected = wait_api(api)
+                expected = wait_api(api, check_running)
+                check_running()
                 if check_node(cli_json(cli, "status")) != hostname:
                     raise ValueError("El nombre del nodo Tailscale ha cambiado durante el arranque.")
                 previous = cli_json(cli, "serve", "status")
@@ -224,14 +288,17 @@ def main():
                     raise ValueError("Serve/Funnel ha ocupado el puerto 443 durante el arranque; se conserva.")
                 if api.poll() is not None:
                     raise ValueError("La API se ha detenido antes de iniciar Funnel.")
+                check_running()
                 funnel = subprocess.Popen(
                     [cli, "funnel", "--https=443", API_URL],
-                    stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=launcher_pid is None,
                 )
-                url = wait_public(cli, api, funnel, previous, hostname, expected)
+                url = wait_public(cli, api, funnel, previous, hostname, expected, check_running)
                 print(f"API de agentes publicada: {url}\nDescubrimiento OpenAPI: {url}{DISCOVERY_PATH}", flush=True)
                 while api.poll() is None and funnel.poll() is None:
+                    check_running()
                     time.sleep(0.5)
+                check_running()
                 raise ValueError("El proceso API o Funnel se ha detenido; se retira la publicación de esta ejecución.")
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(f"No se publica la API: {error}\n{PREREQUISITES}", file=sys.stderr, flush=True)
@@ -241,10 +308,21 @@ def main():
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
             signal.signal(signal.SIGINT, signal.SIG_IGN)
             signal.signal(signal.SIGHUP, signal.SIG_IGN)
-            stop(funnel)
-            stop(api)
-            print("La aplicación local sigue disponible mientras ./run.sh esté en ejecución.", flush=True)
+            stop(funnel, shared_group=guardian is not None)
+            stop(api, shared_group=guardian is not None)
+            if guardian is not None:
+                guardian.stdin.close()
+            print("API de agentes y Funnel detenidos.", flush=True)
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--launcher-pid", type=int)
+    mode.add_argument("--watch-group", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--lifetime", type=float, default=SESSION_MAX_SECONDS, help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.watch_group is not None:
+        watch_group(args.watch_group, args.lifetime)
+    else:
+        main(args.launcher_pid)

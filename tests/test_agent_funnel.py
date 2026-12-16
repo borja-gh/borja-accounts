@@ -1,16 +1,21 @@
+import fcntl
 import importlib.util
 import io
 import json
 import os
+import pty
 import select
 import signal
 import subprocess
 import sys
+import termios
 import time
 from pathlib import Path
 from urllib.error import URLError
 
 import pytest
+
+from test_launcher import command_log, launcher_env, process_is_running
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -308,14 +313,14 @@ def test_confirmed_missing_prerequisite_stops_before_api_or_funnel(session, monk
     output = run_session(session, monkeypatch, capsys)
     assert [call["args"] for call in session["calls"]()] == [["version"], ["status", "--json"]]
     assert "No se publica" in output.err
-    assert "local sigue disponible" in output.out
+    assert "API de agentes y Funnel detenidos" in output.out
 
 
 def test_prerequisite_revoked_during_api_start_prevents_funnel(session, monkeypatch, capsys):
     original_wait = funnel.wait_api
 
-    def api_ready(api):
-        schema = original_wait(api)
+    def api_ready(api, check_running):
+        schema = original_wait(api, check_running)
         status = node_status()
         status["CurrentTailnet"]["MagicDNSEnabled"] = False
         session["status"].write_text(json.dumps(status))
@@ -334,7 +339,7 @@ def test_missing_cli_leaves_local_product_running(session, monkeypatch, capsys):
     output = run_session(session, monkeypatch, capsys)
     assert session["calls"]() == []
     assert "Falta la CLI" in output.err
-    assert "local sigue disponible" in output.out
+    assert "API de agentes y Funnel detenidos" in output.out
 
 
 def test_legacy_cli_never_launches_api_or_funnel(session, monkeypatch, capsys):
@@ -360,7 +365,7 @@ def test_failure_never_reports_public_success_and_stops_owned_processes(session,
     output = run_session(session, monkeypatch, capsys, mode)
     assert "API de agentes publicada:" not in output.out
     assert "No se publica" in output.err
-    assert "local sigue disponible" in output.out
+    assert "API de agentes y Funnel detenidos" in output.out
     assert json.loads(session["state"].read_text()) == original
     for call in session["calls"]():
         if call["name"] == "uv":
@@ -400,10 +405,10 @@ def test_unready_api_never_reaches_funnel(session, monkeypatch, capsys):
     monkeypatch.setenv("SHIM_MODE", "api-unready")
     original_wait = funnel.wait_api
 
-    def fail_readiness(api):
+    def fail_readiness(api, check_running):
         api.terminate()
         api.wait(timeout=5)
-        return original_wait(api)
+        return original_wait(api, check_running)
 
     monkeypatch.setattr(funnel, "wait_api", fail_readiness)
     output = run_session(session, monkeypatch, capsys, "api-unready")
@@ -411,16 +416,14 @@ def test_unready_api_never_reaches_funnel(session, monkeypatch, capsys):
     assert not any(call["args"][0] == "funnel" for call in session["calls"]())
 
 
-@pytest.mark.parametrize("stop_signal", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
-@pytest.mark.parametrize("stage", ["published", "verifying"])
-def test_supervisor_signal_releases_foreground_and_api(session, monkeypatch, stop_signal, stage):
-    monkeypatch.setenv("SHIM_MODE", "hold" if stage == "published" else "hold-verifying")
-    original = json.loads(session["state"].read_text())
-    runner = f'''
+@pytest.fixture
+def supervisor_runner():
+    return f'''
 import importlib.util
 import io
 import json
 import os
+import sys
 from pathlib import Path
 from urllib.error import URLError
 spec = importlib.util.spec_from_file_location("agent_funnel", {str(ROOT / "scripts/agent_funnel.py")!r})
@@ -433,9 +436,19 @@ def open_schema(url, timeout):
         raise URLError("DNS propagation pending")
     return io.BytesIO(json.dumps({SCHEMA!r}).encode())
 module.HTTP.open = open_schema
-module.main()
+if os.environ.get("SHIM_SUPERVISOR_PID"):
+    Path(os.environ["SHIM_SUPERVISOR_PID"]).write_text(str(os.getpid()))
+module.main(int(sys.argv[2]) if len(sys.argv) > 1 else None,
+            session_timeout=float(os.environ.get("SHIM_SESSION_TIMEOUT", module.SESSION_MAX_SECONDS)))
 '''
-    process = subprocess.Popen([sys.executable, "-c", runner], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+@pytest.mark.parametrize("stop_signal", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+@pytest.mark.parametrize("stage", ["published", "verifying"])
+def test_supervisor_signal_releases_foreground_and_api(session, monkeypatch, supervisor_runner, stop_signal, stage):
+    monkeypatch.setenv("SHIM_MODE", "hold" if stage == "published" else "hold-verifying")
+    original = json.loads(session["state"].read_text())
+    process = subprocess.Popen([sys.executable, "-c", supervisor_runner], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     output = b""
     try:
         deadline = time.monotonic() + 10
@@ -467,6 +480,154 @@ module.main()
             process.communicate(timeout=3)
 
 
+@pytest.mark.parametrize("stop_signal", [
+    signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGKILL,
+    "keyboard", "supervisor", "launcher-and-supervisor", "timeout",
+])
+@pytest.mark.parametrize("stage", ["published", "verifying"])
+def test_launcher_shutdown_releases_real_supervisor_and_detached_children(
+    launcher_env, session, supervisor_runner, stop_signal, stage,
+):
+    project = launcher_env["project"]
+    (project / "scripts").mkdir()
+    (project / "scripts" / "agent_funnel.py").write_text(supervisor_runner)
+    python = Path(launcher_env["env"]["UV_PROJECT_ENVIRONMENT"]) / "bin" / "python"
+    python.unlink()
+    python.symlink_to(sys.executable)
+    tools = launcher_env["tmp"] / "tools"
+    uv = tools / "uv"
+    uv.write_text(uv.read_text().replace(
+        'name = os.path.basename(sys.argv[0])',
+        f'''if "app.agent_api_server:app" in sys.argv:
+    os.execv({str(session["tools"] / "uv")!r}, [{str(session["tools"] / "uv")!r}, *sys.argv[1:]])
+name = os.path.basename(sys.argv[0])''',
+    ))
+    (tools / "tailscale").symlink_to(session["tools"] / "tailscale")
+    env = os.environ.copy()
+    env.update(launcher_env["env"])
+    env.update(FAKE_SERVER_MODE="block", SHIM_MODE="hold" if stage == "published" else "hold-verifying")
+    supervisor_pid = launcher_env["tmp"] / "supervisor.pid"
+    env["SHIM_SUPERVISOR_PID"] = str(supervisor_pid)
+    if stop_signal == "timeout":
+        env["SHIM_SESSION_TIMEOUT"] = "3"
+    original = json.loads(session["state"].read_text())
+    master, slave = pty.openpty()
+    terminal = termios.tcgetattr(slave)
+    terminal[3] &= ~(termios.ECHO | termios.ECHONL)
+    termios.tcsetattr(slave, termios.TCSANOW, terminal)
+    process = subprocess.Popen(
+        ["/bin/bash", str(project / "run.sh")], cwd=launcher_env["caller"], env=env,
+        stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+        preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0),
+    )
+    os.close(slave)
+    output = b""
+    try:
+        deadline = time.monotonic() + 10
+        while b"[s/N]" not in output and time.monotonic() < deadline:
+            if select.select([process.stdout], [], [], 0.1)[0]:
+                output += os.read(process.stdout.fileno(), 4096)
+        assert b"[s/N]" in output
+        assert session["calls"]() == []
+        os.write(master, b"s\n")
+        expected = b"API de agentes publicada:" if stage == "published" else b"Verificando HTTPS"
+        while expected not in output and time.monotonic() < deadline:
+            if select.select([process.stdout], [], [], 0.1)[0]:
+                chunk = os.read(process.stdout.fileno(), 4096)
+                assert chunk, output.decode()
+                output += chunk
+        assert expected in output
+        while "owned" not in json.loads(session["state"].read_text()).get("Foreground", {}) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert "owned" in json.loads(session["state"].read_text())["Foreground"]
+        if stop_signal in ("supervisor", "launcher-and-supervisor"):
+            if stop_signal == "launcher-and-supervisor":
+                os.killpg(process.pid, signal.SIGKILL)
+            os.kill(int(supervisor_pid.read_text()), signal.SIGKILL)
+        elif stop_signal == "timeout":
+            pass
+        elif stop_signal == "keyboard":
+            os.write(master, b"\x03")
+        else:
+            os.killpg(process.pid, stop_signal)
+        if stop_signal not in ("supervisor", "timeout"):
+            code = process.wait(timeout=10)
+            if stop_signal in (signal.SIGKILL, "launcher-and-supervisor"):
+                expected_code = -signal.SIGKILL
+            else:
+                expected_code = 128 + (signal.SIGINT if stop_signal == "keyboard" else stop_signal)
+            assert code == expected_code
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if json.loads(session["state"].read_text()) == original and not session["ready"].exists():
+                break
+            time.sleep(0.05)
+        assert json.loads(session["state"].read_text()) == original
+        assert not session["ready"].exists()
+        if stop_signal in ("supervisor", "timeout"):
+            assert process.poll() is None
+            time.sleep(0.5)
+            assert json.loads(session["state"].read_text()) == original
+            assert not session["ready"].exists()
+        for call in session["calls"]():
+            if call["name"] == "uv" or call["args"][:2] == ["funnel", "--https=443"]:
+                assert not process_is_running(call["pid"])
+        assert not any("scripts/agent_funnel.py" in call["args"] for call in command_log(launcher_env))
+    finally:
+        os.close(master)
+        if process.poll() is None:
+            process.send_signal(signal.SIGTERM)
+            process.wait(timeout=10)
+        for pid_file in (launcher_env["pid"], launcher_env["worker_pid"]):
+            if pid_file.exists() and process_is_running(int(pid_file.read_text())):
+                os.killpg(int(launcher_env["pid"].read_text()), signal.SIGTERM)
+        process.stdout.close()
+        process.stderr.close()
+
+
+def test_supervisor_requires_launcher_identity_before_starting_any_process(session):
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/agent_funnel.py")],
+        capture_output=True, text=True, timeout=5,
+    )
+    assert result.returncode == 2
+    assert "--launcher-pid" in result.stderr
+    assert session["calls"]() == []
+
+
+def test_lost_launcher_prevents_api_start(session):
+    with pytest.raises(SystemExit) as error:
+        funnel.main(launcher_pid=-1)
+    assert error.value.code == 0
+    assert session["calls"]() == []
+
+
+@pytest.mark.parametrize("child", ["api", "funnel"])
+def test_repeated_stop_signals_during_spawn_do_not_lose_the_child(session, monkeypatch, child):
+    handlers = {}
+    monkeypatch.setattr(funnel.signal, "signal", lambda sig, handler: handlers.update({sig: handler}))
+    original_popen = subprocess.Popen
+    children = []
+
+    def spawn(args, **kwargs):
+        process = original_popen(args, **kwargs)
+        if kwargs.get("start_new_session"):
+            children.append(process)
+            if (child == "api" and args[0] == "uv") or (child == "funnel" and args[1] == "funnel"):
+                handlers[signal.SIGTERM](signal.SIGTERM, None)
+                handlers[signal.SIGINT](signal.SIGINT, None)
+        return process
+
+    monkeypatch.setattr(funnel.subprocess, "Popen", spawn)
+    with pytest.raises(SystemExit) as error:
+        funnel.main()
+    assert error.value.code == 0
+    assert len(children) == (1 if child == "api" else 2)
+    assert all(process.poll() is not None for process in children)
+    assert not session["ready"].exists()
+    assert not json.loads(session["state"].read_text()).get("Foreground")
+
+
 class ControlledClock:
     def __init__(self):
         self.now = 0
@@ -474,6 +635,9 @@ class ControlledClock:
         self.after_sleep = lambda: None
 
     def monotonic(self):
+        return self.now
+
+    def time(self):
         return self.now
 
     def sleep(self, seconds):
@@ -511,7 +675,7 @@ def public_wait(monkeypatch):
 
 
 def verify_public(public_wait):
-    return funnel.wait_public("synthetic-cli", public_wait["api"], public_wait["process"], {}, HOSTNAME, SCHEMA)
+    return funnel.wait_public("synthetic-cli", public_wait["api"], public_wait["process"], {}, HOSTNAME, SCHEMA, lambda: None)
 
 
 def test_https_can_succeed_near_end_of_ten_minute_dns_window(public_wait, monkeypatch, capsys):
@@ -570,7 +734,7 @@ def test_timeout_notifies_failure_and_cleans_up_while_local_app_remains(session,
     assert "No se publica la API" in output.err
     assert "en 10 minutos" in output.err
     assert "API de agentes publicada:" not in output.out
-    assert "local sigue disponible" in output.out
+    assert "API de agentes y Funnel detenidos" in output.out
     assert not session["ready"].exists()
     assert json.loads(session["state"].read_text()) == original_state
 
