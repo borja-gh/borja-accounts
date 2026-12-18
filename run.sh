@@ -99,14 +99,17 @@ if [ -t 0 ]; then
   if IFS= read -r funnel_answer; then
     case "$funnel_answer" in
       s|S|si|sí|SI|SÍ|y|Y|yes|YES)
-        funnel_owner_dir=$(mktemp -d "${TMPDIR:-/tmp}/accounts-funnel-owner.XXXXXX")
-        mkfifo "$funnel_owner_dir/owner"
-        # Only the launcher holds the writer; EOF revokes publication even after SIGKILL.
-        exec 3<> "$funnel_owner_dir/owner"
-        set -m
-        "$UV_PROJECT_ENVIRONMENT/bin/python" scripts/agent_funnel.py --launcher-pid "$$" < "$funnel_owner_dir/owner" 3>&- &
-        funnel_pid=$!
-        set +m
+        if [ "$(uname -s)" != Darwin ] || ! command -v brew >/dev/null 2>&1 ||
+          "$UV_PROJECT_ENVIRONMENT/bin/python" scripts/agent_funnel.py --prepare-homebrew; then
+          funnel_owner_dir=$(mktemp -d "${TMPDIR:-/tmp}/accounts-funnel-owner.XXXXXX")
+          mkfifo "$funnel_owner_dir/owner"
+          # Only the launcher holds the writer; EOF revokes publication even after SIGKILL.
+          exec 3<> "$funnel_owner_dir/owner"
+          set -m
+          "$UV_PROJECT_ENVIRONMENT/bin/python" scripts/agent_funnel.py --launcher-pid "$$" < "$funnel_owner_dir/owner" 3>&- &
+          funnel_pid=$!
+          set +m
+        fi
         ;;
     esac
   else

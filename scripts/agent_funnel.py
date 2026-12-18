@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import pwd
 import re
 import select
 import shutil
@@ -52,6 +53,53 @@ def check_cli(cli):
         raise ValueError("Se requiere Tailscale 1.52 o posterior para Funnel en primer plano.")
     if sys.platform == "darwin" and "/Contents/MacOS/" in str(Path(cli).resolve()):
         raise ValueError("Usa la CLI de la variante open source de Tailscale para macOS.")
+
+
+def prepare_homebrew():
+    brew = shutil.which("brew")
+    cli = shutil.which("tailscale")
+    if not brew or not cli:
+        return
+    prefix = subprocess.run(
+        [brew, "--prefix", "--installed", "tailscale"], stdin=subprocess.DEVNULL,
+        capture_output=True, text=True, timeout=5,
+    )
+    if prefix.returncode or (Path(prefix.stdout.strip()) / "bin" / "tailscale").resolve() != Path(cli).resolve():
+        return
+
+    check_cli(cli)
+    try:
+        status = cli_json(cli, "status")
+    except subprocess.CalledProcessError as error:
+        if "failed to connect to local Tailscale service" not in error.stderr:
+            raise
+        print("El servicio Tailscale está parado. Arrancando con sudo brew services start tailscale.", flush=True)
+        subprocess.run(["sudo", brew, "services", "start", "tailscale"], check=True)
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                status = cli_json(cli, "status")
+            except subprocess.CalledProcessError as error:
+                if "failed to connect to local Tailscale service" not in error.stderr or time.monotonic() >= deadline:
+                    raise
+            else:
+                if status.get("BackendState") not in {"NoState", "Starting"} or time.monotonic() >= deadline:
+                    break
+            time.sleep(0.25)
+
+    if status.get("BackendState") in {"Stopped", "NeedsLogin"}:
+        print("Conectando el nodo con sudo tailscale up. Si aparece un enlace, completa el inicio de sesión.", flush=True)
+        subprocess.run(["sudo", cli, "up", "--timeout=2m"], check=True)
+        status = cli_json(cli, "status")
+
+    check_node(status)
+    prefs = subprocess.run(
+        [cli, "debug", "prefs"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5, check=True,
+    )
+    username = pwd.getpwuid(os.getuid()).pw_name
+    if json.loads(prefs.stdout).get("OperatorUser") != username:
+        print(f"Configurando {username} como operador de Tailscale con sudo.", flush=True)
+        subprocess.run(["sudo", cli, "set", f"--operator={username}"], check=True)
 
 
 def configs(config):
@@ -320,9 +368,16 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--launcher-pid", type=int)
     mode.add_argument("--watch-group", type=int, help=argparse.SUPPRESS)
+    mode.add_argument("--prepare-homebrew", action="store_true")
     parser.add_argument("--lifetime", type=float, default=SESSION_MAX_SECONDS, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.watch_group is not None:
         watch_group(args.watch_group, args.lifetime)
+    elif args.prepare_homebrew:
+        try:
+            prepare_homebrew()
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            detail = getattr(error, "stderr", None) or str(error)
+            sys.exit(f"No se publica la API: {detail.strip()}\nEl panel local sigue disponible.")
     else:
         main(args.launcher_pid)

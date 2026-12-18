@@ -65,6 +65,9 @@ if name == "uname":
     print("Darwin")
     sys.exit(0)
 
+if name == "python" and args[-1:] == ["--prepare-homebrew"]:
+    sys.exit(int(os.environ["FAKE_PREPARE_EXIT"]))
+
 if name == "python" or (name == "uv" and args[:2] == ["run", "--frozen"]):
     if name == "python" and os.environ.get("FAKE_FUNNEL_EXIT"):
         sys.exit(int(os.environ["FAKE_FUNNEL_EXIT"]))
@@ -267,15 +270,22 @@ def test_stop_signal_stops_and_waits_for_server_child(launcher_env, stop_signal,
             process.wait(timeout=3)
 
 
-@pytest.mark.parametrize("answer, publishes, helper_failure", [
-    (b"\n", False, False), (b"n\n", False, False), (b"\x04", False, False),
-    (b"s\n", True, False), (b"s\n", False, True),
+@pytest.mark.parametrize("answer, publishes, helper_failure, prepare_exit", [
+    (b"\n", False, False, None), (b"n\n", False, False, None), (b"\x04", False, False, None),
+    (b"s\n", True, False, None), (b"s\n", False, True, None),
+    (b"\n", False, False, "0"), (b"s\n", True, False, "0"), (b"s\n", False, False, "1"),
 ])
-def test_funnel_requires_explicit_tty_opt_in_and_is_cleaned_up(launcher_env, answer, publishes, helper_failure):
+def test_funnel_requires_explicit_tty_opt_in_and_is_cleaned_up(
+    launcher_env, answer, publishes, helper_failure, prepare_exit,
+):
     env = launcher_env["env"].copy()
     env["FAKE_SERVER_MODE"] = "block"
     if helper_failure:
         env["FAKE_FUNNEL_EXIT"] = "77"
+    if prepare_exit is not None:
+        env["FAKE_PREPARE_EXIT"] = prepare_exit
+        bin_dir = Path(env["PATH"])
+        (bin_dir / "brew").symlink_to(bin_dir / "node")
     master, slave = pty.openpty()
     process = subprocess.Popen(
         ["/bin/bash", str(launcher_env["project"] / "run.sh")],
@@ -305,7 +315,11 @@ def test_funnel_requires_explicit_tty_opt_in_and_is_cleaned_up(launcher_env, ans
                 break
             time.sleep(0.05)
         assert helper_pid.exists() == publishes
-        assert any("scripts/agent_funnel.py" in call["args"] for call in command_log(launcher_env)) == (publishes or helper_failure)
+        helper_calls = [call["args"][1] for call in command_log(launcher_env) if "scripts/agent_funnel.py" in call["args"]]
+        expected = ["--prepare-homebrew"] if prepare_exit is not None and answer == b"s\n" else []
+        if publishes or helper_failure:
+            expected.append("--launcher-pid")
+        assert helper_calls == expected
         assert process.poll() is None
         os.kill(process.pid, signal.SIGTERM)
         rest, stderr = process.communicate(timeout=10)

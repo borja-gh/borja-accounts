@@ -39,6 +39,52 @@ def node_status():
     }
 
 
+@pytest.mark.parametrize(("backend", "operator", "actions"), [
+    ("Running", True, []),
+    ("Running", False, ["set"]),
+    ("Stopped", False, ["up", "set"]),
+    ("NeedsLogin", False, ["up", "set"]),
+    (None, False, ["services", "up", "set"]),
+])
+def test_homebrew_preparation_runs_only_required_sudo_commands(tmp_path, monkeypatch, backend, operator, actions):
+    brew = str(tmp_path / "bin" / "brew")
+    cli = str(tmp_path / "bin" / "tailscale")
+    username = funnel.pwd.getpwuid(os.getuid()).pw_name
+    privileged = []
+    status = node_status()
+    status["BackendState"] = backend
+
+    def run(args, **_):
+        if args == [brew, "--prefix", "--installed", "tailscale"]:
+            return subprocess.CompletedProcess(args, 0, str(tmp_path))
+        if args == [cli, "version"]:
+            return subprocess.CompletedProcess(args, 0, "1.106.6")
+        if args == [cli, "status", "--json"]:
+            if status["BackendState"] is None:
+                raise subprocess.CalledProcessError(
+                    1, args, stderr="failed to connect to local Tailscale service; is Tailscale running?",
+                )
+            return subprocess.CompletedProcess(args, 0, json.dumps(status))
+        if args == [cli, "debug", "prefs"]:
+            return subprocess.CompletedProcess(args, 0, json.dumps({"OperatorUser": username if operator else ""}))
+        privileged.append(args)
+        if args == ["sudo", brew, "services", "start", "tailscale"]:
+            status["BackendState"] = "NeedsLogin"
+        elif args == ["sudo", cli, "up", "--timeout=2m"]:
+            status["BackendState"] = "Running"
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(funnel.shutil, "which", {"brew": brew, "tailscale": cli}.get)
+    monkeypatch.setattr(funnel.subprocess, "run", run)
+    funnel.prepare_homebrew()
+    expected = {
+        "services": ["sudo", brew, "services", "start", "tailscale"],
+        "up": ["sudo", cli, "up", "--timeout=2m"],
+        "set": ["sudo", cli, "set", f"--operator={username}"],
+    }
+    assert privileged == [expected[action] for action in actions]
+
+
 @pytest.mark.parametrize("ports", ["443", "80,443,8443", "440-450", "443-443", "0-65535", "80%2C443%2C8443"])
 @pytest.mark.parametrize("representation", ["CapMap", "Capabilities", "both"])
 def test_funnel_port_lists_and_ranges_accept_443_in_both_representations(ports, representation):
