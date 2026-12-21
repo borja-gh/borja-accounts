@@ -118,6 +118,7 @@ export interface Movement {
   Saldo: number;
   _idx: number | null;
   _etag?: string | null;
+  _linkedTransfer?: boolean;
 }
 
 export interface AddMovementRequest {
@@ -130,10 +131,10 @@ export interface AddMovementRequest {
 
 export interface EditMovementRequest {
   idx: number;
-  tipo: string;
-  concepto: string;
-  total: number;
-  fecha: string;
+  tipo?: string;
+  concepto?: string;
+  total?: number;
+  fecha?: string;
   subconcepto?: string | null;
 }
 

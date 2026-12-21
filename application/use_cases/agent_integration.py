@@ -141,18 +141,9 @@ class AgentIntegration:
                     "total": movement.amount, "fecha": movement.occurred_at, **self._data(patch), "idx": idx}
             EditMovementUseCase(self.repository, self.ledger).execute(account_id, data)
             self._validate_amounts(account_id)
-            self._validate_refunds(account_id)
             self.tokens.audit(token_id, account_id, movement.id, "update", patch.keys())
             return {"id": str(movement.id), "version": self.tokens.version(movement.id)}
 
     def _validate_amounts(self, account_id):
         if any(not math.isfinite(m.amount) or not math.isfinite(m.balance) for m in self.repository.load(account_id)):
             raise AgentAPIError(422, "amount_overflow", "El importe provoca un desbordamiento del ledger; reduce la cantidad.")
-
-    def _validate_refunds(self, account_id):
-        movements = self.repository.load(account_id)
-        account = self.repository.get_account(account_id)
-        for movement in movements:
-            if movement.type == "Devolución":
-                self.ledger.validate_type_and_concept(account.kind, movements, movement.type,
-                                                     movement.concept, movement.subconcept, exclude_id=movement.id)

@@ -9,13 +9,14 @@ import { ApuestasBody } from './ApuestasBody';
 interface Props {
   account: AccountId;
   filter: RangeFilter;
+  reloadToken: number;
   onDataChanged: () => void;
 }
 
 // El filtro de rango se gestiona en CashAccountView y es independiente de
 // los rangos de los demás paneles.
-export function ApuestasSection({ account, filter, onDataChanged }: Props) {
-  const { report, reload } = useRangeReport((f) => fetchApuestas(account, f), filter, [account]);
+export function ApuestasSection({ account, filter, reloadToken, onDataChanged }: Props) {
+  const { report } = useRangeReport((f) => fetchApuestas(account, f), filter, [account, reloadToken]);
   const [closing, setClosing] = useState<ClosePositionRequest | null>(null);
 
   if (!report) return null;
@@ -28,10 +29,7 @@ export function ApuestasSection({ account, filter, onDataChanged }: Props) {
         account={account}
         request={closing}
         onClose={() => setClosing(null)}
-        onSaved={() => {
-          reload();
-          onDataChanged();
-        }}
+        onSaved={onDataChanged}
       />
     </div>
   );

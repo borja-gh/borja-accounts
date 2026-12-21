@@ -255,6 +255,7 @@ def get_data(cuenta: str, include_identity: bool = False):
     return rows
 
 
+            row["_linkedTransfer"] = m.transfer_link_id is not None
 @app.get("/api/kpis/consolidated")
 def get_consolidated_kpis(period: str = "mes", range: str | None = None, currency: str = "EUR"):
     result, err = _run(GetConsolidatedKPIsUseCase(repository, market_data).execute, currency, period, _reference_now(), range)

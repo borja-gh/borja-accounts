@@ -41,8 +41,7 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
   const [gastosYearRange, setGastosYearRange] = useState<RangeFilter>({ type: 'all' });
   const activeGastosRange = gastosAggregation === 'año' ? gastosYearRange : gastosRange;
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-  const [budgetReloadToken, setBudgetReloadToken] = useState(0);
-  const [expenseEvolutionReloadToken, setExpenseEvolutionReloadToken] = useState(0);
+  const [reportReloadToken, setReportReloadToken] = useState(0);
   const { kpi, reload: reloadKpis } = useAccountKpis(account.id, period);
   const { data, reload: reloadData } = useAccountData(account.id);
   const { report: saldoReport, reload: reloadSaldo } = useRangeReport(
@@ -71,8 +70,7 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
     reloadMensual();
     reloadGastosRanking();
     reloadGastosMesActual();
-    setExpenseEvolutionReloadToken((value) => value + 1);
-    setBudgetReloadToken((value) => value + 1);
+    setReportReloadToken((value) => value + 1);
     onDataChanged();
   }
 
@@ -113,7 +111,7 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
       {visiblePanels.has('cash_budget') && (
         <>
           <SectionHeading title="Presupuesto" />
-          <CashBudgetSection account={account.id} currency={account.currency} reloadToken={budgetReloadToken} />
+          <CashBudgetSection account={account.id} currency={account.currency} reloadToken={reportReloadToken} />
         </>
       )}
 
@@ -192,7 +190,7 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
                 currency={account.currency}
                 theme={account.theme}
                 movements={data ?? []}
-                reloadToken={expenseEvolutionReloadToken}
+                reloadToken={reportReloadToken}
               />
             )}
           </div>
@@ -203,7 +201,7 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
         <>
           <SectionHeading title="Apuestas" />
           {data && <div className="filter-row"><RangeFilterBar data={data} filter={apuestasRange} onChange={setApuestasRange} /></div>}
-          <ApuestasSection account={account.id} filter={apuestasRange} onDataChanged={refreshAll} />
+          <ApuestasSection account={account.id} filter={apuestasRange} reloadToken={reportReloadToken} onDataChanged={refreshAll} />
         </>
       )}
 

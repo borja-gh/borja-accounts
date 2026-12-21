@@ -9,6 +9,7 @@ from domain.exceptions import (
     AlreadyClosedBetError,
     EmptyConceptError,
     InvalidMovementTypeError,
+    InvalidTransferError,
     MissingSourceMovementError,
 )
 from domain.value_objects import AccountKind, TIPOS_POR_KIND, TIPOS_POSITIVOS
@@ -57,20 +58,34 @@ class LedgerService:
             raise InvalidMovementTypeError(f"Tipo '{tipo}' no válido para esta cuenta")
         if not concepto:
             raise EmptyConceptError("El concepto no puede estar vacío")
-
         check = movements if exclude_id is None else [m for m in movements if m.id != exclude_id]
 
-        if tipo == "Devolución":
-            if not any(
-                m.type == "Gasto" and m.concept == concepto
-                and (subconcepto is None or m.subconcept == subconcepto)
-                for m in check
-            ):
-                raise MissingSourceMovementError(f"No existe 'Gasto' con concepto '{concepto}'")
-        elif tipo in ("Inversión_r", "Apuestas_r"):
+        if tipo in ("Inversión_r", "Apuestas_r"):
             tipo_origen = "Inversión" if tipo == "Inversión_r" else "Apuestas"
             key_matches = lambda m: m.concept == concepto and (tipo != "Apuestas_r" or m.subconcept == subconcepto)
             if not any(m.type == tipo_origen and key_matches(m) for m in check):
                 raise MissingSourceMovementError(f"No existe '{tipo_origen}' con concepto '{concepto}'")
             if tipo == "Apuestas_r" and any(m.type == "Apuestas_r" and key_matches(m) for m in check):
                 raise AlreadyClosedBetError(f"La apuesta '{concepto}' ya tiene retorno registrado")
+
+    def validate_edit(self, kind: AccountKind, movements: list[Movement], original: Movement, edited: Movement) -> None:
+        if edited.type != original.type and (
+            original.transfer_link_id is not None or "Transferencia" in (original.type, edited.type)
+        ):
+            raise InvalidTransferError("Las transferencias no se pueden reclasificar")
+
+        self.validate_type_and_concept(
+            kind, movements, edited.type, edited.concept, edited.subconcept, exclude_id=original.id,
+        )
+        if original.type in ("Apuestas", "Inversión"):
+            def matches(m: Movement) -> bool:
+                return m.concept == original.concept and (
+                    original.type != "Apuestas" or m.subconcept == original.subconcept
+                )
+
+            if edited.type == original.type and matches(edited):
+                return
+            if any(m.type == original.type + "_r" and matches(m) for m in movements) and not any(
+                m.id != original.id and m.type == original.type and matches(m) for m in movements
+            ):
+                raise MissingSourceMovementError(f"La edición dejaría un retorno de '{original.concept}' sin su movimiento de origen")

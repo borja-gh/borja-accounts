@@ -64,7 +64,7 @@ export function candidatesForTipo(data: Movement[], tipo: string, excludeIdx: nu
     return conceptStats(persisted.filter((r) => r.Tipo === 'Inversión' && abiertas.has(r.Concepto)));
   }
   if (tipo === 'Devolución') {
-    return conceptStats(data.filter((r) => r.Tipo === 'Gasto'));
+    return conceptStats(data.filter((r) => (r.Tipo === 'Gasto' || r.Tipo === 'Devolución') && r._idx !== excludeIdx));
   }
   return conceptStats(data.filter((r) => r.Tipo === tipo));
 }
@@ -73,17 +73,18 @@ export function candidatesForSubconcept(
   data: Movement[], concepto: string, excludeIdx: number | null, tipo: string,
 ): ConceptStat[] {
   if (!concepto.trim()) return [];
-  const sourceType = tipo === 'Apuestas_r' ? 'Apuestas' : tipo === 'Devolución' ? 'Gasto' : tipo;
-  let source = data.filter((movement) => movement.Tipo === sourceType && movement.Concepto === concepto.trim());
+  const sourceType = tipo === 'Apuestas_r' ? 'Apuestas' : tipo;
+  let source = data.filter((movement) =>
+    (movement.Tipo === sourceType || (tipo === 'Devolución' && movement.Tipo === 'Gasto'))
+    && movement.Concepto === concepto.trim() && (excludeIdx == null || movement._idx !== excludeIdx),
+  );
   if (tipo === 'Apuestas_r') {
     const positionKey = (r: Movement) => `${r.Concepto}\u0000${r.Subconcepto ?? ''}`;
     const casadas = new Set(data.filter((r) => r.Tipo === 'Apuestas_r' && r._idx !== excludeIdx).map(positionKey));
     source = source.filter((movement) => !casadas.has(positionKey(movement)));
   }
-  return conceptStats(source.filter((movement) =>
-    movement.Subconcepto?.trim()
-    && (sourceType !== tipo || excludeIdx == null || movement._idx !== excludeIdx),
-  ).map((movement) => ({ ...movement, Concepto: movement.Subconcepto! })));
+  return conceptStats(source.filter((movement) => movement.Subconcepto?.trim())
+    .map((movement) => ({ ...movement, Concepto: movement.Subconcepto! })));
 }
 
 export function subconceptCandidatesForSearch(data: Movement[], searchTipo: string, searchConcepto: string): ConceptStat[] {

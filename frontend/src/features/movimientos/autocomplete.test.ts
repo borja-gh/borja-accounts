@@ -32,6 +32,12 @@ describe('candidatesForSubconcept', () => {
       .toEqual(['Artista A', 'Artista B']);
   });
 
+  it('sugiere conceptos y subconceptos de devoluciones sin gasto original', () => {
+    const refunds = [...rows, { ...rows[0], _idx: 6, Tipo: 'Devolución', Concepto: 'Coche', Subconcepto: 'Seguro' }];
+    expect(candidatesForTipo(refunds, 'Devolución', null).map(({ concepto }) => concepto)).toContain('Coche');
+    expect(candidatesForSubconcept(refunds, 'Coche', null, 'Devolución').map(({ concepto }) => concepto)).toEqual(['Seguro']);
+  });
+
   it('empareja apuestas y cobros por concepto y subconcepto', () => {
     const bets: Movement[] = [
       { Fecha: '2026-01-01', Tipo: 'Apuestas', Concepto: 'B365', Subconcepto: '1', Total: 50, Saldo: 50, _idx: 0 },

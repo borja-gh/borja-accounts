@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { editMovement } from '../../api/client';
 import type { AccountId, AccountKind, Movement } from '../../api/types';
 import { TIPOS_POR_KIND, displayTipo } from '../../domain/tipos';
@@ -21,6 +21,7 @@ interface Props {
 
 export function EditMovementModal({ row, account, kind, currency, data, onClose, onSaved }: Props) {
   const idx = row?._idx ?? null;
+  const typeId = useId();
   const [tipo, setTipo] = useState('');
   const [concepto, setConcepto] = useState('');
   const [subconcepto, setSubconcepto] = useState('');
@@ -33,7 +34,7 @@ export function EditMovementModal({ row, account, kind, currency, data, onClose,
       setTipo(row.Tipo);
       setConcepto(row.Concepto);
       setSubconcepto(row.Subconcepto ?? '');
-      setTotal(Number(row.Total).toFixed(2));
+      setTotal(String(row.Total));
       setFecha(localDateTimeInputValue(row.Fecha));
     }
   }, [row]);
@@ -47,9 +48,14 @@ export function EditMovementModal({ row, account, kind, currency, data, onClose,
     return () => document.removeEventListener('keydown', onKey);
   }, [idx, onClose]);
 
-  if (idx == null || !row) return null;
+  if (idx == null || !row || row.Tipo === 'Saldo Inicial') return null;
+
+  const allowedTypes = row._linkedTransfer || row.Tipo === 'Transferencia'
+    ? [row.Tipo]
+    : TIPOS_POR_KIND[kind].filter((type) => type !== 'Transferencia');
 
   async function handleSubmit() {
+    if (!row || idx == null) return;
     const trimmedConcepto = concepto.trim();
     if (!trimmedConcepto) {
       showToast('Introduce un concepto', 'err');
@@ -66,9 +72,13 @@ export function EditMovementModal({ row, account, kind, currency, data, onClose,
     }
     try {
       const body = await editMovement(account, {
-        idx: idx as number, tipo, concepto: trimmedConcepto, total: totalNum, fecha,
-        subconcepto: subconcepto.trim() || null,
-      }, row?._etag);
+        idx,
+        tipo,
+        ...(concepto !== row.Concepto && { concepto: trimmedConcepto }),
+        ...(subconcepto !== (row.Subconcepto ?? '') && { subconcepto: subconcepto.trim() || null }),
+        ...(total !== String(row.Total) && { total: totalNum }),
+        ...(fecha !== localDateTimeInputValue(row.Fecha) && { fecha }),
+      }, row._etag);
       if (!body.ok) {
         showToast(body.error || 'Error al editar', 'err');
         return;
@@ -90,9 +100,9 @@ export function EditMovementModal({ row, account, kind, currency, data, onClose,
           <DateTimeField className="date-input" value={fecha} onChange={setFecha} />
         </div>
         <div className="fg">
-          <label>Tipo</label>
-          <select value={tipo} onChange={(e) => setTipo(e.target.value)}>
-            {TIPOS_POR_KIND[kind].map((t) => (
+          <label htmlFor={typeId}>Tipo</label>
+          <select id={typeId} value={tipo} disabled={allowedTypes.length === 1} onChange={(e) => setTipo(e.target.value)}>
+            {allowedTypes.map((t) => (
               <option key={t} value={t}>
                 {displayTipo(t)}
               </option>

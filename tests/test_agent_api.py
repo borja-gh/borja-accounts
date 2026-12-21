@@ -254,16 +254,19 @@ def test_finite_input_cannot_overflow_ledger(api):
     assert len(repository.load("cash")) == 1
 
 
-def test_refund_rules_and_rollback(api):
+def test_refunds_need_no_source_and_keep_their_own_concept(api):
     client, repository, _ = api
-    assert create(client, type="Devolución").status_code == 400
-    movement = create(client).json()
+    refund = create(client, type="Devolución", concept="Coche", subconcept="Seguro", amount=15)
+    assert refund.status_code == 201
+    movement = create(client, "source").json()
     assert create(client, "refund", type="Devolución").status_code == 201
     path = "/api/v1/accounts/cash/movements/" + movement["id"]
     current = client.get(path)
-    assert client.patch(path, headers={"If-Match": current.headers["etag"]}, json={"concept": "No source"}).status_code == 400
-    assert client.get(path).json() == current.json()
-    assert len(repository.load("cash")) == 2
+    assert client.patch(path, headers={"If-Match": current.headers["etag"]}, json={"type": "Devolución"}).status_code == 200
+    expenses = client.get("/api/v1/accounts/cash/expenses").json()
+    assert expenses["total"] == -35
+    assert {"concept": "Coche", "net_expense": -15} in expenses["concepts"]
+    assert len(repository.load("cash")) == 3
 
 
 @pytest.mark.parametrize("data", [

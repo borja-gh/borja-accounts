@@ -205,6 +205,8 @@ Cuatro tarjetas. El **PeriodSelector** (esquina del hero: **Mes** / **Trimestre*
 
 Las devoluciones reducen el gasto de su propia fecha, concepto y subconcepto; no se reasignan al mes original. Una devolución sin subconcepto se agrupa en **Otros**. La misma regla se aplica a los KPIs, presupuestos, rankings, comparativas, histogramas y series temporales. Los movimientos conservan su tipo e importe originales. La suma de los netos mensuales coincide con el neto del intervalo completo.
 
+El gasto original puede estar fuera del historial registrado. Una **Devolución** se puede añadir directamente o reclasificar desde **Editar movimiento** y puede dejar negativo el gasto neto de su concepto y subconcepto.
+
 Cada KPI de ingresos/gastos/balance muestra un delta `↑ +X vs ant.` comparando con el período equivalente anterior. Para gastos la lógica se invierte: bajar es positivo.
 
 Si el gasto del mes calendario actual va por encima (o por debajo) de la media de los 3 meses anteriores con datos, aparece un aviso suave bajo los KPIs (`GastoAlert`), en la divisa de la cuenta. La media incluye meses con gastos o devoluciones aunque su neto sea cero o negativo; si la media no es positiva, el aviso muestra importes sin porcentaje.
@@ -273,7 +275,7 @@ KPIs de resumen (lifetime, no afectados por el rango) y dos tablas: posiciones a
 
 #### Tabla de movimientos y buscador
 
-Por defecto **los últimos 20 movimientos**. Cada fila real (salvo `Saldo Inicial`) tiene **Duplicar**, **Editar** (fecha y hora, tipo, concepto, subconcepto e importe) y **Borrar** con confirmación por movimiento. Borrar una pata de transferencia elimina también su contraparte. El saldo inicial y las filas sintéticas de holdings quedan protegidos.
+Por defecto **los últimos 20 movimientos**. **Editar** permite cambiar fecha y hora, tipo, concepto, subconcepto e importe. Conserva los campos que no se modifican, incluso la precisión de la fecha. Los movimientos ordinarios se pueden reclasificar entre los tipos de su cuenta. El formulario entre cuentas crea las transferencias enlazadas. El alta de movimientos admite salidas independientes, y el tipo de cada pata y salida independiente queda fijo al editar. **Borrar** pide confirmación y elimina ambas patas si están enlazadas. El saldo inicial y las filas sintéticas de holdings quedan protegidos.
 
 Encima hay un **buscador** (tipo / concepto / subconcepto / importe exacto / fecha) contra toda la cuenta. El filtro por subconcepto aparece cuando se define un concepto existente y sus sugerencias se limitan a ese concepto. El importe exacto acepta coma o punto decimal y se combina con los demás filtros. Con búsqueda activa se muestran hasta 500 resultados; **Limpiar** vuelve a los últimos 20.
 
@@ -281,7 +283,7 @@ Clic en un concepto de la tabla filtra por ese concepto.
 
 #### Total por tipo y concepto
 
-Permite sumar un concepto con un subconcepto opcional y un intervalo de fechas. El intervalo inicial es **Siempre** hasta **Hoy**; cada fecha se puede seleccionar de forma independiente. El resultado incluye el intervalo aplicado. Para `Gasto`, se calcula el gasto neto (`Gasto` − `Devolución`) por concepto, subconcepto y fechas; **Otros** agrupa los movimientos sin subconcepto.
+Permite sumar un tipo y concepto completos con **Todos**, incluidos los movimientos sin subconcepto. Si hay subconceptos, se puede seleccionar uno o **Sin subconcepto** cuando existan movimientos sin ese dato. Cambiar de tipo o concepto restablece el detalle a **Todos** y conserva el intervalo. El intervalo inicial va de **Siempre** hasta **Hoy** y ambos extremos son inclusivos e independientes. Para `Gasto` se suma el neto con signo (`Gasto` − `Devolución`).
 
 #### Formulario: Añadir movimiento
 
@@ -289,19 +291,19 @@ A la derecha de la tabla. Autocompletado de concepto por frecuencia (prefijo, ca
 
 **Validaciones del servidor:**
 
-- `Devolución`: el concepto debe coincidir con un `Gasto` registrado.
-- `Cobro apuesta` (`Apuestas_r`): debe existir un `Apuestas` con el mismo concepto y no debe haber ya un `Cobro apuesta` con ese concepto (cada apuesta solo se puede cerrar una vez).
+- `Cobro apuesta` (`Apuestas_r`): debe existir un `Apuestas` con el mismo concepto y subconcepto. Cada par se puede liquidar una vez.
 - `Retorno inv.` (`Inversión_r`): debe existir una `Inversión` con el mismo concepto.
 
 **Autocompletado del concepto:**
 
 - `Cobro apuesta` → apuestas abiertas
-- `Devolución` → conceptos de gastos registrados
+- `Devolución` → conceptos y subconceptos de gastos y devoluciones registrados, con entrada libre
 
 #### Eliminar cuenta
 
 Botón en el hero. `DELETE /api/accounts/{cuenta}` borra la cuenta y su histórico.
 
+- La edición de un movimiento de origen debe conservar un origen compatible para su retorno.
 ---
 
 ### Vista INVESTMENT
@@ -411,7 +413,7 @@ Todas las rutas viven en `app/main.py`, que solo enruta y traduce excepciones de
 | POST | `/api/accounts` | Alta de cuenta (+ `Saldo Inicial`) |
 | PUT | `/api/accounts/{cuenta}` | Cambia el `theme` |
 | DELETE | `/api/accounts/{cuenta}` | Borra la cuenta y su histórico |
-| GET | `/api/data/{cuenta}` | Movimientos JSON (incluye `_idx` en filas reales; las sintéticas de holdings no tienen `_idx`) |
+| GET | `/api/data/{cuenta}` | Movimientos JSON con `_idx` en las filas reales y `null` en las sintéticas. `include_identity=true` incluye `_etag` y `_linkedTransfer` |
 | GET | `/api/accounts/{cuenta}/kpis` | KPIs CASH (saldo, ingresos, gastos, balance + deltas). `period=mes\|trimestre\|año\|custom` |
 | GET | `/api/kpis/consolidated` | KPIs entre cuentas en `currency=EUR\|USD`: ingresos = Nómina/Ingreso sin transferencia de cash + PnL realizado de inversión; gastos = Gasto − Devolución solo de cash; balance = ingresos − gastos. `period=mes\|trimestre\|año\|custom` con periodos naturales (trimestre = ene–mar, abr–jun, jul–sep, oct–dic) y `range=YYYY-MM:YYYY-MM`. Convierte cada divisa con un único tipo de cambio al contado. Conserva los deltas frente al anterior y añade `historicalAverage` (o `null` sin histórico), con `periods`, `fromYm`, `toYm` inclusivos, medias `ingresos`, `gastos`, `balance` y sus respectivos deltas `{diff}` calculados como valor del periodo mostrado menos media |
 | GET | `/api/fx` | Tipo de cambio al contado `base`→`quote` (EUR/USD, yfinance). El usuario confirma |
@@ -437,7 +439,7 @@ Todas las rutas viven en `app/main.py`, que solo enruta y traduce excepciones de
 | POST | `/api/accounts/{cuenta}/portfolio-holdings/refresh-prices` | Refresca `current_price_usd` de holdings abiertas (yfinance) |
 | GET | `/api/accounts/{cuenta}/apuestas` | Abiertas + historial cerrado |
 | POST | `/api/movimiento/{cuenta}` | Añade un movimiento, devuelve el saldo y señala si es el primer gasto del concepto (`conceptoNuevo`) |
-| PUT | `/api/movimiento/{cuenta}` | Edita tipo / concepto / subconcepto / total / fecha |
+| PUT | `/api/movimiento/{cuenta}` | Recibe `idx` y los campos a editar (`tipo`, `concepto`, `subconcepto`, `total`, `fecha`). Los campos omitidos se conservan. `If-Match` comprueba la identidad de la fila |
 | DELETE | `/api/movimiento/{cuenta}` | Borra el último movimiento; si es una pata de transferencia, borra la otra |
 | DELETE | `/api/movimiento/{cuenta}/{idx}` | Borra el movimiento seleccionado; si es una pata de transferencia, borra la otra |
 | POST | `/api/transferencia` | Transferencia entre cuentas (`exchangeRate` si las divisas difieren) |

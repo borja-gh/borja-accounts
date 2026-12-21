@@ -4,7 +4,7 @@ import { expenseAmount } from '../../domain/expenses';
 import { TIPOS_POR_KIND, displayTipo } from '../../domain/tipos';
 import { money } from '../../lib/format';
 import { ConceptAutocomplete } from './ConceptAutocomplete';
-import { conceptCandidatesForSearch, rankConcepts } from './autocomplete';
+import { conceptStats, rankConcepts } from './autocomplete';
 
 interface Props {
   account: AccountId;
@@ -40,32 +40,34 @@ export function MovementTotalPanel({ account, kind, currency, data }: Props) {
   const types = useMemo(() => [...new Set([...TIPOS_POR_KIND[kind], ...data.map((row) => row.Tipo)])], [data, kind]);
   const [type, setType] = useState(types[0] ?? '');
   const [concept, setConcept] = useState('');
-  const [subconcept, setSubconcept] = useState('');
+  const [subconcept, setSubconcept] = useState<string | null | undefined>();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState(localToday);
-  const subconcepts = type === 'Gasto' && concept.trim()
-    ? [...new Set(data
-      .filter((row) => (row.Tipo === 'Gasto' || row.Tipo === 'Devolución') && row.Concepto === concept.trim())
-      .map((row) => row.Subconcepto ?? null))]
-    : [];
+  const typeRows = useMemo(() => data.filter((row) =>
+    row.Tipo === type || (type === 'Gasto' && row.Tipo === 'Devolución'),
+  ), [data, type]);
+  const conceptRows = useMemo(() => typeRows.filter((row) => row.Concepto === concept.trim()), [typeRows, concept]);
+  const subconcepts = [...new Set(conceptRows.map((row) => row.Subconcepto || null))];
+  const showSubconcepts = subconcepts.some((item) => item !== null);
+  const detail = showSubconcepts && subconcept !== undefined && subconcepts.includes(subconcept) ? subconcept : undefined;
 
   useEffect(() => {
-    setType(types[0] ?? '');
+    setType(TIPOS_POR_KIND[kind][0] ?? '');
     setConcept('');
-    setSubconcept('');
+    setSubconcept(undefined);
     setFrom('');
     setTo(localToday());
   }, [account, kind]);
 
-  const total = useMemo(() => data
-    .filter((row) => (row.Tipo === type || (type === 'Gasto' && row.Tipo === 'Devolución')) && row.Concepto === concept.trim())
-    .filter((row) => type !== 'Gasto' || !subconcept || (subconcept === '__without__' ? !row.Subconcepto : row.Subconcepto === subconcept))
+  const total = conceptRows
+    .filter((row) => detail === undefined || (row.Subconcepto || null) === detail)
     .filter((row) => !from || row.Fecha.slice(0, 10) >= from)
     .filter((row) => !to || row.Fecha.slice(0, 10) <= to)
-    .reduce((sum, row) => sum + (type === 'Gasto' ? expenseAmount(row) : Number(row.Total || 0)), 0), [concept, data, from, subconcept, to, type]);
+    .reduce((sum, row) => sum + (type === 'Gasto' ? expenseAmount(row) : row.Total), 0);
 
   const action = ACTION_BY_TYPE[type] ?? displayTipo(type).toLocaleLowerCase('es');
   const hasResult = Boolean(type && concept.trim());
+  const detailLabel = detail === undefined ? '' : ` / ${detail ?? 'Sin subconcepto'}`;
   const dateRange = `desde ${from ? formatDate(from) : 'siempre'} hasta ${!to || to === localToday() ? 'hoy' : formatDate(to)}`;
 
   return (
@@ -79,7 +81,10 @@ export function MovementTotalPanel({ account, kind, currency, data }: Props) {
       <div className="movement-total-controls">
         <label>
           <span>Tipo</span>
-          <select value={type} onChange={(event) => setType(event.target.value)}>
+          <select value={type} onChange={(event) => {
+            setType(event.target.value);
+            setSubconcept(undefined);
+          }}>
             {types.map((item) => <option key={item} value={item}>{displayTipo(item)}</option>)}
           </select>
         </label>
@@ -89,18 +94,21 @@ export function MovementTotalPanel({ account, kind, currency, data }: Props) {
             value={concept}
             onChange={(value) => {
               setConcept(value);
-              setSubconcept('');
+              setSubconcept(undefined);
             }}
-            suggestions={(query) => rankConcepts(conceptCandidatesForSearch(data, type), query)}
+            suggestions={(query) => rankConcepts(conceptStats(typeRows), query)}
             placeholder="Busca un concepto…"
           />
         </label>
-        {type === 'Gasto' && <label>
+        {showSubconcepts && <label>
           <span>Subconcepto</span>
-          <select value={subconcept} onChange={(event) => setSubconcept(event.target.value)} disabled={!concept.trim()}>
+          <select value={JSON.stringify(detail) ?? ''} onChange={(event) => {
+            const value = event.target.value;
+            setSubconcept(subconcepts.find((item) => JSON.stringify(item) === value));
+          }}>
             <option value="">Todos</option>
             {subconcepts.map((item) => (
-              <option key={item ?? '__without__'} value={item ?? '__without__'}>{item ?? 'Otros'}</option>
+              <option key={JSON.stringify(item)} value={JSON.stringify(item)}>{item ?? 'Sin subconcepto'}</option>
             ))}
           </select>
         </label>}
@@ -115,7 +123,7 @@ export function MovementTotalPanel({ account, kind, currency, data }: Props) {
       </div>
       <div className="movement-total-result" aria-live="polite">
         {hasResult ? (
-          <><span>Total {action.toLocaleLowerCase('es')} en {concept.trim()} · {dateRange}</span><strong>{money(total, currency)}</strong></>
+          <><span>Total {action.toLocaleLowerCase('es')} en {concept.trim()}{detailLabel} · {dateRange}</span><strong>{money(total, currency)}</strong></>
         ) : (
           <span>Selecciona un concepto para calcular su total.</span>
         )}

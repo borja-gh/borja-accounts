@@ -101,8 +101,9 @@ lo ejecutan. Todas las respuestas de integración llevan
 
 Los tipos permitidos son `Gasto`, `Devolución`, `Ingreso` y `Nómina`,
 limitados además por el tipo de cuenta mediante `LedgerService`. El importe
-debe ser finito y mayor que cero. Una devolución requiere un gasto origen
-del mismo concepto y, cuando se indica, subconcepto.
+debe ser finito y mayor que cero. Una devolución se registra en su propia
+fecha, concepto y subconcepto, aunque el gasto de origen quede fuera del
+historial de la cuenta.
 
 La clave idempotente se aísla por token y cuenta. Repetirla con el mismo
 cuerpo normalizado devuelve el recibo original, sin otra escritura ni
@@ -115,7 +116,6 @@ comillas. Admite cualquier subconjunto no vacío de `type`, `concept`,
 `subconcept`, `amount` y `occurred_at`. `subconcept: null` lo elimina;
 otros campos no aceptan `null`. No admite `recurrent`: el campo fue retirado
 del producto y cualquier clave extra devuelve `422`.
-La edición no puede dejar devoluciones sin su gasto origen.
 
 El resultado de ambas escrituras es `{id, version}` con cabecera `ETag`.
 No devuelve saldo ni propiedades del movimiento que requieran lectura.
