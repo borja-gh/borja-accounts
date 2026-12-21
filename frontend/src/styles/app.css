@@ -476,6 +476,7 @@
     .expense-evolution-controls select { width: 100%; min-width: 0; }
     .expense-evolution-copy { color: var(--muted); font-size: 12px; margin: 0 0 16px; }
     .chart-plot { height: 280px; }
+    .gastos-ranking-scale { margin: 0 10px 6px; color: var(--muted); font-size: 11px; text-align: right; }
     .gastos-ranking-head,
     .gastos-ranking-row {
       display: grid;
@@ -511,11 +512,11 @@
     .gastos-breakdown-toggle span { font-size: 24px; line-height: 1; transform: translateY(-1px); transition: transform 150ms ease; }
     .gastos-breakdown-toggle.is-open span { transform: rotate(90deg) translateX(-1px); }
     .gastos-ranking-bar { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .gastos-ranking-track { height: 12px; flex: 1; overflow: hidden; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
-    .gastos-ranking-track span { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: var(--accent); }
-    .gastos-ranking-track.is-signed, .gastos-subconcept-track.is-signed { position: relative; }
-    .gastos-ranking-track.is-signed::after, .gastos-subconcept-track.is-signed::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--muted); }
-    .gastos-ranking-bar strong { min-width: 78px; font-size: 12px; text-align: right; white-space: nowrap; }
+    .gastos-ranking-track { height: 12px; flex: 1; }
+    .gastos-ranking-track, .gastos-subconcept-track { position: relative; overflow: hidden; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+    .gastos-ranking-track span, .gastos-subconcept-track span { position: absolute; height: 100%; min-width: 2px; border-radius: inherit; }
+    .gastos-ranking-track.is-signed::after, .gastos-subconcept-track.is-signed::after { content: ''; position: absolute; left: 50%; inset-block: 0; width: 1px; transform: translateX(-50%); background: var(--muted); }
+    .gastos-ranking-bar strong { flex: none; min-width: 78px; font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
     .gastos-ranking-deviation {
       justify-self: end;
       padding: 6px 9px;
@@ -537,9 +538,9 @@
     .gastos-subconcept-row { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(100px, 1.8fr) minmax(90px, auto); align-items: center; gap: 16px; min-height: 32px; font-size: 12px; }
     .gastos-subconcept-row.is-current-month { grid-template-columns: minmax(120px, .8fr) minmax(100px, 1fr) minmax(90px, auto) minmax(300px, 1.7fr); }
     .gastos-subconcept-name { min-width: 0; overflow-wrap: anywhere; }
-    .gastos-subconcept-track { height: 8px; overflow: hidden; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
-    .gastos-subconcept-track span { display: block; height: 100%; min-width: 2px; border-radius: inherit; }
+    .gastos-subconcept-track { height: 8px; }
     .gastos-subconcept-row strong { text-align: right; white-space: nowrap; }
+    .gastos-subconcept-row > strong { justify-self: end; font-variant-numeric: tabular-nums; }
     .gastos-hist-empty { margin: 8px 0; color: var(--muted); font-size: 12px; }
     .gastos-comparison-inline { min-width: 0; }
     .gastos-comparison-chips { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }

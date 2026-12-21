@@ -12,6 +12,74 @@ vi.mock('plotly.js-dist-min', () => ({
 describe('GastosChart', () => {
   beforeEach(() => newPlot.mockClear());
 
+  it('ordena por neto firmado y comparte el cero y la escala raíz entre gastos y devoluciones', () => {
+    const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
+    const entries = [
+      { concepto: 'Devolución dominante', valor: -10000 },
+      { concepto: 'Gasto grande', valor: 2500 },
+      { concepto: 'Devolución parcial', valor: -2500 },
+      { concepto: 'Gasto pequeño', valor: 0.01 },
+      { concepto: 'Compensado', valor: 0 },
+    ].map((entry) => ({ ...source.entries[0], ...entry, desglose: [] }));
+    const { container } = render(<GastosChart ranking={{ ...source, entries, hoverSuffix: '$' }} />);
+
+    const rows = [...container.querySelectorAll('.gastos-ranking-row')];
+    expect(rows.map((row) => row.querySelector('.gastos-ranking-concept strong')?.textContent)).toEqual([
+      'Gasto grande', 'Gasto pequeño', 'Compensado', 'Devolución parcial', 'Devolución dominante',
+    ]);
+    expect(entries[0].concepto).toBe('Devolución dominante');
+    expect(screen.getByText('Escala de raíz cuadrada')).toBeInTheDocument();
+    const bars = rows.map((row) => row.querySelector<HTMLElement>('.gastos-ranking-track span')!);
+    expect(bars[0]).toHaveStyle({ left: '50%', width: '25%' });
+    expect(bars[1]).toHaveStyle({ left: '50%' });
+    expect(Number.parseFloat(bars[1].style.width)).toBeCloseTo(0.05);
+    expect(bars[2]).toHaveStyle({ left: '50%', width: '0%', minWidth: '0' });
+    expect(bars[3]).toHaveStyle({ right: '50%', width: '25%' });
+    expect(bars[4]).toHaveStyle({ right: '50%', width: '50%' });
+    expect(rows[4].querySelector('.gastos-ranking-bar strong')).toHaveTextContent('-10000.00$');
+  });
+
+  it.each([
+    { amounts: [25, 100], side: 'left', anchor: '0px', widths: ['100%', '50%'], signed: false },
+    { amounts: [-100, -25], side: 'right', anchor: '50%', widths: ['25%', '50%'], signed: true },
+  ])('mantiene el origen y la proporción raíz con importes $amounts', ({ amounts, side, anchor, widths, signed }) => {
+    const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
+    const entries = amounts.map((valor, index) => ({ ...source.entries[0], concepto: `Concepto ${index}`, valor }));
+    const { container } = render(<GastosChart ranking={{ ...source, entries }} />);
+
+    const tracks = [...container.querySelectorAll('.gastos-ranking-track')];
+    expect(tracks.map((track) => track.classList.contains('is-signed'))).toEqual([signed, signed]);
+    tracks.forEach((track, index) => {
+      expect(track.querySelector('span')).toHaveStyle({ [side]: anchor, width: widths[index] });
+    });
+  });
+
+  it('ordena el desglose por neto firmado y usa un dominio común en sus barras', () => {
+    const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
+    const entry = {
+      ...source.entries[0],
+      concepto: 'Concepto con desglose',
+      valor: 900,
+      desglose: [
+        { subconcepto: 'Devolución', valor: -3600 },
+        { subconcepto: 'Gasto menor', valor: 900 },
+        { subconcepto: 'Gasto mayor', valor: 3600 },
+      ],
+    };
+    const { container } = render(<GastosChart ranking={{ ...source, entries: [entry] }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar desglose de Concepto con desglose' }));
+
+    const rows = [...container.querySelectorAll('.gastos-subconcept-row')];
+    expect(rows.map((row) => row.querySelector('.gastos-subconcept-name')?.textContent)).toEqual([
+      'Gasto mayor', 'Gasto menor', 'Devolución',
+    ]);
+    const bars = rows.map((row) => row.querySelector('.gastos-subconcept-track span'));
+    expect(bars[0]).toHaveStyle({ left: '50%', width: '50%' });
+    expect(bars[1]).toHaveStyle({ left: '50%', width: '25%' });
+    expect(bars[2]).toHaveStyle({ right: '50%', width: '50%' });
+    expect(rows[2].querySelector('strong')).toHaveTextContent('-3600.00€/mes');
+  });
+
   it('descuenta devoluciones en comparativas, subconceptos e histogramas y dibuja negativos', () => {
     const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
     const date = (offset: number) => {
@@ -30,7 +98,7 @@ describe('GastosChart', () => {
     const row = container.querySelector('.gastos-ranking-row')!;
     expect(row.querySelector('.gastos-ranking-bar strong')).toHaveTextContent('-60.00€');
     expect(row.querySelector('.gastos-ranking-track')).toHaveClass('is-signed');
-    expect(row.querySelector('.gastos-ranking-track span')).toHaveStyle({ width: '50%', marginLeft: '0%' });
+    expect(row.querySelector('.gastos-ranking-track span')).toHaveStyle({ width: '50%', right: '50%' });
     const chips = row.querySelectorAll('.gastos-comparison-chip');
     for (const chip of chips) {
       expect(chip).toHaveClass('is-spending-down');
@@ -52,11 +120,14 @@ describe('GastosChart', () => {
     const movements = ['Gasto', 'Devolución'].map((Tipo, _idx) => ({
       Tipo, _idx, Fecha: '2026-09-05', Concepto: 'Devuelto', Subconcepto: null, Total: 100, Saldo: 0,
     }));
-    const { container } = render(<GastosChart ranking={ranking} movements={movements} />);
+    const { container, rerender } = render(<GastosChart ranking={ranking} movements={movements} />);
     expect(container.querySelector('.gastos-ranking-track span')).toHaveStyle({ width: '0%', minWidth: '0' });
+    expect(screen.getByText('0.00€', { exact: true })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Ver detalle de Devuelto' }));
     expect(newPlot.mock.calls.at(-1)?.[1][0].y).toEqual([1]);
     expect(newPlot.mock.calls.at(-1)?.[1][0].x).toEqual(['-0.01–0.00€']);
+    rerender(<GastosChart ranking={ranking} movements={movements} showMonthComparison />);
+    expect(screen.getByText('No hay gastos para mostrar.')).toBeInTheDocument();
   });
 
   it('muestra barra, desviación y desglose solo cuando hay varios subconceptos', () => {
@@ -80,7 +151,7 @@ describe('GastosChart', () => {
     expect(new Set(colors).size).toBeGreaterThan(1);
   });
 
-  it('separa el histograma del desglose jerárquico con barras porcentuales', () => {
+  it('separa el histograma del desglose jerárquico con barras en escala raíz', () => {
     const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
     const ranking = {
       ...source,
@@ -121,10 +192,10 @@ describe('GastosChart', () => {
     expect(screen.getByRole('button', { name: `Ocultar desglose de ${concept}` })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('Artista A')).toBeInTheDocument();
     expect(screen.getByText('Otros')).toBeInTheDocument();
-    expect(screen.getByLabelText('80 %')).toBeInTheDocument();
-    expect(screen.getByLabelText('20 %')).toBeInTheDocument();
     expect(screen.getByText('Artista A').closest('.gastos-subconcept-row')?.querySelector('.gastos-subconcept-track span'))
-      .toHaveStyle({ width: '80%' });
+      .toHaveStyle({ width: '100%', left: '0px' });
+    expect(screen.getByText('Otros').closest('.gastos-subconcept-row')?.querySelector('.gastos-subconcept-track span'))
+      .toHaveStyle({ width: '50%', left: '0px' });
   });
 
   it('muestra comparativas del mes actual para el concepto y cada subconcepto', () => {
