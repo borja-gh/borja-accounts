@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { editMovement } from '../../api/client';
-import type { AccountId, AccountKind, Movement } from '../../api/types';
+import type { AccountId, AccountKind, Currency, Movement } from '../../api/types';
 import { TIPOS_POR_KIND, displayTipo } from '../../domain/tipos';
 import { isValidMovementAmount, parseDecimal } from '../../lib/math';
 import { localDateTimeInputValue, money } from '../../lib/format';
@@ -14,14 +14,16 @@ interface Props {
   account: AccountId;
   kind: AccountKind;
   currency: string;
+  reportCurrency?: Currency;
   data: Movement[];
   onClose: () => void;
   onSaved: () => void;
 }
 
-export function EditMovementModal({ row, account, kind, currency, data, onClose, onSaved }: Props) {
+export function EditMovementModal({ row, account, kind, currency, reportCurrency, data, onClose, onSaved }: Props) {
   const idx = row?._idx ?? null;
   const typeId = useId();
+  const [movementCurrency, setMovementCurrency] = useState<Currency | undefined>(reportCurrency);
   const [tipo, setTipo] = useState('');
   const [concepto, setConcepto] = useState('');
   const [subconcepto, setSubconcepto] = useState('');
@@ -35,9 +37,10 @@ export function EditMovementModal({ row, account, kind, currency, data, onClose,
       setConcepto(row.Concepto);
       setSubconcepto(row.Subconcepto ?? '');
       setTotal(String(row.Total));
+      setMovementCurrency(row.Moneda ?? reportCurrency);
       setFecha(localDateTimeInputValue(row.Fecha));
     }
-  }, [row]);
+  }, [row, reportCurrency]);
 
   useEffect(() => {
     if (idx == null) return;
@@ -48,21 +51,26 @@ export function EditMovementModal({ row, account, kind, currency, data, onClose,
     return () => document.removeEventListener('keydown', onKey);
   }, [idx, onClose]);
 
-  if (idx == null || !row || row.Tipo === 'Saldo Inicial') return null;
+  if (idx == null || !row || row.Tipo === 'Saldo Inicial' || row.holdingManaged) return null;
 
-  const allowedTypes = row._linkedTransfer || row.Tipo === 'Transferencia'
+  const transferLinked = row.transferLinked || row._linkedTransfer;
+  const allowedTypes = transferLinked || row.Tipo === 'Transferencia'
     ? [row.Tipo]
     : TIPOS_POR_KIND[kind].filter((type) => type !== 'Transferencia');
+
+  const denomination = movementCurrency ?? currency;
+  const suggestionsData = reportCurrency ? data.filter((m) => m.Moneda === movementCurrency) : data;
 
   async function handleSubmit() {
     if (!row || idx == null) return;
     const trimmedConcepto = concepto.trim();
+    const trimmedSubconcepto = subconcepto.trim() || null;
     if (!trimmedConcepto) {
       showToast('Introduce un concepto', 'err');
       return;
     }
-    const totalNum = parseDecimal(total);
-    if (!isValidMovementAmount(totalNum, tipo)) {
+    const totalNum = transferLinked ? row.Total : parseDecimal(total);
+    if (!transferLinked && !isValidMovementAmount(totalNum, tipo)) {
       showToast('Introduce un importe válido (0 = pérdida total en cobro de apuesta)', 'err');
       return;
     }
@@ -74,17 +82,18 @@ export function EditMovementModal({ row, account, kind, currency, data, onClose,
       const body = await editMovement(account, {
         idx,
         tipo,
-        ...(concepto !== row.Concepto && { concepto: trimmedConcepto }),
-        ...(subconcepto !== (row.Subconcepto ?? '') && { subconcepto: subconcepto.trim() || null }),
-        ...(total !== String(row.Total) && { total: totalNum }),
+        ...(!transferLinked && concepto !== row.Concepto && { concepto: trimmedConcepto }),
+        ...(subconcepto !== (row.Subconcepto ?? '') && { subconcepto: trimmedSubconcepto }),
+        ...(totalNum !== row.Total && { total: totalNum }),
         ...(fecha !== localDateTimeInputValue(row.Fecha) && { fecha }),
+        ...(!transferLinked && movementCurrency && movementCurrency !== row.Moneda && { currency: movementCurrency }),
       }, row._etag);
       if (!body.ok) {
         showToast(body.error || 'Error al editar', 'err');
         return;
       }
       onClose();
-      showToast(`Actualizado · Saldo: ${money(body.saldo, currency)}`, 'ok');
+      showToast(`Actualizado · Saldo: ${money(body.saldo, denomination)}`, 'ok');
       onSaved();
     } catch {
       showToast('Error de conexión', 'err');
@@ -95,6 +104,7 @@ export function EditMovementModal({ row, account, kind, currency, data, onClose,
     <div className="overlay on">
       <div className="modal">
         <h3>Editar movimiento</h3>
+        {transferLinked && <p className="hint">La fecha y el detalle se aplican a las dos patas.</p>}
         <div className="fg">
           <label>Fecha y hora</label>
           <DateTimeField className="date-input" value={fecha} onChange={setFecha} />
@@ -111,26 +121,39 @@ export function EditMovementModal({ row, account, kind, currency, data, onClose,
         </div>
         <div className="fg">
           <label>Concepto</label>
-          <ConceptAutocomplete
-            value={concepto}
-            onChange={setConcepto}
-            suggestions={(q) => rankConcepts(candidatesForTipo(data, tipo, idx), q)}
-            placeholder="Descripción"
-            onEnterWithMeta={handleSubmit}
-          />
+          {transferLinked ? <input value={concepto} readOnly /> : (
+            <ConceptAutocomplete
+              value={concepto}
+              onChange={setConcepto}
+              suggestions={(q) => rankConcepts(candidatesForTipo(suggestionsData, tipo, idx), q)}
+              placeholder="Descripción"
+              onEnterWithMeta={handleSubmit}
+            />
+          )}
         </div>
         <div className="fg">
           <label>Subconcepto (opcional)</label>
           <ConceptAutocomplete
             value={subconcepto}
             onChange={setSubconcepto}
-            suggestions={(q) => rankConcepts(candidatesForSubconcept(data, concepto, idx, tipo), q)}
+            suggestions={(q) => rankConcepts(candidatesForSubconcept(suggestionsData, concepto, idx, tipo), q)}
             placeholder="Busca un subconcepto…"
           />
         </div>
+        {reportCurrency && !transferLinked && (
+          <div className="fg">
+            <label htmlFor="edit-movement-currency">Divisa</label>
+            <select id="edit-movement-currency" value={movementCurrency}
+              onChange={(e) => setMovementCurrency(e.target.value as Currency)}>
+              <option value="EUR">EUR</option>
+              <option value="USD">USD</option>
+            </select>
+            {movementCurrency !== row.Moneda && <span className="hint">El importe se registra en la divisa elegida sin conversión.</span>}
+          </div>
+        )}
         <div className="fg">
-          <label>Total ({currency})</label>
-          <input type="text" inputMode="decimal" placeholder="0.00" value={total} onChange={(e) => setTotal(e.target.value)} />
+          <label>Total ({denomination})</label>
+          <input type="text" inputMode="decimal" placeholder="0.00" value={total} readOnly={transferLinked} onChange={(e) => setTotal(e.target.value)} />
         </div>
         <div className="modal-actions">
           <button className="btn btn-ghost" onClick={onClose}>

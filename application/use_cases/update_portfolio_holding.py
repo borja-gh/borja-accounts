@@ -27,6 +27,8 @@ class UpdatePortfolioHoldingUseCase:
         holding = next((h for h in holdings if h.id == holding_id), None)
         if holding is None:
             raise PortfolioHoldingNotFoundError(f"Holding {holding_id} no encontrada en '{account_id}'")
+        if "currency" in data and data["currency"] != holding.currency:
+            raise InvalidAmountError("La divisa de un lote se fija en la compra")
 
         def _parse_price(raw, error_message):
             if raw is None or raw == "":
@@ -65,18 +67,19 @@ class UpdatePortfolioHoldingUseCase:
         buy_at = pd.Timestamp(holding.contributed_at)
 
         movements = list(self.repository.load(account_id))
-        inv = next((m for m in movements if m.type == "Inversión" and m.concept == concept), None)
-        inv_r = next((m for m in movements if m.type == "Inversión_r" and m.concept == concept), None)
+        lot_movements = {m.type: m for m in reversed(movements) if m.concept == concept and m.currency == holding.currency}
+        inv = lot_movements.get("Inversión")
+        inv_r = lot_movements.get("Inversión_r")
 
         if inv is None:
             movements.append(Movement(
                 account_id=account_id, occurred_at=buy_at, type="Inversión",
-                concept=concept, amount=holding.capital_usd,
+                concept=concept, amount=holding.capital_usd, currency=holding.currency,
             ))
         if inv_r is None:
             movements.append(Movement(
                 account_id=account_id, occurred_at=close_at, type="Inversión_r",
-                concept=concept, amount=proceeds,
+                concept=concept, amount=proceeds, currency=holding.currency,
             ))
         else:
             inv_r.amount = proceeds

@@ -42,6 +42,10 @@ la operación.
 con `id`, `name`, `kind`, `currency` y sus permisos efectivos. No contiene
 saldos, temas ni configuración del propietario.
 
+`currency` es `EUR`, `USD` o `MIXED`. En una cuenta mixta cada movimiento
+tiene su propia moneda `EUR` o `USD`. Los permisos se conceden por cuenta
+y abarcan ambas monedas.
+
 ## Lecturas
 
 | Método | Ruta bajo `/api/v1` | Resultado |
@@ -54,13 +58,15 @@ saldos, temas ni configuración del propietario.
 | GET | `/accounts/{account_id}/expenses` | Gasto neto total y por concepto |
 
 El listado admite `offset >= 0`, `limit` entre 1 y 200 (default 50),
-`date_from`, `date_to`, `type` y `concept`. Los filtros de tipo y concepto
+`date_from`, `date_to`, `type`, `concept` y `currency`. Los filtros de tipo y concepto
 son exactos; las fechas son inclusivas. El orden es cronológico estable,
 incluyendo microsegundos. Los informes de gastos aceptan las mismas
-fechas y calculan `Gasto - Devolución` mediante la regla de dominio.
+fechas y calculan `Gasto - Devolución` mediante la regla de dominio. El saldo
+y el gasto requieren `?currency=EUR` o `?currency=USD` en cuentas mixtas y
+devuelven el resultado en esa moneda. Las cuentas fijas usan su propia divisa.
 
 El catálogo de conceptos consulta todo el histórico de la cuenta y admite
-el filtro exacto `type`. Cada grupo tiene la forma
+los filtros exactos `type` y `currency`. Cada grupo tiene la forma
 `{type, concepts: [{concept, subconcepts: [string]}]}`. Los movimientos
 sin subconcepto aportan su concepto y los valores nulos se omiten de
 `subconcepts`. El catálogo excluye las transferencias y sus movimientos
@@ -71,7 +77,7 @@ horaria, entre 1900 y 2200. El formato ISO con microsegundos conserva la
 precisión del ledger. La caducidad de tokens sí exige zona horaria.
 
 Los movimientos incluyen UUID, fecha, tipo, concepto, subconcepto,
-importe, `editable` y `version`. No incluyen saldo acumulado,
+importe, `currency`, `editable` y `version`. No incluyen saldo acumulado,
 tipo de cambio, enlace de transferencia ni identificadores de otras
 cuentas. Las transferencias ocultan concepto y subconcepto para no
 revelar su contraparte. `editable` requiere permiso de edición y un
@@ -101,9 +107,10 @@ lo ejecutan. Todas las respuestas de integración llevan
 
 Los tipos permitidos son `Gasto`, `Devolución`, `Ingreso` y `Nómina`,
 limitados además por el tipo de cuenta mediante `LedgerService`. El importe
-debe ser finito y mayor que cero. Una devolución se registra en su propia
-fecha, concepto y subconcepto, aunque el gasto de origen quede fuera del
-historial de la cuenta.
+debe ser finito y mayor que cero. Las cuentas mixtas requieren añadir
+`"currency": "EUR"` o `"currency": "USD"` al cuerpo del alta. Una devolución se
+registra en su propia moneda, fecha, concepto y subconcepto, aunque el gasto
+de origen quede fuera del historial de la cuenta.
 
 La clave idempotente se aísla por token y cuenta. Repetirla con el mismo
 cuerpo normalizado devuelve el recibo original, sin otra escritura ni
@@ -113,7 +120,9 @@ versión actual del movimiento tras escrituras posteriores.
 `PATCH /accounts/{account_id}/movements/{uuid}` exige `If-Match` con el
 ETag fuerte exacto obtenido al consultar el movimiento, incluidas las
 comillas. Admite cualquier subconjunto no vacío de `type`, `concept`,
-`subconcept`, `amount` y `occurred_at`. `subconcept: null` lo elimina;
+`subconcept`, `amount`, `currency` y `occurred_at`. Cambiar la divisa
+registra el importe indicado en la nueva moneda sin conversión. Omitirla
+conserva la moneda del movimiento. `subconcept: null` lo elimina;
 otros campos no aceptan `null`. No admite `recurrent`: el campo fue retirado
 del producto y cualquier clave extra devuelve `422`.
 

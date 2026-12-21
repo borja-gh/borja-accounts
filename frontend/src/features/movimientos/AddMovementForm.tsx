@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { addMovement } from '../../api/client';
-import type { AccountId, AccountKind, Movement } from '../../api/types';
+import type { AccountId, AccountKind, Currency, Movement } from '../../api/types';
 import { TIPOS_POR_KIND, displayTipo } from '../../domain/tipos';
 import { isValidMovementAmount, parseDecimal } from '../../lib/math';
 import { localISODateTime, money } from '../../lib/format';
@@ -20,12 +20,13 @@ interface Props {
   account: AccountId;
   kind: AccountKind;
   currency: string;
+  reportCurrency?: Currency;
   data: Movement[];
   onSaved: () => void;
 }
 
 export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function AddMovementForm(
-  { account, kind, currency, data, onSaved },
+  { account, kind, currency, reportCurrency, data, onSaved },
   ref,
 ) {
   const tipos = TIPOS_POR_KIND[kind];
@@ -84,6 +85,7 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
       const body = await addMovement(account, {
         fecha, tipo, concepto: trimmedConcepto, total: totalNum,
         subconcepto: subconcepto.trim() || null,
+        ...(reportCurrency ? { currency: reportCurrency } : {}),
       });
       if (!body.ok) {
         showToast(body.error || 'Error al guardar', 'err');

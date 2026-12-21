@@ -28,7 +28,7 @@ export function MovimientosTable({ rows, currency, onFilterByConcept, onDuplicat
       </div>
     );
   }
-  const symbol = CURRENCY_SUFFIX[currency] ?? currency;
+  const currencyLabel = rows.some((row) => row.Moneda) ? ` (${currency})` : '';
   return (
     <table className="movements-table">
       <thead>
@@ -37,13 +37,15 @@ export function MovimientosTable({ rows, currency, onFilterByConcept, onDuplicat
           <th>Tipo</th>
           <th>Concepto</th>
           <th>Subconcepto</th>
-          <th className="r">Importe</th>
-          <th className="r">Saldo</th>
+          <th className="r">Importe{currencyLabel}</th>
+          <th className="r">Saldo{currencyLabel}</th>
           <th className="r" aria-label="Acciones"></th>
         </tr>
       </thead>
       <tbody>
         {rows.map((r) => {
+          const denomination = r.Moneda ?? currency;
+          const symbol = CURRENCY_SUFFIX[denomination] ?? denomination;
           const canAct = r.Tipo !== 'Saldo Inicial' && r._idx != null;
           // Inversión no mueve el saldo al abrir (ver ledger.py) -- ni
           // resta ni suma, así que no lleva signo.
@@ -68,14 +70,16 @@ export function MovimientosTable({ rows, currency, onFilterByConcept, onDuplicat
               <td className="r movement-actions-cell">
                 {canAct && (
                   <div className="row-actions">
-                    {onDuplicate && (
+                    {onDuplicate && !r.transferLinked && !r._linkedTransfer && !r.holdingManaged && (
                       <button className="btn btn-ghost btn-tiny" onClick={() => onDuplicate(r._idx!)}>
                         Duplicar
                       </button>
                     )}
-                    <button className="btn btn-ghost btn-tiny" onClick={() => onEdit(r._idx!)}>
-                      Editar
-                    </button>
+                    {!r.holdingManaged && (
+                      <button className="btn btn-ghost btn-tiny" onClick={() => onEdit(r._idx!)}>
+                        Editar
+                      </button>
+                    )}
                     <button className="btn btn-danger btn-tiny" onClick={() => onDelete(r._idx!)}>
                       Borrar
                     </button>

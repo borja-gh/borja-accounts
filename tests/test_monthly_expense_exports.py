@@ -127,6 +127,73 @@ def test_pdf_signed_monthly_comparison_with_native_currency_and_subconcepts(owne
     assert path.parent == tmp_path.resolve()
 
 
+def test_mixed_pdf_partitions_both_months_and_persists_one_export(owner, tmp_path):
+    client, environment = owner
+    account = create_account(client, "Caja mixta", currency="MIXED")
+    for currency, tipo, amount, detail, date in (
+        ("EUR", "Gasto", 40, "Taller EUR", "2026-09-10"),
+        ("EUR", "Gasto", 110, "Taller EUR", "2026-10-10"),
+        ("EUR", "Devolución", 10, "Taller EUR", "2026-10-15"),
+        ("USD", "Gasto", 25, "Taller USD", "2026-09-28"),
+        ("USD", "Devolución", 7, "Seguro USD", "2026-11-05"),
+        ("USD", "Ingreso", 300, "Fuera del informe", "2026-10-10"),
+    ):
+        assert add(client, account, tipo, "Coche", amount, detail, date, currency=currency).status_code == 200
+    assert configure(client, account, tmp_path).json()["pending"] == ["2026-10"]
+    environment.setenv("BORJA_ACCOUNTS_REFERENCE_NOW", "2026-12-01T10:00:00+00:00")
+    assert client.get(export_path(account)).json()["pending"] == ["2026-11", "2026-10"]
+
+    october = export(client, account, "2026-10").json()
+    october_file, = tmp_path.glob("*.pdf")
+    assert october["pending"] == ["2026-11"]
+    assert len(october["history"]) == 1
+    assert october["history"][0]["path"] == str(october_file)
+    eur, usd = pdf_text(october_file).split(" USD Concepto / subconcepto ")
+    assert "EUR Concepto / subconcepto 2026-10 2026-09 Diferencia Total neto 100,00 40,00 +60,00" in eur
+    assert "Taller EUR 100,00 40,00 +60,00" in eur
+    assert "2026-10 2026-09 Diferencia Total neto 0,00 25,00 -25,00" in usd
+    assert "Taller USD 0,00 25,00 -25,00" in usd
+    assert "Taller USD" not in eur and "Taller EUR" not in usd
+    assert "Fuera del informe" not in usd
+    original_bytes = october_file.read_bytes()
+
+    with TestClient(runpy.run_path(str(APP_PATH))["app"]) as restarted:
+        assert restarted.get(export_path(account)).json() == october
+        assert export(restarted, account, "2026-10").json() == october
+        assert list(tmp_path.glob("*.pdf")) == [october_file]
+        assert october_file.read_bytes() == original_bytes
+        november = export(restarted, account, "2026-11").json()
+    assert november["pending"] == []
+    assert len(november["history"]) == 2
+    november_file = Path(november["history"][0]["path"])
+    assert set(tmp_path.glob("*.pdf")) == {october_file, november_file}
+    eur, usd = pdf_text(november_file).split(" USD Concepto / subconcepto ")
+    assert "EUR Concepto / subconcepto 2026-11 2026-10 Diferencia Total neto 0,00 100,00 -100,00" in eur
+    assert "2026-11 2026-10 Diferencia Total neto -7,00 0,00 -7,00" in usd
+    assert "Seguro USD -7,00 0,00 -7,00" in usd
+
+
+def test_converting_to_mixed_preserves_fixed_pdf_history(owner, tmp_path):
+    client, environment = owner
+    account = create_account(client, "Caja USD", currency="USD")
+    assert add(client, account, "Gasto", "Coche", 25, fecha="2026-10-10").status_code == 200
+    assert configure(client, account, tmp_path).status_code == 200
+    fixed = export(client, account, "2026-10").json()
+    pdf, = tmp_path.glob("*.pdf")
+    original_bytes = pdf.read_bytes()
+    assert client.put(f"/api/accounts/{account}", json={"currency": "MIXED"}).status_code == 200
+    assert client.get(export_path(account)).json() == fixed
+    assert export(client, account, "2026-10").json() == fixed
+    assert pdf.read_bytes() == original_bytes
+
+    environment.setenv("BORJA_ACCOUNTS_REFERENCE_NOW", "2026-12-01T10:00:00+00:00")
+    mixed = export(client, account, "2026-11").json()
+    assert mixed["history"][1] == fixed["history"][0]
+    contents = pdf_text(mixed["history"][0]["path"])
+    assert "EUR Concepto / subconcepto 2026-11 2026-10 Diferencia Total neto 0,00 0,00 0,00" in contents
+    assert "USD Concepto / subconcepto 2026-11 2026-10 Diferencia Total neto 0,00 25,00 -25,00" in contents
+
+
 def test_collision_concurrent_retries_and_paused_commit_keep_one_pdf(owner, tmp_path, monkeypatch):
     client, _ = owner
     cash = create_account(client, "Cash")

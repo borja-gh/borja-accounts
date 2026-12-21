@@ -54,7 +54,7 @@ En Linux, usa `sha256sum -c SHA256SUMS` en lugar de `shasum -a 256 -c SHA256SUMS
 
 El launcher instala dependencias desde los lockfiles, compila el frontend y sirve la aplicación en **http://127.0.0.1:8001**. Si no hay navegador o escritorio, abre esa URL manualmente; para no intentar abrir el navegador, ejecuta `ACCOUNTS_OPEN_BROWSER=0 ./run.sh`.
 
-En una base vacía, pulsa **+ Crear tu primera cuenta**, elige nombre, tipo (Ahorro o Inversión) y divisa (EUR o USD). El saldo inicial es opcional; si es distinto de cero se registra como movimiento de apertura. El tipo y la divisa no se pueden cambiar después. En la cuenta creada, usa **Añadir movimiento** para registrar el primero. En inversión, **+ Holding** permite registrar las posiciones por ticker. No se cargan datos de ejemplo ni personales automáticamente.
+En una base vacía, pulsa **+ Crear tu primera cuenta** y elige nombre, tipo (Ahorro o Inversión) y divisa (EUR, USD o Mixta EUR/USD). El saldo inicial es opcional. Para registrar una apertura en una cuenta mixta, elige también la divisa del importe. Usa **Añadir movimiento** en la cuenta creada para registrar actividad. En inversión, **+ Holding** permite registrar posiciones por ticker.
 
 Para parar, pulsa Ctrl+C en la terminal donde está ejecutándose el launcher. Al volver a arrancar, las cuentas y movimientos siguen ahí.
 
@@ -82,7 +82,7 @@ Antes de actualizar, para la aplicación y copia el fichero indicado por `BORJA_
 BORJA_ACCOUNTS_DB="/ruta/absoluta/accounts.db" ./run.sh
 ```
 
-La actualización no modifica intencionadamente la base de datos, pero no crea una copia de seguridad automática. Guarda también los ficheros `-wal` y `-shm` junto a la base si existen. Para recuperar una copia, para la aplicación, guarda aparte la base actual y sus ficheros acompañantes, reemplaza la base por la copia elegida y restaura sus acompañantes; después arranca de nuevo.
+El arranque puede migrar el esquema de SQLite. La migración de divisas asigna a cada movimiento, presupuesto y lote existente la divisa de su cuenta fija. Conserva los importes, saldos almacenados, enlaces de transferencia, identificadores y versiones HTTP. Guarda también los ficheros `-wal` y `-shm` junto a la base si existen. Para recuperar una copia, para la aplicación, guarda aparte la base actual y sus ficheros acompañantes, reemplaza la base por la copia elegida y restaura sus acompañantes. Después arranca de nuevo.
 
 Las tablas históricas `assistant_saved_queries`, `assistant_pending_queries` y `assistant_preferences` se conservan inactivas en las bases existentes. La aplicación no las crea, lee, modifica ni ejecuta sus consultas. Las cuentas, movimientos y preferencias de vista se conservan; el ID legacy `assistant` se ignora al guardar la vista.
 
@@ -106,17 +106,19 @@ Si no hay cuentas en la BD, el script termina con «cuentas conocidas: ninguna»
 
 ## Formato de los CSV (import/export)
 
-Cada CSV (uno por cuenta) tiene las mismas cinco columnas. Es el formato que entiende `scripts/migrate_csv_to_sqlite.py`, no la estructura interna de `accounts.db` (esquema en `infrastructure/persistence/sqlite/schema.py`):
+El importador lee un CSV por cuenta. Las cuentas fijas admiten el formato de cinco columnas. `Subconcepto` es opcional en ambos formatos.
 
 | Columna  | Tipo     | Descripción                               |
 |----------|----------|-------------------------------------------|
 | Fecha    | datetime | Fecha y hora del movimiento               |
 | Tipo     | string   | Categoría del movimiento (ver tabla)      |
 | Concepto | string   | Descripción libre                         |
-| Total    | float    | Importe en la divisa de la cuenta (siempre positivo) |
-| Saldo    | float    | Saldo acumulado calculado automáticamente |
+| Total    | float    | Importe nativo del movimiento |
+| Saldo    | float    | Saldo acumulado de la misma divisa |
 
-> La divisa no es una columna del CSV: vive en `accounts.currency`. El importe está en la divisa nativa de la cuenta, incluidas las transferencias entre cuentas de distinta divisa, que se convierten al tipo de cambio confirmado por el usuario al registrarlas.
+En cuentas mixtas cada fila requiere `Moneda` con `EUR` o `USD`. El importador recalcula `Saldo` por moneda. En cuentas fijas deriva la divisa de la cuenta y, si el CSV incluye `Moneda`, exige que coincida. `CSVMovementRepository.save` escribe `Moneda` para cuentas mixtas aun cuando solo tengan movimientos de una divisa. Recibe el modo de cuenta como `account_currency`.
+
+El formato ampliado exporta `TransferLinkId` y `ExchangeRate` cuando existen. Para importar una transferencia con UUID explícito, incluye ambas patas en la misma importación o conserva la otra pata en SQLite. El emparejamiento histórico por concepto y fecha se aplica a los CSV antiguos de cuentas fijas. El CSV conserva el enlace de transferencia. SQLite conserva los UUID y versiones de cada movimiento.
 
 ---
 
@@ -152,7 +154,7 @@ Válidos por `kind` de cuenta, no por cuenta individual -- cualquier cuenta CASH
 
 ## Lógica de saldo
 
-El saldo se recalcula siempre desde cero (barrido completo) cada vez que se añade, edita o borra un movimiento. Los registros se ordenan por fecha antes del cálculo (`mergesort` estable: si dos movimientos tienen la misma fecha exacta, se respeta el orden de inserción).
+El saldo se recalcula desde cero en cada divisa al añadir, editar o borrar un movimiento. Cada fila almacena el saldo de su propia divisa. Los registros se ordenan por fecha antes del cálculo. Para fechas idénticas se respeta el orden de inserción.
 
 **Tipos que suman:** `Ingreso`, `Saldo Inicial`, `Nómina`, `Devolución`, `Apuestas_r`
 
@@ -168,13 +170,13 @@ El saldo se recalcula siempre desde cero (barrido completo) cada vez que se aña
 
 ### Header
 
-Muestra los saldos **agregados por divisa nativa** y el desglose por cuenta. Si hay cuentas EUR y USD, añade una estimación del capital total con selector EUR/USD, calculada con el tipo de cambio al contado consultado a yfinance. La estimación no sustituye ni modifica los saldos nativos. Con 2 o más cuentas, el botón "⇄ Transferencia" abre el modal de transferencia. El engranaje abre el **panel de ajustes**.
+Muestra los saldos **agregados por divisa nativa** y el desglose por cuenta. Cuando intervienen EUR y USD, muestra una estimación del capital total en la divisa seleccionada con el tipo de cambio al contado de yfinance. El botón **⇄ Transferencia** está disponible con dos cuentas o con una cuenta mixta. El engranaje abre el **panel de ajustes**.
 
 **Todas las cuentas** permite reducir y expandir el bloque de capital; el plegado no modifica cuentas, movimientos ni la navegación entre cuentas.
 
 ### Selector de cuenta (tabs)
 
-Una pestaña por cuenta (nombre de la cuenta, no una marca fija). Pestaña **"+ Cuenta"** para el alta. Cada vista es CASH o INVESTMENT según `account.kind`; el hero muestra un badge de kind (`Cash` / `Inversión`). Al cambiar de pestaña el componente se remonta (`key={account.id}`): los filtros vuelven a su valor por defecto.
+Una pestaña por cuenta. Usa **+ Cuenta** para el alta. Cada cuenta mixta presenta los dos saldos y un selector EUR/USD. La selección determina la moneda de los KPIs, gráficos, presupuestos, carteras, apuestas y tabla de movimientos, y se recuerda por cuenta durante la sesión. Al cambiar de cuenta o divisa, los filtros de la vista vuelven a su valor por defecto.
 
 Sin cuentas, un onboarding vacío invita a crear la primera.
 
@@ -182,7 +184,7 @@ Sin cuentas, un onboarding vacío invita a crear la primera.
 
 Drawer lateral que entra desde la izquierda; cierra con Esc, clic en el overlay o su botón de cierre, y devuelve el foco al engranaje. Reúne la configuración en tres secciones:
 
-- **Cuenta**: el tema de la cuenta seleccionada y **Personalizar vista**, con persistencia por cuenta.
+- **Cuenta** permite convertir una cuenta fija en mixta, elegir tema y personalizar la vista. La conversión habilita la segunda divisa sin reescribir los datos existentes y es permanente. Los agentes con acceso a la cuenta usan desde ese momento el contrato de cuenta mixta.
 - **KPIs generales**: el resumen consolidado de todas las cuentas; la selección de periodo y divisa se conserva mientras la aplicación está abierta.
 - **Agentes**: emisión y revocación de tokens, permisos por cuenta y enlaces de conexión y documentación.
 
@@ -213,7 +215,7 @@ Si el gasto del mes calendario actual va por encima (o por debajo) de la media d
 
 #### Presupuesto de CASH
 
-Las cuentas CASH permiten definir un presupuesto agregado mensual o anual. El estado muestra presupuesto, gasto real (`Gasto` − `Devolución`), restante, porcentaje consumido y exceso. Los presupuestos no se aplican a cuentas INVESTMENT ni se desglosan por concepto.
+Las cuentas CASH permiten definir un presupuesto agregado mensual o anual por divisa. El estado muestra presupuesto, gasto real (`Gasto` − `Devolución`), restante, porcentaje consumido y exceso.
 
 #### Rango de desglose y apuestas
 
@@ -236,7 +238,7 @@ El selector **Trimestral** usa el trimestre natural en curso (ene–mar, abr–j
 
 En **Desglose → Exportación mensual de gastos**, introduce la ruta absoluta de una carpeta local existente con permiso de escritura y soporte de enlaces duros. Cada cuenta CASH conserva su propia carpeta y empieza a seguir el último mes natural cerrado cuando se configura por primera vez. Un mes se habilita el día 1 del mes siguiente según la hora local del equipo. Los meses omitidos y los meses sin actividad siguen pendientes hasta exportarlos.
 
-**Exportar PDF** crea un archivo por cuenta y mes en la carpeta local. Incluye el total con signo (`Gasto` − `Devolución`), sus conceptos y subconceptos, el importe del mes natural inmediatamente anterior y la diferencia entre ambos. El historial conserva la ruta de cada PDF aunque cambie la carpeta. Una vez exportado un mes, las ediciones posteriores del ledger no regeneran su PDF.
+**Exportar PDF** crea un archivo por cuenta y mes en la carpeta local. Incluye el total con signo (`Gasto` − `Devolución`), sus conceptos y subconceptos, el importe del mes natural inmediatamente anterior y la diferencia entre ambos. En una cuenta mixta el archivo contiene las secciones EUR y USD, incluso si una queda a cero. Cada sección compara los movimientos de su propia divisa. El historial conserva la ruta de cada PDF aunque cambie la carpeta o la cuenta se convierta a mixta. Las ediciones posteriores del ledger conservan el PDF que ya está en el historial.
 
 La app registra el éxito tras escribir el archivo. Si el destino está ocupado, conserva el archivo existente y el mes pendiente. Puedes mover ese archivo o elegir otra carpeta y reintentar. Si la escritura se completó justo antes de una interrupción, el reintento verifica la misma copia en su carpeta original y recupera la entrada del historial.
 
@@ -285,15 +287,17 @@ KPIs de resumen (lifetime, no afectados por el rango) y dos tablas: posiciones a
 
 #### Tabla de movimientos y buscador
 
-Por defecto **los últimos 20 movimientos**. **Editar** permite cambiar fecha y hora, tipo, concepto, subconcepto e importe. Conserva los campos que no se modifican, incluso la precisión de la fecha. Los movimientos ordinarios se pueden reclasificar entre los tipos de su cuenta. El formulario entre cuentas crea las transferencias enlazadas. El alta de movimientos admite salidas independientes, y el tipo de cada pata y salida independiente queda fijo al editar. **Borrar** pide confirmación y elimina ambas patas si están enlazadas. El saldo inicial y las filas sintéticas de holdings quedan protegidos.
+Por defecto se muestran los **últimos 20 movimientos** de la divisa seleccionada. **Editar** conserva los campos omitidos, incluida la precisión de la fecha y del importe. Permite reclasificar un movimiento ordinario y, en una cuenta mixta, reasignar su divisa conservando el número introducido. Los movimientos de lotes se editan desde su cartera. El saldo inicial y las filas sintéticas quedan protegidos.
 
-Encima hay un **buscador** (tipo / concepto / subconcepto / importe exacto / fecha) contra toda la cuenta. El filtro por subconcepto aparece cuando se define un concepto existente y sus sugerencias se limitan a ese concepto. El importe exacto acepta coma o punto decimal y se combina con los demás filtros. Con búsqueda activa se muestran hasta 500 resultados; **Limpiar** vuelve a los últimos 20.
+El alta admite salidas independientes de tipo `Transferencia`, que conservan el tipo al editarse. Las patas enlazadas mantienen tipo, concepto, divisa e importe y sincronizan fecha y detalle, incluso si una pata histórica tiene importe cero. Una transferencia nueva entre divisas exige un importe de destino positivo tras el redondeo a céntimos. Borrar una pata enlazada elimina también su contraparte.
+
+Encima hay un **buscador** (tipo / concepto / subconcepto / importe exacto / fecha) sobre el histórico de la divisa activa. El filtro por subconcepto aparece cuando se define un concepto existente y sus sugerencias se limitan a ese concepto. El importe exacto acepta coma o punto decimal y se combina con los demás filtros. Con búsqueda activa se muestran hasta 500 resultados; **Limpiar** vuelve a los últimos 20.
 
 Clic en un concepto de la tabla filtra por ese concepto.
 
 #### Total por tipo y concepto
 
-Permite sumar un tipo y concepto completos con **Todos**, incluidos los movimientos sin subconcepto. Si hay subconceptos, se puede seleccionar uno o **Sin subconcepto** cuando existan movimientos sin ese dato. Cambiar de tipo o concepto restablece el detalle a **Todos** y conserva el intervalo. El intervalo inicial va de **Siempre** hasta **Hoy** y ambos extremos son inclusivos e independientes. Para `Gasto` se suma el neto con signo (`Gasto` − `Devolución`).
+Suma un tipo y concepto de la divisa activa con **Todos**, incluidos los movimientos sin subconcepto. Si hay subconceptos, se puede seleccionar uno o **Sin subconcepto** cuando existan movimientos sin ese dato. Cambiar de tipo o concepto restablece el detalle a **Todos** y conserva el intervalo. El intervalo inicial va de **Siempre** hasta **Hoy** y ambos extremos son inclusivos e independientes. Para `Gasto` se suma el neto con signo (`Gasto` − `Devolución`).
 
 #### Formulario: Añadir movimiento
 
@@ -301,9 +305,10 @@ A la derecha de la tabla. Autocompletado de concepto por frecuencia (prefijo, ca
 
 **Validaciones del servidor:**
 
-- `Cobro apuesta` (`Apuestas_r`): debe existir un `Apuestas` con el mismo concepto y subconcepto. Cada par se puede liquidar una vez.
-- `Retorno inv.` (`Inversión_r`): debe existir una `Inversión` con el mismo concepto.
-- La edición de un movimiento de origen debe conservar un origen compatible para su retorno.
+- `Devolución` admite concepto y subconcepto libres, también cuando el gasto queda fuera del histórico de la cuenta.
+- `Cobro apuesta` (`Apuestas_r`) requiere una `Apuestas` de la misma divisa, concepto y subconcepto. Cada combinación se puede liquidar una vez.
+- `Retorno inv.` (`Inversión_r`) requiere una `Inversión` de la misma divisa y concepto.
+- La edición de un movimiento de origen debe conservar un origen compatible para su retorno en la divisa original.
 
 **Autocompletado del concepto:**
 
@@ -318,11 +323,11 @@ Botón en el hero. `DELETE /api/accounts/{cuenta}` borra la cuenta y su históri
 
 ### Vista INVESTMENT
 
-Vista de cartera de inversión (no cuenta corriente), en la **divisa de esa cuenta** (`accounts.currency`). El acento visual y el monograma se eligen por cuenta (tema por defecto: forest para cuentas nuevas INVESTMENT, editable en el panel de ajustes).
+Vista de cartera de inversión en la **divisa seleccionada**. Una holding conserva la divisa que se asigna al darla de alta. Los campos SQLite con sufijo `_usd` almacenan precios y capital en la moneda nativa de su lote. Las compras, la caja y los cierres se calculan en esa moneda.
 
 Los campos de importes, precios, títulos y tipo de cambio aceptan coma o punto como separador decimal, sin separadores de miles. El alta de holdings usa el selector de fecha y hora común a toda la app (`00:00` a `23:00`).
 
-Botón **Precios actuales** (`POST .../portfolio-holdings/refresh-prices`, yfinance) y banner con cuántas posiciones se actualizaron / qué tickers fallaron. Botón **+ Holding** abre el alta de un lote (`POST .../portfolio-holdings`): cartera, ticker, títulos, precio, fecha. Exige caja suficiente (Saldo − En carteras). Si la cuenta no es USD, se puede convertir un precio en USD con **Consultar ahora** (yfinance).
+**Precios actuales** consulta yfinance y muestra las posiciones actualizadas y los tickers que fallaron. Convierte la cotización, cuando hace falta, a la divisa del lote. **+ Holding** abre el alta de cartera, ticker, títulos, precio y fecha, con la caja disponible en la divisa activa. Una cuenta fija en EUR también ofrece el conversor de precios de compra en USD.
 
 Cada lote tiene **Editar** (`PATCH .../portfolio-holdings/{id}`). Cada cartera abierta tiene **Renombrar cartera**, y cada fila del **Historial de carteras** tiene **Renombrar** (ambas usan `POST .../portfolio-holdings/rename-portfolio`). Ver las reglas en «Títulos, precio medio e invertido» y «Renombrar cartera».
 
@@ -332,7 +337,7 @@ PeriodSelector: **Mes** / **Trimestre** / **Año** (sin Personalizado). (`KpiCar
 
 - **Saldo** — cash + capital invertido a **coste** (ledger fusionado; no es valor de mercado). Comprar un lote **no saca** saldo: el dinero desplegado se ve en **En carteras**. Subtítulo: caja = Saldo − En carteras
 - **Saldo preventa** — Saldo + Σ(valor de mercado − coste) de holdings abiertas que ya tienen `current_price_usd`; las demás se quedan a coste
-- **Aportado neto** (período) — transferencias entrantes − salientes en el período (`transfer_link_id`)
+- **Aportado neto** (período) — transferencias entrantes − salientes entre cuentas en el período (`transfer_link_id`). Los cambios de divisa internos afectan al saldo de cada moneda.
 - **En carteras** — capital invertido a coste (snapshot) + recuento de abiertas. Es un **desglose** del Saldo, no un extra: no sumar las dos tarjetas
 - **P&L cerrado** (período) — suma de balances de posiciones `Inversión`/`Inversión_r` cerradas cuya fecha de cierre cae en el período
 
@@ -400,14 +405,14 @@ El botón **Cerrar** (solo en **Análisis de apuestas**, vista CASH) abre un mod
 
 ### Transferencia entre cuentas
 
-El botón "⇄ Transferencia" en el header (visible solo con 2 o más cuentas) abre un modal con origen, destino, importe, subconcepto opcional compartido por ambas patas y fecha y hora. Al confirmar, registra:
+El botón **⇄ Transferencia** abre un modal con origen, destino, importe, detalle opcional compartido y fecha. Para cada pata de una cuenta mixta, elige EUR o USD. Para cambiar divisa dentro de una cuenta mixta, selecciona la misma cuenta en ambos campos y divisas distintas. Al confirmar se registran dos patas:
 
 - `Transferencia` (resta) en la cuenta origen, con el importe en su propia divisa
 - `Ingreso` (suma) en la cuenta destino, con el importe convertido a la divisa de esa cuenta
 
 **Si origen y destino tienen divisas distintas**, el modal pide el **tipo de cambio** (obligatorio). Botón **Consultar ahora** rellena el par EUR/USD vía yfinance; el usuario puede editarlo. El importe en destino es `total origen × tipo de cambio`, redondeado a 2 decimales. El tipo se persiste en `movements.exchange_rate` en ambas patas. Si las divisas coinciden, no se pide y `exchange_rate` queda `NULL`.
 
-Las dos patas comparten `movements.transfer_link_id`. Borrar una (último movimiento de esa cuenta) borra la otra. Un Ingreso sin enlace no es transferencia.
+Las patas comparten `movements.transfer_link_id`. Editar la fecha o el detalle actualiza ambas patas en la misma transacción. Para cambiar el importe, la divisa o las cuentas, borra la transferencia y créala de nuevo. Borrar cualquiera de las patas borra las dos.
 
 ---
 
@@ -418,12 +423,12 @@ La API local se compone en `app/main.py` y traduce excepciones de dominio a JSON
 | Método | Ruta | Descripción |
 |--------|------|-------------|
 | GET | `/` | Sirve el build de React (`frontend/dist/index.html`) |
-| GET | `/api/patrimonio` | Saldo actual de todas las cuentas (`{id: saldo}`) |
-| GET | `/api/accounts` | Lista con `id`/`name`/`kind`/`currency`/`theme`/`saldo` |
+| GET | `/api/patrimonio` | Saldo por ID de cuenta, numérico para una cuenta fija y `{EUR, USD}` para una mixta |
+| GET | `/api/accounts` | Lista con `id`, `name`, `kind`, `currency`, `theme` y `saldo` para fijas o `balances: {EUR, USD}` para mixtas |
 | POST | `/api/accounts` | Alta de cuenta (+ `Saldo Inicial`) |
-| PUT | `/api/accounts/{cuenta}` | Cambia el `theme` |
+| PUT | `/api/accounts/{cuenta}` | Cambia el `theme` o convierte a mixta con `{"currency":"MIXED"}` |
 | DELETE | `/api/accounts/{cuenta}` | Borra la cuenta y su histórico |
-| GET | `/api/data/{cuenta}` | Movimientos JSON con `_idx` en las filas reales y `null` en las sintéticas. `include_identity=true` incluye `_etag` y `_linkedTransfer` |
+| GET | `/api/data/{cuenta}` | Histórico completo con `Moneda` en mixtas y `_idx` global a la cuenta (`null` en sintéticas). `include_identity=true` incluye `_etag` y `_linkedTransfer`, marca las patas enlazadas con `transferLinked` y las filas de lotes con `holdingManaged` |
 | GET | `/api/accounts/{cuenta}/kpis` | KPIs CASH (saldo, ingresos, gastos, balance + deltas). `period=mes\|trimestre\|año\|custom` |
 | GET | `/api/kpis/consolidated` | KPIs entre cuentas en `currency=EUR\|USD`: ingresos = Nómina/Ingreso sin transferencia de cash + PnL realizado de inversión; gastos = Gasto − Devolución solo de cash; balance = ingresos − gastos. `period=mes\|trimestre\|año\|custom` con periodos naturales (trimestre = ene–mar, abr–jun, jul–sep, oct–dic) y `range=YYYY-MM:YYYY-MM`. Convierte cada divisa con un único tipo de cambio al contado. Conserva los deltas frente al anterior y añade `historicalAverage` (o `null` sin histórico), con `periods`, `fromYm`, `toYm` inclusivos, medias `ingresos`, `gastos`, `balance` y sus respectivos deltas `{diff}` calculados como valor del periodo mostrado menos media |
 | GET | `/api/fx` | Tipo de cambio al contado `base`→`quote` (EUR/USD, yfinance). El usuario confirma |
@@ -452,10 +457,15 @@ La API local se compone en `app/main.py` y traduce excepciones de dominio a JSON
 | POST | `/api/accounts/{cuenta}/portfolio-holdings/refresh-prices` | Refresca `current_price_usd` de holdings abiertas (yfinance) |
 | GET | `/api/accounts/{cuenta}/apuestas` | Abiertas + historial cerrado |
 | POST | `/api/movimiento/{cuenta}` | Añade un movimiento, devuelve el saldo y señala si es el primer gasto del concepto (`conceptoNuevo`) |
-| PUT | `/api/movimiento/{cuenta}` | Recibe `idx` y los campos a editar (`tipo`, `concepto`, `subconcepto`, `total`, `fecha`). Los campos omitidos se conservan. `If-Match` comprueba la identidad de la fila |
+| PUT | `/api/movimiento/{cuenta}` | Recibe `idx` global y los campos a editar (`tipo`, `concepto`, `subconcepto`, `total`, `fecha`, `currency`). Los campos omitidos se conservan. `If-Match` comprueba la identidad de la fila. Fecha y subconcepto se sincronizan en ambas patas de las transferencias |
 | DELETE | `/api/movimiento/{cuenta}` | Borra el último movimiento; si es una pata de transferencia, borra la otra |
 | DELETE | `/api/movimiento/{cuenta}/{idx}` | Borra el movimiento seleccionado; si es una pata de transferencia, borra la otra |
 | POST | `/api/transferencia` | Transferencia entre cuentas (`exchangeRate` si las divisas difieren) |
+
+
+Para una cuenta mixta, envía `currency=EUR|USD` en las consultas de KPIs, series, rankings, presupuestos, transferencias, apuestas y carteras, incluidas las holdings cerradas y el refresco de precios. En altas de movimientos, presupuestos y holdings, y en los cierres por cartera o ticker, envía `"currency": "EUR"` o `"USD"` en el cuerpo. Los cierres de un lote por ID usan la divisa de ese lote. Renombrar una cartera cambia su nombre en ambas divisas.
+
+El alta de cuenta acepta `"currency": "MIXED"` y, si `initialBalance` es distinto de cero, requiere `initialCurrency`. Al editar un movimiento, omitir `currency` conserva la actual. El `saldo` devuelto por la mutación corresponde a la moneda del movimiento. En las transferencias, `originCurrency` y `destinationCurrency` son obligatorios para sus respectivas patas mixtas. `saldo_origen` y `saldo_destino` corresponden a las monedas de cada pata.
 
 ---
 
@@ -478,6 +488,6 @@ La API local se compone en `app/main.py` y traduce excepciones de dominio a JSON
 
 ## Añadir una cuenta nueva
 
-Desde la propia interfaz: pestaña **"+ Cuenta"** (`POST /api/accounts`, `frontend/src/features/accounts/CreateAccountModal.tsx`) — nombre, tipo (CASH/INVESTMENT), divisa (EUR o USD), saldo inicial y tema. No hace falta tocar código ni SQL a mano; `TIPOS_POR_KIND` deriva los tipos del `kind`, no del id.
+Usa la pestaña **+ Cuenta** (`POST /api/accounts`) para elegir nombre, tipo (CASH/INVESTMENT), divisa (EUR, USD o Mixta EUR/USD), saldo inicial y tema. `TIPOS_POR_KIND` deriva los tipos de movimiento de `kind`.
 
 Si la cuenta nueva va a importar histórico desde un CSV externo: darla de alta primero desde la UI, después `uv run python scripts/migrate_csv_to_sqlite.py --db-path accounts.db` con el `<id-cuenta>.csv` correspondiente ya en la raíz del repo (el script solo trae movimientos a una cuenta ya existente, no crea cuentas).

@@ -6,6 +6,7 @@ import pandas as pd
 
 from domain.entities import Movement
 from domain.exceptions import InvalidAmountError, PortfolioHoldingNotFoundError
+from domain.services.currencies import in_currency, resolve_currency
 from domain.services.ledger import LedgerService
 from domain.services.portfolio_holdings import holding_sale_concept
 
@@ -20,8 +21,9 @@ class ClosePortfolioUseCase:
     @atomic_write
     def execute(self, account_id: str, data: dict) -> dict:
         portfolio = data.get("portfolio")
+        currency = resolve_currency(self.repository.get_account(account_id).currency, data.get("currency"))
         open_holdings = [
-            holding for holding in self.repository.list_portfolio_holdings(account_id)
+            holding for holding in in_currency(self.repository.list_portfolio_holdings(account_id), currency)
             if holding.portfolio == portfolio and holding.close_price_usd is None
         ]
         if not open_holdings:
@@ -62,8 +64,9 @@ class ClosePortfolioUseCase:
 
         portfolio = portfolio.strip()
         ticker = ticker.strip()
+        currency = resolve_currency(self.repository.get_account(account_id).currency, data.get("currency"))
         open_holdings = [
-            holding for holding in self.repository.list_portfolio_holdings(account_id)
+            holding for holding in in_currency(self.repository.list_portfolio_holdings(account_id), currency)
             if holding.portfolio == portfolio and holding.ticker == ticker
             and holding.close_price_usd is None
         ]
@@ -97,11 +100,11 @@ class ClosePortfolioUseCase:
         for holding in open_holdings:
             concept = holding_sale_concept(holding)
             invested = next(
-                (m for m in movements if m.type == "Inversión" and m.concept == concept),
+                (m for m in movements if m.type == "Inversión" and m.concept == concept and m.currency == holding.currency),
                 None,
             )
             returned = next(
-                (m for m in movements if m.type == "Inversión_r" and m.concept == concept),
+                (m for m in movements if m.type == "Inversión_r" and m.concept == concept and m.currency == holding.currency),
                 None,
             )
             if invested is None:
@@ -110,7 +113,7 @@ class ClosePortfolioUseCase:
                     occurred_at=pd.Timestamp(holding.contributed_at),
                     type="Inversión",
                     concept=concept,
-                    amount=holding.capital_usd,
+                    amount=holding.capital_usd, currency=holding.currency,
                 ))
             proceeds = round(holding.shares * prices[holding.id], 2)
             if returned is None:
@@ -119,7 +122,7 @@ class ClosePortfolioUseCase:
                     occurred_at=close_at,
                     type="Inversión_r",
                     concept=concept,
-                    amount=proceeds,
+                    amount=proceeds, currency=holding.currency,
                 ))
             else:
                 returned.amount = proceeds

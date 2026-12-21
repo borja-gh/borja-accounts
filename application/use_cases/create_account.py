@@ -1,16 +1,17 @@
 from .atomic import atomic_write
 
+import math
 import re
 import unicodedata
 from datetime import datetime
 
 from domain.entities import Account, Movement
 from domain.exceptions import InvalidAccountError
+from domain.services.currencies import CURRENCIES, MIXED, resolve_currency
 from domain.services.ledger import LedgerService
 from domain.value_objects import AccountKind
 
 
-_SUPPORTED_CURRENCIES = {"EUR", "USD"}
 _SUPPORTED_THEMES = {"clay", "forest", "slate", "plum", "amber", "teal"}
 _DEFAULT_THEME_BY_KIND = {AccountKind.CASH: "clay", AccountKind.INVESTMENT: "forest"}
 
@@ -43,10 +44,12 @@ class CreateAccountUseCase:
             initial_balance = float(data.get("initialBalance") or 0)
         except (TypeError, ValueError):
             raise InvalidAccountError("Saldo inicial inválido")
+        if not math.isfinite(initial_balance):
+            raise InvalidAccountError("Saldo inicial inválido")
 
         currency = data.get("currency") or "EUR"
-        if currency not in _SUPPORTED_CURRENCIES:
-            raise InvalidAccountError(f"Divisa '{currency}' no soportada -- solo EUR o USD")
+        if currency not in (*CURRENCIES, MIXED):
+            raise InvalidAccountError(f"Divisa '{currency}' no soportada")
 
         theme = data.get("theme") or _DEFAULT_THEME_BY_KIND[kind]
         if theme not in _SUPPORTED_THEMES:
@@ -63,10 +66,13 @@ class CreateAccountUseCase:
         account = Account(id=account_id, name=name, kind=kind, currency=currency, theme=theme)
 
         initial_movement = None
+        if initial_balance != 0 or data.get("initialCurrency") is not None:
+            opening_currency = resolve_currency(currency, data.get("initialCurrency"))
         if initial_balance != 0:
             movimiento = Movement(
                 account_id=account_id, occurred_at=datetime.now(),
                 type="Saldo Inicial", concept="Apertura de cuenta", amount=initial_balance,
+                currency=opening_currency,
             )
             initial_movement = self.ledger.recalculate_balances([movimiento])[0]
 

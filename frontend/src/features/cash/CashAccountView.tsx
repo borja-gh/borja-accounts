@@ -23,16 +23,19 @@ import { useGastosMesActual } from '../gastos/useGastosMesActual';
 import { CashBudgetSection } from '../presupuestos/CashBudgetSection';
 import { defaultVisiblePanels } from '../accounts/viewPanels';
 import type { AccountViewHandle } from '../shared/viewHandle';
-import type { AccountSummary, KpiPeriodFilter, RankingMode } from '../../api/types';
+import type { AccountSummary, Currency, KpiPeriodFilter, RankingMode } from '../../api/types';
 
 interface Props {
   account: AccountSummary;
+  selectedCurrency?: Currency;
   onDataChanged: () => void;
 }
 
 export const CashAccountView = forwardRef<AccountViewHandle, Props>(function CashAccountView(
-  { account, onDataChanged }, ref,
+  { account, selectedCurrency, onDataChanged }, ref,
 ) {
+  const reportCurrency = account.currency === 'MIXED' ? (selectedCurrency ?? 'EUR') : undefined;
+  const currency = account.currency === 'MIXED' ? (selectedCurrency ?? 'EUR') : account.currency;
   const [period, setPeriod] = useState<KpiPeriodFilter>({ type: 'mes' });
   const [desgloseRange, setDesgloseRange] = useState<RangeFilter>(DEFAULT_RANGE_FILTER);
   const [gastosRange, setGastosRange] = useState<RangeFilter>(DEFAULT_RANGE_FILTER);
@@ -42,25 +45,26 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
   const [gastosYearRange, setGastosYearRange] = useState<RangeFilter>({ type: 'all' });
   const activeGastosRange = gastosAggregation === 'año' ? gastosYearRange : gastosRange;
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-  const [reportReloadToken, setReportReloadToken] = useState(0);
-  const { kpi, reload: reloadKpis } = useAccountKpis(account.id, period);
-  const { data, reload: reloadData } = useAccountData(account.id);
+  const [reportRevision, setReportRevision] = useState(0);
+  const { kpi, reload: reloadKpis } = useAccountKpis(account.id, period, reportCurrency);
+  const { data: accountData, reload: reloadData } = useAccountData(account.id);
+  const data = reportCurrency ? accountData?.filter((row) => row.Moneda === reportCurrency) : accountData;
   const { report: saldoReport, reload: reloadSaldo } = useRangeReport(
-    (f) => fetchSaldoEvolucion(account.id, f),
+    (f) => fetchSaldoEvolucion(account.id, f, reportCurrency),
     desgloseRange,
-    [account.id],
+    [account.id, reportCurrency],
   );
   const { report: mensualReport, reload: reloadMensual } = useRangeReport(
-    (f) => fetchMensualEvolucion(account.id, f),
+    (f) => fetchMensualEvolucion(account.id, f, reportCurrency),
     desgloseRange,
-    [account.id],
+    [account.id, reportCurrency],
   );
   const { report: gastosRanking, reload: reloadGastosRanking } = useRangeReport(
-    (f) => fetchGastosRanking(account.id, f, f.type === 'all' || f.type === 'year' ? gastosMode : 'total'),
+    (f) => fetchGastosRanking(account.id, f, f.type === 'all' || f.type === 'year' ? gastosMode : 'total', reportCurrency),
     activeGastosRange,
-    [account.id, gastosMode, gastosAggregation],
+    [account.id, gastosMode, gastosAggregation, reportCurrency],
   );
-  const { report: gastosMesActual, reload: reloadGastosMesActual } = useGastosMesActual(account.id);
+  const { report: gastosMesActual, reload: reloadGastosMesActual } = useGastosMesActual(account.id, reportCurrency);
   const visiblePanels = new Set(account.visiblePanels ?? defaultVisiblePanels(account.kind));
   const hasBreakdownPanels = ['cash_balance', 'monthly'].some((panel) => visiblePanels.has(panel));
 
@@ -71,7 +75,7 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
     reloadMensual();
     reloadGastosRanking();
     reloadGastosMesActual();
-    setReportReloadToken((value) => value + 1);
+    setReportRevision((value) => value + 1);
     onDataChanged();
   }
 
@@ -104,15 +108,15 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
       {visiblePanels.has('overview') && (
         <>
           <SectionHeading title="Resumen general" />
-          <div className="kpis">{kpi && <KpiCards kpi={kpi} period={period} currency={account.currency} />}</div>
-          {gastosMesActual && <GastoAlert alert={gastosMesActual.alert} currency={account.currency} />}
+          <div className="kpis">{kpi && <KpiCards kpi={kpi} period={period} currency={currency} />}</div>
+          {gastosMesActual && <GastoAlert alert={gastosMesActual.alert} currency={currency} />}
         </>
       )}
 
       {visiblePanels.has('cash_budget') && (
         <>
           <SectionHeading title="Presupuesto" />
-          <CashBudgetSection account={account.id} currency={account.currency} reloadToken={reportReloadToken} />
+          <CashBudgetSection account={account.id} currency={currency} reportCurrency={reportCurrency} reloadToken={reportRevision} />
         </>
       )}
 
@@ -125,14 +129,14 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
               <div className="chart-card">
                 <div className="chart-label">Evolución del saldo</div>
                 <div className="chart-plot">
-                  {saldoReport && <SaldoChart kind={account.kind} report={saldoReport} currency={account.currency} theme={account.theme} />}
+                  {saldoReport && <SaldoChart kind={account.kind} report={saldoReport} currency={currency} theme={account.theme} />}
                 </div>
               </div>
             )}
             {visiblePanels.has('monthly') && (
               <div className="chart-card">
                 <div className="chart-label">Evolución mensual</div>
-                <div className="chart-plot">{mensualReport && <MensualChart report={mensualReport} />}</div>
+                <div className="chart-plot">{mensualReport && <MensualChart report={mensualReport} currency={currency} />}</div>
               </div>
             )}
             {visiblePanels.has('expenses') && gastosRanking && (
@@ -189,10 +193,11 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
             {visiblePanels.has('expense_evolution') && (
               <GastosEvolucionSection
                 account={account.id}
-                currency={account.currency}
+                currency={currency}
                 theme={account.theme}
                 movements={data ?? []}
-                reloadToken={reportReloadToken}
+                reportCurrency={reportCurrency}
+                reloadToken={reportRevision}
               />
             )}
           </div>
@@ -203,7 +208,7 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
         <>
           <SectionHeading title="Apuestas" />
           {data && <div className="filter-row"><RangeFilterBar data={data} filter={apuestasRange} onChange={setApuestasRange} /></div>}
-          <ApuestasSection account={account.id} filter={apuestasRange} reloadToken={reportReloadToken} onDataChanged={refreshAll} />
+          <ApuestasSection account={account.id} currency={currency} reportCurrency={reportCurrency} filter={apuestasRange} reloadToken={reportRevision} onDataChanged={refreshAll} />
         </>
       )}
 
@@ -212,8 +217,10 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
         <MovimientosSection
           account={account.id}
           kind={account.kind}
-          currency={account.currency}
+          currency={currency}
           data={data}
+          allData={reportCurrency ? accountData ?? undefined : undefined}
+          reportCurrency={reportCurrency}
           visiblePanels={account.visiblePanels ?? defaultVisiblePanels(account.kind)}
           onDataChanged={refreshAll}
         />

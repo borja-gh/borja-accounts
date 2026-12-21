@@ -1,9 +1,13 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from domain.services.currencies import in_currency, resolve_currency
 from domain.services.period_filter import filter_by_field
 from domain.services.portfolio_holdings import compute_open_investment_summary, holding_sale_concept
 from domain.services.positions import ClosedPosition, compute_closed_positions
+
+from .atomic import atomic_read
+
 
 TZ = ZoneInfo("Europe/Madrid")
 
@@ -12,10 +16,13 @@ class GetPortfolioReportUseCase:
     def __init__(self, repository):
         self.repository = repository
 
-    def execute(self, account_id: str, range_type: str, year: int | str | None, reference: datetime) -> dict:
+    @atomic_read
+    def execute(self, account_id: str, range_type: str, year: int | str | None, reference: datetime, currency: str | None = None) -> dict:
+        account = self.repository.get_account(account_id)
+        currency = resolve_currency(account.currency, currency)
         reference_local = reference.astimezone(TZ)
-        movements = self.repository.load(account_id)
-        holdings = self.repository.list_portfolio_holdings(account_id)
+        movements = in_currency(self.repository.load(account_id), currency)
+        holdings = in_currency(self.repository.list_portfolio_holdings(account_id), currency)
 
         summary = compute_open_investment_summary(movements, holdings)
         open_capital = summary.capital_usd

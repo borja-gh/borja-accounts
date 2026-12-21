@@ -130,7 +130,7 @@ describe('CashAccountView expense periods', () => {
     expect(fetch).toHaveBeenCalledWith('/api/accounts/cash/gastos-ranking?range=custom&mode=total&year=2027-02%3A2027-02');
     expect(screen.getByRole('button', { name: 'feb 2027' })).toHaveClass('active');
     expect(otherRequests()).toEqual(initialOtherRequests);
-    expect(useAccountKpis).toHaveBeenLastCalledWith('cash', { type: 'mes' });
+    expect(useAccountKpis).toHaveBeenLastCalledWith('cash', { type: 'mes' }, undefined);
     expect(vi.mocked(MovimientosSection).mock.calls.at(-1)?.[0].data).toBe(movements);
 
     fireEvent.click(screen.getByRole('button', { name: 'Histórico' }));

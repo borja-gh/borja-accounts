@@ -1,3 +1,11 @@
+MOVEMENT_VERSION_UPDATE_TRIGGER = """
+CREATE TRIGGER IF NOT EXISTS agent_movement_update_version AFTER UPDATE ON movements
+BEGIN
+    INSERT INTO agent_movement_versions VALUES (NEW.id, 1)
+    ON CONFLICT(movement_id) DO UPDATE SET version = version + 1;
+END;
+"""
+
 AGENT_SCHEMA = """
 CREATE TABLE IF NOT EXISTS agent_tokens (
     id TEXT NOT NULL PRIMARY KEY,
@@ -24,11 +32,7 @@ BEGIN
     INSERT INTO agent_movement_versions VALUES (NEW.id, 1)
     ON CONFLICT(movement_id) DO UPDATE SET version = version + 1;
 END;
-CREATE TRIGGER IF NOT EXISTS agent_movement_update_version AFTER UPDATE ON movements
-BEGIN
-    INSERT INTO agent_movement_versions VALUES (NEW.id, 1)
-    ON CONFLICT(movement_id) DO UPDATE SET version = version + 1;
-END;
+""" + MOVEMENT_VERSION_UPDATE_TRIGGER + """
 CREATE TABLE IF NOT EXISTS agent_idempotency (
     token_id TEXT NOT NULL REFERENCES agent_tokens(id),
     account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

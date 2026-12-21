@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { deleteMovement } from '../../api/client';
-import type { AccountId, AccountKind, Movement } from '../../api/types';
+import type { AccountId, AccountKind, Currency, Movement } from '../../api/types';
 import { useToast } from '../../components/ToastContext';
 import { fd, money } from '../../lib/format';
 import { AddMovementForm, type AddMovementFormHandle } from './AddMovementForm';
@@ -15,11 +15,13 @@ interface Props {
   kind: AccountKind;
   currency: string;
   data: Movement[];
+  allData?: Movement[];
+  reportCurrency?: Currency;
   visiblePanels: string[];
   onDataChanged: () => void;
 }
 
-export function MovimientosSection({ account, kind, currency, data, visiblePanels, onDataChanged }: Props) {
+export function MovimientosSection({ account, kind, currency, data, allData, reportCurrency, visiblePanels, onDataChanged }: Props) {
   const [search, setSearch] = useState<MovSearch>(EMPTY_SEARCH);
   const [editingMovement, setEditingMovement] = useState<Movement | null>(null);
   const formRef = useRef<AddMovementFormHandle>(null);
@@ -48,7 +50,7 @@ export function MovimientosSection({ account, kind, currency, data, visiblePanel
   async function handleDelete(idx: number) {
     const row = data.find((item) => item._idx === idx);
     if (!row || row.Tipo === 'Saldo Inicial') return;
-    if (!window.confirm(`¿Borrar este movimiento?\n\n${fd(row.Fecha)} · ${row.Tipo} · ${row.Concepto} · ${money(row.Total, currency)}\n\nSi es una transferencia, también se borrará la otra cuenta.`)) return;
+    if (!window.confirm(`¿Borrar este movimiento?\n\n${fd(row.Fecha)} · ${row.Tipo} · ${row.Concepto} · ${money(row.Total, currency)}\n\nSi es una transferencia, se borrarán las dos patas.`)) return;
     try {
       const result = await deleteMovement(account, idx, row._etag);
       if (!result.ok) {
@@ -90,7 +92,7 @@ export function MovimientosSection({ account, kind, currency, data, visiblePanel
               <div className="section-head">
                 <span className="section-title">Añadir movimiento</span>
               </div>
-              <AddMovementForm ref={formRef} account={account} kind={kind} currency={currency} data={data} onSaved={afterMutation} />
+              <AddMovementForm ref={formRef} account={account} kind={kind} currency={currency} reportCurrency={reportCurrency} data={data} onSaved={afterMutation} />
             </div>
           )}
           {canShowMovementTotal && (
@@ -104,7 +106,8 @@ export function MovimientosSection({ account, kind, currency, data, visiblePanel
         account={account}
         kind={kind}
         currency={currency}
-        data={data}
+        reportCurrency={reportCurrency}
+        data={allData ?? data}
         onClose={() => setEditingMovement(null)}
         onSaved={afterMutation}
       />

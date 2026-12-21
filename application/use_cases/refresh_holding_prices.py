@@ -1,3 +1,6 @@
+from domain.services.currencies import in_currency, resolve_currency
+
+
 class RefreshHoldingPricesUseCase:
     """Refresca current_price_usd de todas las holdings ABIERTAS de la
     cuenta de una vez (vía MarketDataProvider) -- las cerradas no cambian,
@@ -7,9 +10,10 @@ class RefreshHoldingPricesUseCase:
         self.repository = repository
         self.market_data = market_data
 
-    def execute(self, account_id: str) -> dict:
+    def execute(self, account_id: str, currency: str | None = None) -> dict:
         account = self.repository.get_account(account_id)
-        holdings = self.repository.list_portfolio_holdings(account_id)
+        currency = resolve_currency(account.currency, currency)
+        holdings = in_currency(self.repository.list_portfolio_holdings(account_id), currency)
         open_holdings = [h for h in holdings if h.close_price_usd is None]
         tickers = sorted({h.ticker for h in open_holdings})
 
@@ -24,7 +28,7 @@ class RefreshHoldingPricesUseCase:
                 continue
             price, quote_currency = quote
             rate = 1.0
-            account_currency = account.currency.upper()
+            account_currency = holding.currency
             if quote_currency != account_currency:
                 pair = (quote_currency, account_currency)
                 if pair not in rates:

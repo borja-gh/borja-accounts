@@ -1,3 +1,4 @@
+import type { Currency } from '../../api/types';
 import { useEffect, useState, type SyntheticEvent } from 'react';
 import { closePortfolio, closePortfolioPosition, fetchClosedPortfolioHoldings, updatePortfolioHolding } from '../../api/client';
 import type { AccountId, ClosedInvestPosition, ClosedPortfolioHolding, OpenInvestPosition, PortfolioHoldingDetail, PortfolioReport } from '../../api/types';
@@ -206,10 +207,11 @@ function HoldingRow({
   );
 }
 
-function OpenPortfolioRow({ account, p, currency, onSaved, onRename }: {
+function OpenPortfolioRow({ account, p, currency, reportCurrency, onSaved, onRename }: {
   account: AccountId;
   p: OpenInvestPosition;
   currency: string;
+  reportCurrency?: Currency;
   onSaved: () => void;
   onRename: (portfolio: string) => void;
 }) {
@@ -248,7 +250,7 @@ function OpenPortfolioRow({ account, p, currency, onSaved, onRename }: {
       return;
     }
     const prices = rawPrices.map(({ holdingId, raw }) => ({ holdingId, closePrice: parseDecimal(raw) }));
-    const result = await closePortfolio(account, { portfolio: p.concepto, fecha: closeDate, prices });
+    const result = await closePortfolio(account, { portfolio: p.concepto, fecha: closeDate, prices, ...(reportCurrency ? { currency: reportCurrency } : {}) });
     if (!result.ok) {
       showToast(result.error || 'Error al cerrar la cartera', 'err');
       return;
@@ -275,6 +277,7 @@ function OpenPortfolioRow({ account, p, currency, onSaved, onRename }: {
       ticker,
       closePrice: parseDecimal(price),
       fecha: closeDate,
+      ...(reportCurrency ? { currency: reportCurrency } : {}),
     });
     if (!result.ok) {
       showToast(result.error || 'Error al cerrar la posición', 'err');
@@ -441,10 +444,11 @@ function tickerOfClosedRow(concepto: string): string | null {
   return segments.length > 1 ? segments[1] : null;
 }
 
-function ClosedPositionRow({ account, row, currency, onRename }: {
+function ClosedPositionRow({ account, row, currency, reportCurrency, onRename }: {
   account: AccountId;
   row: ClosedInvestPosition;
   currency: string;
+  reportCurrency?: Currency;
   onRename: (portfolio: string) => void;
 }) {
   const portfolio = portfolioOfClosedRow(row.Concepto);
@@ -454,7 +458,7 @@ function ClosedPositionRow({ account, row, currency, onRename }: {
 
   function handleToggle(event: SyntheticEvent<HTMLDetailsElement>) {
     if (!event.currentTarget.open || lots !== null || failed) return;
-    fetchClosedPortfolioHoldings(account)
+    fetchClosedPortfolioHoldings(account, reportCurrency)
       .then((all) => setLots(all.filter((h) => h.portfolio === portfolio && (ticker === null || h.ticker === ticker))))
       .catch(() => setFailed(true));
   }
@@ -544,6 +548,7 @@ interface Props {
   account: AccountId;
   report: PortfolioReport;
   currency: string;
+  reportCurrency?: Currency;
   onSaved: () => void;
 }
 
@@ -555,7 +560,7 @@ interface Props {
  * tienen algún precio. Todo se muestra en la divisa nativa de la cuenta,
  * incluido el historial legado (Cartera 1, sin CSV) -- ver
  * scripts/backfill_exchange_rates.py. */
-export function InversionesBody({ account, report, currency, onSaved }: Props) {
+export function InversionesBody({ account, report, currency, reportCurrency, onSaved }: Props) {
   const [renamingPortfolio, setRenamingPortfolio] = useState<string | null>(null);
   if (!report.openCount && !report.closedCount) {
     return <div className="empty">No hay carteras registradas todavía.</div>;
@@ -588,6 +593,7 @@ export function InversionesBody({ account, report, currency, onSaved }: Props) {
                 account={account}
                 p={p}
                 currency={currency}
+                reportCurrency={reportCurrency}
                 onSaved={onSaved}
                 onRename={setRenamingPortfolio}
               />
@@ -623,6 +629,7 @@ export function InversionesBody({ account, report, currency, onSaved }: Props) {
                 account={account}
                 row={row}
                 currency={currency}
+                reportCurrency={reportCurrency}
                 onRename={setRenamingPortfolio}
               />
             ))}

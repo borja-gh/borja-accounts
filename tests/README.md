@@ -50,7 +50,9 @@ pytest tests -v
 
 Los análisis de gasto conservan el neto con signo (`Gasto` − `Devolución`) en la fecha de cada movimiento. `test_net_expenses.py` verifica coherencia entre ventanas, rankings, subconceptos, presupuestos y series, además de la exclusión de transferencias propias de los ingresos.
 
-`test_movement_reclassification.py` verifica los campos conservados al reclasificar, el gasto neto negativo, la identidad de las transferencias y los orígenes de liquidación. `test_monthly_expense_exports.py` cubre cierres locales, meses a cero, persistencia, PDFs EUR/USD, colisiones y reintentos sobre SQLite temporal. En frontend, las pruebas de movimientos y gastos cubren los controles de edición, los dos niveles del total y el flujo de exportación.
+`test_movement_reclassification.py` verifica los campos conservados al reclasificar, el gasto neto negativo, los ETags con el índice global de la cuenta, la sincronización de transferencias y las dependencias de apuestas y carteras por divisa. `test_monthly_expense_exports.py` cubre cierres locales, meses a cero, persistencia, PDFs fijos y mixtos, colisiones y reintentos sobre SQLite temporal. En frontend, las pruebas de movimientos y gastos cubren los controles de edición, los dos niveles del total y el flujo de exportación.
+
+`test_mixed_currencies.py` cubre la migración en SQLite, los saldos nativos, la edición de moneda con ETag, el CSV, los presupuestos, las transferencias internas y entre cuentas, la separación de cierres y holdings, los KPIs consolidados con FX simulado y la API de agentes. Usa datos sintéticos en bases temporales. El golden master protege las cuentas fijas con el mismo snapshot.
 
 `test_assistant_removal.py` verifica que las rutas retiradas devuelven 404, que una base nueva no crea tablas del asistente y que las bases existentes conservan sus datos históricos inactivos junto con las cuentas, movimientos y vistas. `test_account_view.py` cubre el guardado de selecciones legacy: ignora `assistant` y valida el resto de paneles según el tipo de cuenta.
 

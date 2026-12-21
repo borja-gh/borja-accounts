@@ -5,6 +5,7 @@ from dataclasses import replace
 import pandas as pd
 
 from domain.exceptions import InsufficientCashError, InvalidAmountError, InvalidDateError, PortfolioHoldingNotFoundError
+from domain.services.currencies import in_currency
 from domain.services.holding_amounts import resolve_edited_amounts
 from domain.services.ledger import LedgerService
 from domain.services.portfolio_holdings import holding_sale_concept
@@ -33,6 +34,8 @@ class EditPortfolioHoldingUseCase:
         holding = next((h for h in holdings if h.id == holding_id), None)
         if holding is None:
             raise PortfolioHoldingNotFoundError(f"Holding {holding_id} no encontrada en '{account_id}'")
+        if "currency" in data and data["currency"] != holding.currency:
+            raise InvalidAmountError("La divisa de un lote se fija en la compra")
 
         ticker = holding.ticker
         if "ticker" in data:
@@ -83,7 +86,9 @@ class EditPortfolioHoldingUseCase:
 
         movements = list(self.repository.load(account_id))
         if capital > holding.capital_usd:
-            caja = available_cash(movements, holdings, self.ledger, account_id)
+            caja = available_cash(
+                in_currency(movements, holding.currency), in_currency(holdings, holding.currency), self.ledger, account_id,
+            )
             delta = round(capital - holding.capital_usd, 2)
             if delta > caja:
                 raise InsufficientCashError(
@@ -94,7 +99,7 @@ class EditPortfolioHoldingUseCase:
         old_concept = holding_sale_concept(holding)
         new_concept = holding_sale_concept(updated)
         for movement in movements:
-            if movement.concept != old_concept or movement.type not in ("Inversión", "Inversión_r"):
+            if movement.currency != holding.currency or movement.concept != old_concept or movement.type not in ("Inversión", "Inversión_r"):
                 continue
             movement.concept = new_concept
             if movement.type == "Inversión" and is_open:

@@ -32,24 +32,26 @@ class LedgerService:
         concepto -- y cerrarla solo mueve el saldo por la ganancia/pérdida
         neta (lo devuelto menos lo invertido en ese concepto), nunca por el
         importe devuelto bruto."""
-        saldo = 0.0
-        invertido_por_concepto: dict[str, float] = {}
+        balances: dict[str | None, float] = {}
+        invested: dict[tuple[str | None, str], float] = {}
         for m in movements:
+            saldo = balances.get(m.currency, 0.0)
+            key = (m.currency, m.concept)
             if m.type == "Inversión":
-                invertido_por_concepto[m.concept] = invertido_por_concepto.get(m.concept, 0.0) + m.amount
+                invested[key] = invested.get(key, 0.0) + m.amount
             elif m.type == "Inversión_r":
-                invertido = invertido_por_concepto.get(m.concept, 0.0)
-                saldo += m.amount - invertido
+                saldo += m.amount - invested.get(key, 0.0)
             elif m.type in self.positive_types:
                 saldo += m.amount
             else:
                 saldo -= m.amount
+            balances[m.currency] = saldo
             m.balance = round(saldo, 2)
         return movements
 
     def validate_type_and_concept(
         self, kind: AccountKind, movements: list[Movement], tipo: str, concepto: str,
-        subconcepto: str | None = None, exclude_id=None,
+        subconcepto: str | None = None, exclude_id=None, *, currency: str | None = None,
     ) -> None:
         """Lanza una DomainError si la combinación tipo/concepto no es válida
         para este kind de cuenta. exclude_id excluye ese movimiento de la
@@ -58,7 +60,10 @@ class LedgerService:
             raise InvalidMovementTypeError(f"Tipo '{tipo}' no válido para esta cuenta")
         if not concepto:
             raise EmptyConceptError("El concepto no puede estar vacío")
-        check = movements if exclude_id is None else [m for m in movements if m.id != exclude_id]
+        check = [
+            m for m in movements
+            if m.id != exclude_id and (currency is None or m.currency == currency)
+        ]
 
         if tipo in ("Inversión_r", "Apuestas_r"):
             tipo_origen = "Inversión" if tipo == "Inversión_r" else "Apuestas"
@@ -75,11 +80,12 @@ class LedgerService:
             raise InvalidTransferError("Las transferencias no se pueden reclasificar")
 
         self.validate_type_and_concept(
-            kind, movements, edited.type, edited.concept, edited.subconcept, exclude_id=original.id,
+            kind, movements, edited.type, edited.concept, edited.subconcept,
+            exclude_id=original.id, currency=edited.currency,
         )
         if original.type in ("Apuestas", "Inversión"):
             def matches(m: Movement) -> bool:
-                return m.concept == original.concept and (
+                return (m.currency, m.concept) == (original.currency, original.concept) and (
                     original.type != "Apuestas" or m.subconcept == original.subconcept
                 )
 

@@ -11,13 +11,14 @@ interface Props {
   open: boolean;
   account: AccountId;
   currency: Currency;
+  reportCurrency?: Currency;
   caja: number;
   portfolios: string[];
   onClose: () => void;
   onCreated: () => void;
 }
 
-export function CreateHoldingModal({ open, account, currency, caja, portfolios, onClose, onCreated }: Props) {
+export function CreateHoldingModal({ open, account, currency, reportCurrency, caja, portfolios, onClose, onCreated }: Props) {
   const [portfolio, setPortfolio] = useState('');
   const [ticker, setTicker] = useState('');
   const [company, setCompany] = useState('');
@@ -28,7 +29,7 @@ export function CreateHoldingModal({ open, account, currency, caja, portfolios, 
   const [exchangeRate, setExchangeRate] = useState('');
   const [fecha, setFecha] = useState(localISODateTime());
   const showToast = useToast();
-  const needsUsdHelper = currency !== 'USD';
+  const needsUsdHelper = !reportCurrency && currency !== 'USD';
 
   useEffect(() => {
     if (open) {
@@ -101,6 +102,7 @@ export function CreateHoldingModal({ open, account, currency, caja, portfolios, 
     }
     try {
       const body = await createPortfolioHolding(account, {
+        ...(reportCurrency ? { currency: reportCurrency } : {}),
         portfolio: trimmedPortfolio,
         ticker: trimmedTicker,
         company: company.trim() || undefined,

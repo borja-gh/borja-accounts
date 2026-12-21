@@ -1,3 +1,4 @@
+import type { Currency } from '../../api/types';
 import { useEffect, useState } from 'react';
 import type { Data, Layout } from 'plotly.js-dist-min';
 import { fetchGastosEvolucion } from '../../api/client';
@@ -12,12 +13,13 @@ import { baseLayout } from './baseLayout';
 interface Props {
   account: string;
   currency: string;
+  reportCurrency?: Currency;
   theme?: ThemeName | null;
   movements: Movement[];
   reloadToken: number;
 }
 
-export function GastosEvolucionSection({ account, currency, theme, movements, reloadToken }: Props) {
+export function GastosEvolucionSection({ account, currency, reportCurrency, theme, movements, reloadToken }: Props) {
   const [filter, setFilter] = useState<RangeFilter>(DEFAULT_RANGE_FILTER);
   const [response, setResponse] = useState<{
     report: GastosEvolucionReport | null;
@@ -34,7 +36,7 @@ export function GastosEvolucionSection({ account, currency, theme, movements, re
 
   useEffect(() => {
     let active = true;
-    fetchGastosEvolucion(account, filter)
+    fetchGastosEvolucion(account, filter, reportCurrency)
       .then((report) => {
         if (active) setResponse({ report, error: '', account, filter, reloadToken });
       })
@@ -42,7 +44,7 @@ export function GastosEvolucionSection({ account, currency, theme, movements, re
         if (active) setResponse({ report: null, error: 'No se pudo cargar la evolución del gasto.', account, filter, reloadToken });
       });
     return () => { active = false; };
-  }, [account, filter, reloadToken]);
+  }, [account, filter, reloadToken, reportCurrency]);
 
   const selectedConcept = report?.conceptos.find((item) => item.concepto === concept);
   const selectedSubconcept = selectedConcept?.subconceptos.find((item) => JSON.stringify(item.subconcepto) === subconcept);

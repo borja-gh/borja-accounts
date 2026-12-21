@@ -11,14 +11,14 @@ from domain.exceptions import InvalidAmountError, InvalidDateError
 _ALLOW_ZERO_TYPES = {"Apuestas_r"}
 
 
-def parse_total(data: dict) -> float:
+def parse_total(data: dict, *, allow_zero: bool = False) -> float:
     try:
         total = float(data["total"])
     except (KeyError, TypeError, ValueError):
         raise InvalidAmountError("Importe inválido")
     if math.isnan(total) or math.isinf(total) or total < 0:
         raise InvalidAmountError("El importe debe ser mayor que cero")
-    if total == 0 and data.get("tipo") not in _ALLOW_ZERO_TYPES:
+    if total == 0 and not allow_zero and data.get("tipo") not in _ALLOW_ZERO_TYPES:
         raise InvalidAmountError("El importe debe ser mayor que cero")
     return total
 

@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from domain.exceptions import ExpenseExportError, ExpenseExportUnavailable
 from domain.services.calendar import month_key
+from domain.services.currencies import CURRENCIES, MIXED, in_currency
 from domain.services.monthly_expenses import monthly_expense_section
 from domain.services.period_filter import months_between, shift_ym
 from domain.value_objects import AccountKind
@@ -23,8 +24,6 @@ class MonthlyExpenseExports:
         account = self.repository.get_account(account_id)
         if account.kind != AccountKind.CASH:
             raise ExpenseExportError("La exportación de gastos solo está disponible para cuentas CASH")
-        if account.currency not in {"EUR", "USD"}:
-            raise ExpenseExportError("La exportación requiere una cuenta en EUR o USD")
         return account
 
     @staticmethod
@@ -76,7 +75,12 @@ class MonthlyExpenseExports:
                 slug = re.sub(r"[^a-z0-9-]", "-", account_id.lower())[:48].strip("-") or "cuenta"
                 identity = sha256(account_id.encode()).hexdigest()[:16]
                 path = str(PurePath(folder) / f"gastos-{slug}-{identity}-{month}.pdf")
-                sections = [monthly_expense_section(account.currency, self.repository.load(account_id), month)]
+                movements = self.repository.load(account_id)
+                currencies = CURRENCIES if account.currency == MIXED else (account.currency,)
+                sections = [
+                    monthly_expense_section(currency, in_currency(movements, currency), month)
+                    for currency in currencies
+                ]
                 pdf = self.render_pdf(account.name, month, shift_ym(month, -1), sections, str(uuid4()))
                 self.store.prepare(account_id, month, path, pdf)
 

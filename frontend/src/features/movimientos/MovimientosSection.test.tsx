@@ -60,3 +60,42 @@ it('reclasifica un ingreso como devolución y vuelve a cargar los paneles sin ca
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ idx: 0, tipo: 'Devolución' });
 });
+
+it('envía tipo y divisa con el índice global de la fila mixta y mantiene la pata enlazada bloqueada', async () => {
+  const row: Movement = {
+    Fecha: '2026-05-04 12:37:49', Tipo: 'Ingreso', Concepto: 'Coche', Subconcepto: 'Seguro',
+    Total: 18.451, Saldo: 18.45, Moneda: 'EUR', _idx: 4, _etag: '"selected:1"',
+  };
+  const linked: Movement = {
+    ...row, Concepto: 'Desde USD', _idx: 8, _etag: '"linked:2"', transferLinked: true,
+  };
+  const request = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ saldo: 18.45 }) });
+  vi.stubGlobal('fetch', request);
+  render(
+    <ToastProvider>
+      <MovimientosSection account="cash" kind="CASH" currency="EUR" reportCurrency="EUR"
+        data={[row, linked]} visiblePanels={['add_movement']} onDataChanged={vi.fn()} />
+    </ToastProvider>,
+  );
+  const movementRow = screen.getByText('Coche').closest('tr')!;
+  fireEvent.click(within(movementRow).getByRole('button', { name: 'Editar' }));
+  const dialog = () => within(screen.getByRole('heading', { name: 'Editar movimiento' }).parentElement!);
+  fireEvent.change(dialog().getByLabelText('Tipo'), { target: { value: 'Devolución' } });
+  fireEvent.change(dialog().getByLabelText('Divisa'), { target: { value: 'USD' } });
+  fireEvent.click(dialog().getByRole('button', { name: 'Guardar cambios' }));
+  await waitFor(() => expect(screen.queryByRole('heading', { name: 'Editar movimiento' })).not.toBeInTheDocument());
+  expect(request.mock.calls[0][1].headers['If-Match']).toBe('"selected:1"');
+  expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ idx: 4, tipo: 'Devolución', currency: 'USD' });
+
+  const transferRow = screen.getByText('Desde USD').closest('tr')!;
+  expect(within(transferRow).queryByRole('button', { name: 'Duplicar' })).not.toBeInTheDocument();
+  fireEvent.click(within(transferRow).getByRole('button', { name: 'Editar' }));
+  expect(dialog().getByLabelText('Tipo')).toBeDisabled();
+  expect(dialog().queryByLabelText('Divisa')).not.toBeInTheDocument();
+  expect(dialog().getByPlaceholderText('0.00')).toHaveAttribute('readonly');
+  fireEvent.change(dialog().getByPlaceholderText('Busca un subconcepto…'), { target: { value: 'Cambio' } });
+  fireEvent.click(dialog().getByRole('button', { name: 'Guardar cambios' }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(request.mock.calls[1][1].headers['If-Match']).toBe('"linked:2"');
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ idx: 8, tipo: 'Ingreso', subconcepto: 'Cambio' });
+});

@@ -43,7 +43,8 @@ def _delta(curr: float, prv: float) -> Delta:
 
 
 def compute_investment_kpis(movements: list[Movement], holdings: list[PortfolioHolding],
-                       saldo: float, kpi_type: str, reference: datetime) -> InvestmentKPIResult:
+                            saldo: float, kpi_type: str, reference: datetime,
+                            internal_links=frozenset()) -> InvestmentKPIResult:
     reference_local = reference.astimezone(TZ)
     slices = period_slices(kpi_type, reference_local)
 
@@ -59,8 +60,9 @@ def compute_investment_kpis(movements: list[Movement], holdings: list[PortfolioH
         sent = sum(m.amount for m in rs if is_transfer_out(m))
         return _r2(rec - sent)
 
-    curr_a = aportado([m for m in movements if slices.in_curr(_fecha_str(m))])
-    prv_a = aportado([m for m in movements if slices.in_prv(_fecha_str(m))])
+    external = [m for m in movements if m.transfer_link_id not in internal_links]
+    curr_a = aportado([m for m in external if slices.in_curr(_fecha_str(m))])
+    prv_a = aportado([m for m in external if slices.in_prv(_fecha_str(m))])
 
     closed = compute_closed_positions(movements, "Inversión", "Inversión_r")
 

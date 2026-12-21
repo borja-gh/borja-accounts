@@ -81,10 +81,12 @@ class MovementRepository(Protocol):
     def list_cash_budgets(self, account_id: str) -> list[CashBudget]:
         ...
 
-    def get_cash_budget(self, account_id: str, period_type: str, year: int, month: int) -> CashBudget | None:
+    def get_cash_budget(self, account_id: str, period_type: str, year: int, month: int,
+                        currency: str | None = None) -> CashBudget | None:
         ...
 
-    def upsert_cash_budget(self, account_id: str, period_type: str, year: int, month: int, amount: float) -> CashBudget:
+    def upsert_cash_budget(self, account_id: str, period_type: str, year: int, month: int, amount: float,
+                           currency: str | None = None) -> CashBudget:
         ...
 
     def delete_cash_budget(self, account_id: str, budget_id: int) -> None:
