@@ -13,7 +13,10 @@ Reglas de seguridad:
 - Verifica la secuencia completa de cada CSV tras persistir y revierte
   todas las cuentas de la importación ante cualquier discrepancia.
 - Una cuenta mixta exige Moneda por fila y recalcula sus saldos nativos.
-  Los enlaces explícitos identifican ambas patas incluso entre divisas.
+  Los enlaces explícitos identifican ambas patas incluso entre divisas y se
+  comprueban contra el tipo de cambio si consta en alguna pata.
+- Al reemplazar solo una pata con --force, el CSV debe conservar el UUID
+  compartido. Si se reemplazan ambas patas fijas, se admite el CSV legacy.
 - --dry-run: no escribe nada, solo informa qué haría.
 - --csv-dir por defecto es la raíz del repo (ruta absoluta calculada desde
   este script), nunca el cwd del proceso -- una lección de un incidente
@@ -26,6 +29,7 @@ Uso:
     python scripts/migrate_csv_to_sqlite.py --db-path accounts.db
 """
 import argparse
+import math
 import os
 import sqlite3
 import sys
@@ -41,6 +45,7 @@ from domain.services.currencies import MIXED  # noqa: E402
 from domain.services.ledger import LedgerService  # noqa: E402
 from infrastructure.persistence.csv.repository import CSVMovementRepository  # noqa: E402
 from infrastructure.persistence.sqlite.repository import SQLiteMovementRepository  # noqa: E402
+from infrastructure.persistence.sqlite.transfer_links import backfill_transfer_links  # noqa: E402
 
 
 def discover_csv_accounts(csv_dir: str, known_account_ids: set[str]) -> dict[str, str]:
@@ -58,13 +63,36 @@ def discover_csv_accounts(csv_dir: str, known_account_ids: set[str]) -> dict[str
 
 def _invariants(movements):
     return [
-        (str(m.occurred_at), m.type, m.concept, m.subconcept, m.currency, m.amount, m.balance)
+        (str(m.occurred_at), m.type, m.concept, m.subconcept, m.currency, m.amount, m.balance, m.exchange_rate)
         for m in movements
     ]
 
 
+def _validate_transfer(link, legs):
+    legs = sorted(legs, key=lambda m: m.type)
+    if [m.type for m in legs] != ["Ingreso", "Transferencia"]:
+        raise SystemExit(f"La transferencia {link} requiere dos patas compatibles en los CSV o en SQLite.")
+    incoming, outgoing = legs
+    same_currency = incoming.currency == outgoing.currency
+    if incoming.account_id == outgoing.account_id and same_currency:
+        raise SystemExit(f"La transferencia {link} requiere dos patas compatibles en los CSV o en SQLite.")
+
+    rates = [m.exchange_rate for m in (outgoing, incoming) if m.exchange_rate is not None]
+    if not rates:
+        return
+    if any(not math.isfinite(rate) or rate <= 0 for rate in rates):
+        raise SystemExit(f"La transferencia {link} tiene un tipo de cambio inválido.")
+    if not math.isclose(rates[0], rates[-1], rel_tol=1e-12) or (same_currency and any(rate != 1 for rate in rates)):
+        raise SystemExit(f"La transferencia {link} tiene tipos de cambio incompatibles.")
+    if any(
+        (outgoing.amount if same_currency else round(outgoing.amount * rate, 2)) != incoming.amount
+        for rate in rates
+    ):
+        raise SystemExit(f"La transferencia {link} tiene importes incompatibles con su tipo de cambio.")
+
+
 def migrate_accounts(csv_repo, sqlite_repo, force, dry_run):
-    with sqlite_repo.transaction():
+    with sqlite_repo.transaction(legacy_transfer_backfill=False) as conn:
         accounts = {a.id: a for a in sqlite_repo.list_accounts()}
         existing = {account_id: sqlite_repo.load(account_id) for account_id in accounts}
         explicit_links = set()
@@ -93,27 +121,21 @@ def migrate_accounts(csv_repo, sqlite_repo, force, dry_run):
             explicit_links.update(m.transfer_link_id for m in rows if m.transfer_link_id)
             imported[account_id] = rows
 
-        mixed_links = {
-            m.transfer_link_id for account_id, rows in existing.items()
-            if accounts[account_id].currency == MIXED
-            for m in rows if m.transfer_link_id
-        }
         affected = {m.transfer_link_id for account_id in imported for m in existing[account_id] if m.transfer_link_id}
-        checked_links = explicit_links | (mixed_links & affected)
+        checked_links = explicit_links | affected
         pairs = defaultdict(list)
         for rows in (existing | imported).values():
             for movement in rows:
                 if movement.transfer_link_id in checked_links:
                     pairs[movement.transfer_link_id].append(movement)
         for link, legs in pairs.items():
-            if sorted(m.type for m in legs) != ["Ingreso", "Transferencia"] or (
-                legs[0].account_id == legs[1].account_id and legs[0].currency == legs[1].currency
-            ):
-                raise SystemExit(f"La transferencia {link} requiere dos patas compatibles en los CSV o en SQLite.")
+            _validate_transfer(link, legs)
 
-        for account_id, rows in imported.items():
-            if not dry_run:
+        if not dry_run:
+            for account_id, rows in imported.items():
                 sqlite_repo.save(account_id, rows)
+            backfill_transfer_links(conn)
+            for account_id, rows in imported.items():
                 if _invariants(sqlite_repo.load(account_id)) != _invariants(rows):
                     raise SystemExit(f"Invariantes no coinciden tras importar '{account_id}'. Se revierte la importación.")
 
