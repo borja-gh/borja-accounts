@@ -74,3 +74,15 @@ class InvalidBudgetError(DomainError):
 
 class CashBudgetNotFoundError(DomainError):
     status_code = 404
+
+
+class ExpenseExportError(DomainError):
+    pass
+
+
+class ExpenseExportConflict(ExpenseExportError):
+    status_code = 409
+
+
+class ExpenseExportUnavailable(ExpenseExportError):
+    status_code = 503

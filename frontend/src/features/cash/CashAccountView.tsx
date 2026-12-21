@@ -18,6 +18,7 @@ import { GastosChart } from '../charts/GastosChart';
 import { GastosEvolucionSection } from '../charts/GastosEvolucionSection';
 import { RankingModeToggle } from '../charts/RankingModeToggle';
 import { GastoAlert } from '../gastos/GastoAlert';
+import { MonthlyExpenseExports } from '../gastos/MonthlyExpenseExports';
 import { useGastosMesActual } from '../gastos/useGastosMesActual';
 import { CashBudgetSection } from '../presupuestos/CashBudgetSection';
 import { defaultVisiblePanels } from '../accounts/viewPanels';
@@ -184,6 +185,7 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
                 />
               </div>
             )}
+            {visiblePanels.has('expenses') && <MonthlyExpenseExports account={account.id} />}
             {visiblePanels.has('expense_evolution') && (
               <GastosEvolucionSection
                 account={account.id}

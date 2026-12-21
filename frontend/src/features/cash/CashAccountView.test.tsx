@@ -32,7 +32,9 @@ describe('CashAccountView expense periods', () => {
     vi.setSystemTime(new Date(2027, 0, 1, 0, 30));
     const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
     const fetch = vi.fn(async (path: string) => ({
+      ok: true,
       json: async () => {
+        if (path.endsWith('/expense-exports')) return { folder: null, pending: [], history: [], firstMonth: null };
         const params = new URL(path, 'http://localhost').searchParams;
         return { ranking: params.get('range') === 'custom'
           ? { ...source, hasGastos: false, entries: [] }
@@ -74,6 +76,7 @@ describe('CashAccountView expense periods', () => {
     const fetch = vi.fn(async (path: string) => ({
       ok: true,
       json: async () => {
+        if (path.endsWith('/expense-exports')) return { folder: null, pending: [], history: [], firstMonth: null };
         if (path.includes('/saldo-evolucion')) return backendFixture.cash1_saldo_evolucion_all;
         if (path.includes('/mensual-evolucion')) return backendFixture.cash1_mensual_evolucion_all;
         if (path.includes('/apuestas')) return backendFixture.cash1_apuestas_report_3m;

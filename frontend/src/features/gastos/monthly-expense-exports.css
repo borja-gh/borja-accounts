@@ -1,0 +1,67 @@
+.expense-exports form {
+  display: grid;
+  gap: 6px;
+  max-width: 720px;
+}
+
+.expense-exports label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.expense-exports-folder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.expense-exports-folder input {
+  flex: 1 1 240px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.expense-exports-status {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.expense-exports-list {
+  display: grid;
+  max-height: 250px;
+  overflow: auto;
+  max-width: 720px;
+  padding: 0;
+  margin: 8px 0;
+  list-style: none;
+}
+
+.expense-exports-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.expense-exports details {
+  margin-top: 12px;
+  font-size: 12px;
+}
+
+.expense-exports summary {
+  cursor: pointer;
+}
+
+.expense-exports code {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

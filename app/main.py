@@ -23,6 +23,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.agent_admin import create_agent_admin_router
 from app.agent_api import create_agent_api
+from app.expense_exports import create_expense_exports_router
 from application.use_cases.add_movement import AddMovementUseCase
 from application.use_cases.create_account import CreateAccountUseCase
 from application.use_cases.create_portfolio_holding import CreatePortfolioHoldingUseCase
@@ -143,6 +144,9 @@ async def _read_json(request: Request):
     return data, None
 
 
+app.include_router(create_expense_exports_router(repository, _reference_now, _run))
+
+
 @app.get("/")
 def index():
     return FileResponse(os.path.join(FRONTEND_DIST, "index.html"))
@@ -251,11 +255,11 @@ def get_data(cuenta: str, include_identity: bool = False):
         }
         if include_identity:
             row["_etag"] = _movement_etag(m.id, versions) if m.id in idx_by_id else None
+            row["_linkedTransfer"] = m.transfer_link_id is not None
         rows.append(row)
     return rows
 
 
-            row["_linkedTransfer"] = m.transfer_link_id is not None
 @app.get("/api/kpis/consolidated")
 def get_consolidated_kpis(period: str = "mes", range: str | None = None, currency: str = "EUR"):
     result, err = _run(GetConsolidatedKPIsUseCase(repository, market_data).execute, currency, period, _reference_now(), range)

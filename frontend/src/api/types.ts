@@ -129,6 +129,13 @@ export interface AddMovementRequest {
   subconcepto?: string | null;
 }
 
+export interface ExpenseExportStatus {
+  folder: string | null;
+  firstMonth: string | null;
+  pending: string[];
+  history: { month: string; path: string; exportedAt: string }[];
+}
+
 export interface EditMovementRequest {
   idx: number;
   tipo?: string;

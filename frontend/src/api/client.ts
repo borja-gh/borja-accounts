@@ -47,6 +47,7 @@ import type {
   SaveCashBudgetRequest,
   SaveCashBudgetResult,
   DeleteCashBudgetResult,
+  ExpenseExportStatus,
 } from './types';
 import type { RangeFilter } from '../features/filters/RangeFilter';
 import type { ThemeName } from '../styles/themes';
@@ -134,6 +135,35 @@ export async function fetchInvestmentKpis(cuenta: string, period: KpiPeriod): Pr
 export async function fetchAccountData(cuenta: string): Promise<Movement[]> {
   const res = await fetch(`/api/data/${cuenta}?include_identity=true`);
   return res.json();
+}
+
+async function expenseExports(cuenta: string, request?: RequestInit): Promise<ExpenseExportStatus> {
+  const res = await fetch(`/api/accounts/${encodeURIComponent(cuenta)}/expense-exports`, request);
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.error || 'No se pudo acceder a las exportaciones');
+  }
+  return res.json();
+}
+
+export function fetchExpenseExports(cuenta: string, signal?: AbortSignal): Promise<ExpenseExportStatus> {
+  return expenseExports(cuenta, { signal });
+}
+
+export function saveExpenseExportFolder(cuenta: string, folder: string): Promise<ExpenseExportStatus> {
+  return expenseExports(cuenta, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ folder }),
+  });
+}
+
+export function exportExpenseMonth(cuenta: string, month: string): Promise<ExpenseExportStatus> {
+  return expenseExports(cuenta, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ month }),
+  });
 }
 
 export async function addMovement(cuenta: string, body: AddMovementRequest): Promise<MutationResult> {

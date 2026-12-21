@@ -232,6 +232,16 @@ La tabla de movimientos no usa este rango: tiene su propio buscador.
 
 El selector **Trimestral** usa el trimestre natural en curso (ene–mar, abr–jun, jul–sep, oct–dic) frente al trimestre natural anterior. Los selectores **Mensual** y **Anual** siguen el mes y el año naturales, igual que el KPI del periodo.
 
+#### Exportación mensual de gastos
+
+En **Desglose → Exportación mensual de gastos**, introduce la ruta absoluta de una carpeta local existente con permiso de escritura y soporte de enlaces duros. Cada cuenta CASH conserva su propia carpeta y empieza a seguir el último mes natural cerrado cuando se configura por primera vez. Un mes se habilita el día 1 del mes siguiente según la hora local del equipo. Los meses omitidos y los meses sin actividad siguen pendientes hasta exportarlos.
+
+**Exportar PDF** crea un archivo por cuenta y mes en la carpeta local. Incluye el total con signo (`Gasto` − `Devolución`), sus conceptos y subconceptos, el importe del mes natural inmediatamente anterior y la diferencia entre ambos. El historial conserva la ruta de cada PDF aunque cambie la carpeta. Una vez exportado un mes, las ediciones posteriores del ledger no regeneran su PDF.
+
+La app registra el éxito tras escribir el archivo. Si el destino está ocupado, conserva el archivo existente y el mes pendiente. Puedes mover ese archivo o elegir otra carpeta y reintentar. Si la escritura se completó justo antes de una interrupción, el reintento verifica la misma copia en su carpeta original y recupera la entrada del historial.
+
+La carpeta y el historial viven en la base SQLite del panel. Para recuperar también los PDF, guarda una copia de la carpeta de destino. El panel local es el único que ofrece la configuración y las exportaciones.
+
 #### Gráfico: Evolución del saldo
 
 Línea de saldo a lo largo del tiempo, en la divisa de la cuenta, con **media móvil de 30 días** (línea punteada) calculada en el cliente sobre la serie del rango activo; el API devuelve la serie sin media.
@@ -293,6 +303,7 @@ A la derecha de la tabla. Autocompletado de concepto por frecuencia (prefijo, ca
 
 - `Cobro apuesta` (`Apuestas_r`): debe existir un `Apuestas` con el mismo concepto y subconcepto. Cada par se puede liquidar una vez.
 - `Retorno inv.` (`Inversión_r`): debe existir una `Inversión` con el mismo concepto.
+- La edición de un movimiento de origen debe conservar un origen compatible para su retorno.
 
 **Autocompletado del concepto:**
 
@@ -303,7 +314,6 @@ A la derecha de la tabla. Autocompletado de concepto por frecuencia (prefijo, ca
 
 Botón en el hero. `DELETE /api/accounts/{cuenta}` borra la cuenta y su histórico.
 
-- La edición de un movimiento de origen debe conservar un origen compatible para su retorno.
 ---
 
 ### Vista INVESTMENT
@@ -403,7 +413,7 @@ Las dos patas comparten `movements.transfer_link_id`. Borrar una (último movimi
 
 ## API del backend
 
-Todas las rutas viven en `app/main.py`, que solo enruta y traduce excepciones de dominio (`DomainError` → `{"error": ...}` + `status_code`) — la lógica financiera está en `application/use_cases/` + `domain/services/`.
+La API local se compone en `app/main.py` y traduce excepciones de dominio a JSON `{"error": ...}` con su código HTTP. La lógica financiera vive en `application/use_cases/` y `domain/services/`.
 
 | Método | Ruta | Descripción |
 |--------|------|-------------|
@@ -434,6 +444,9 @@ Todas las rutas viven en `app/main.py`, que solo enruta y traduce excepciones de
 | GET | `/api/accounts/{cuenta}/carteras-ranking` | Ranking de conceptos `Inversión` (media/total) |
 | GET | `/api/accounts/{cuenta}/gastos-ranking` | Ranking de conceptos `Gasto` (media/total) |
 | GET | `/api/accounts/{cuenta}/gastos-evolucion` | Netos mensuales `meses`, `gastos` y `conceptos` con `subconceptos`; acepta `range` y `year` como los demás gráficos |
+| GET | `/api/accounts/{cuenta}/expense-exports` | Carpeta local, primer mes en seguimiento, meses pendientes e historial por cuenta CASH |
+| PUT | `/api/accounts/{cuenta}/expense-exports` | Guarda la ruta de destino con `{ "folder": "/ruta/absoluta" }` y devuelve el estado |
+| POST | `/api/accounts/{cuenta}/expense-exports` | Escribe el PDF de `{ "month": "YYYY-MM" }` en la carpeta configurada y devuelve el estado. Repetir un mes exportado devuelve su entrada de historial sin escribir otro archivo |
 | GET | `/api/accounts/{cuenta}/transferencias` | Recibido / enviado / neto + lista (`transfer_link_id`). **Sin sección UI** |
 | GET | `/api/accounts/{cuenta}/carteras` | Holdings abiertas (por ticker) + legado + historial |
 | POST | `/api/accounts/{cuenta}/portfolio-holdings/refresh-prices` | Refresca `current_price_usd` de holdings abiertas (yfinance) |
