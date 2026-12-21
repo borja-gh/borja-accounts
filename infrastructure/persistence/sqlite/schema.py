@@ -1,4 +1,22 @@
-from .agent_schema import AGENT_SCHEMA
+from .agent_schema import AGENT_SCHEMA, MOVEMENT_VERSION_UPDATE_TRIGGER
+
+CASH_BUDGETS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS cash_budgets (
+    id INTEGER PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id),
+    period_type TEXT NOT NULL CHECK (period_type IN ('month', 'year')),
+    year INTEGER NOT NULL,
+    month INTEGER NOT NULL DEFAULT 0,
+    amount REAL NOT NULL CHECK (amount >= 0),
+    currency TEXT NOT NULL CHECK (currency IN ('EUR', 'USD')),
+    CHECK (
+        (period_type = 'month' AND month BETWEEN 1 AND 12)
+        OR
+        (period_type = 'year' AND month = 0)
+    ),
+    UNIQUE(account_id, period_type, year, month, currency)
+)
+"""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -22,7 +40,8 @@ CREATE TABLE IF NOT EXISTS movements (
     -- Inert legacy column: per-concept expense recurrence was removed from
     -- the product. Kept (DEFAULT 0) so existing databases stay untouched.
     recurrente INTEGER NOT NULL DEFAULT 0 CHECK (recurrente IN (0, 1)),
-    subconcept TEXT
+    subconcept TEXT,
+    currency TEXT NOT NULL DEFAULT 'EUR' CHECK (currency IN ('EUR', 'USD'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_movements_account ON movements(account_id);
@@ -47,29 +66,13 @@ CREATE TABLE IF NOT EXISTS portfolio_holdings (
     contributed_at TEXT NOT NULL,
     source_file TEXT NOT NULL,
     close_price_usd REAL,
-    note TEXT
+    note TEXT,
+    currency TEXT NOT NULL DEFAULT 'EUR' CHECK (currency IN ('EUR', 'USD'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_portfolio_holdings_account ON portfolio_holdings(account_id);
 
-CREATE TABLE IF NOT EXISTS cash_budgets (
-    id INTEGER PRIMARY KEY,
-    account_id TEXT NOT NULL REFERENCES accounts(id),
-    period_type TEXT NOT NULL CHECK (period_type IN ('month', 'year')),
-    year INTEGER NOT NULL,
-    month INTEGER NOT NULL DEFAULT 0,
-    amount REAL NOT NULL CHECK (amount >= 0),
-    CHECK (
-        (period_type = 'month' AND month BETWEEN 1 AND 12)
-        OR
-        (period_type = 'year' AND month = 0)
-    ),
-    UNIQUE(account_id, period_type, year, month)
-);
-
-CREATE INDEX IF NOT EXISTS idx_cash_budgets_account ON cash_budgets(account_id);
-
-"""
+""" + CASH_BUDGETS_SCHEMA + ";\n"
 
 def ensure_schema(conn):
     conn.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + AGENT_SCHEMA)
@@ -96,4 +99,28 @@ def ensure_schema(conn):
         conn.execute("ALTER TABLE movements ADD COLUMN transfer_link_id TEXT")
     if "subconcept" not in movement_columns:
         conn.execute("ALTER TABLE movements ADD COLUMN subconcept TEXT")
+    if "currency" not in movement_columns:
+        # Backfilling the existing denomination changes neither the movement nor its ETag.
+        conn.execute("DROP TRIGGER agent_movement_update_version")
+        conn.execute("ALTER TABLE movements ADD COLUMN currency TEXT NOT NULL DEFAULT 'EUR' CHECK (currency IN ('EUR', 'USD'))")
+        conn.execute(
+            "UPDATE movements SET currency = (SELECT currency FROM accounts WHERE id = movements.account_id)"
+        )
+        conn.execute(MOVEMENT_VERSION_UPDATE_TRIGGER)
+    if "currency" not in holding_columns:
+        conn.execute("ALTER TABLE portfolio_holdings ADD COLUMN currency TEXT NOT NULL DEFAULT 'EUR' CHECK (currency IN ('EUR', 'USD'))")
+        conn.execute(
+            "UPDATE portfolio_holdings SET currency = (SELECT currency FROM accounts WHERE id = portfolio_holdings.account_id)"
+        )
+    budget_columns = {row[1] for row in conn.execute("PRAGMA table_info(cash_budgets)")}
+    if "currency" not in budget_columns:
+        conn.execute("ALTER TABLE cash_budgets RENAME TO cash_budgets_legacy")
+        conn.execute(CASH_BUDGETS_SCHEMA)
+        conn.execute(
+            "INSERT INTO cash_budgets (id, account_id, period_type, year, month, amount, currency) "
+            "SELECT b.id, b.account_id, b.period_type, b.year, b.month, b.amount, a.currency "
+            "FROM cash_budgets_legacy b JOIN accounts a ON a.id = b.account_id"
+        )
+        conn.execute("DROP TABLE cash_budgets_legacy")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_cash_budgets_account ON cash_budgets(account_id)")
     conn.commit()

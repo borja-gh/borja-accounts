@@ -10,10 +10,10 @@ crea cuentas.
 Reglas de seguridad:
 - Se niega a escribir si la cuenta destino ya tiene movimientos en la DB,
   salvo --force.
-- Tras importar, verifica invariantes (recuento de filas, saldo final,
-  suma por tipo, secuencia ordenada completa) comparando el CSV leído
-  contra lo que queda en SQLite. Si algo no cuadra, revierte la cuenta a
-  su estado previo y aborta con un mensaje explícito.
+- Verifica la secuencia completa de cada CSV tras persistir y revierte
+  todas las cuentas de la importación ante cualquier discrepancia.
+- Una cuenta mixta exige Moneda por fila y recalcula sus saldos nativos.
+  Los enlaces explícitos identifican ambas patas incluso entre divisas.
 - --dry-run: no escribe nada, solo informa qué haría.
 - --csv-dir por defecto es la raíz del repo (ruta absoluta calculada desde
   este script), nunca el cwd del proceso -- una lección de un incidente
@@ -27,12 +27,18 @@ Uso:
 """
 import argparse
 import os
+import sqlite3
 import sys
 from collections import defaultdict
+from contextlib import closing
+from tempfile import TemporaryDirectory
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
+from domain.exceptions import DomainError  # noqa: E402
+from domain.services.currencies import MIXED  # noqa: E402
+from domain.services.ledger import LedgerService  # noqa: E402
 from infrastructure.persistence.csv.repository import CSVMovementRepository  # noqa: E402
 from infrastructure.persistence.sqlite.repository import SQLiteMovementRepository  # noqa: E402
 
@@ -51,45 +57,83 @@ def discover_csv_accounts(csv_dir: str, known_account_ids: set[str]) -> dict[str
 
 
 def _invariants(movements):
-    by_type = defaultdict(float)
-    for m in movements:
-        by_type[m.type] += m.amount
-    return {
-        "count": len(movements),
-        "final_balance": round(movements[-1].balance, 2) if movements else 0.0,
-        "sum_by_type": {k: round(v, 2) for k, v in by_type.items()},
-        "sequence": [(str(m.occurred_at), m.type, m.concept, round(m.amount, 2)) for m in movements],
-    }
+    return [
+        (str(m.occurred_at), m.type, m.concept, m.subconcept, m.currency, m.amount, m.balance)
+        for m in movements
+    ]
 
 
-def migrate_account(account_id, csv_repo, sqlite_repo, force, dry_run):
-    csv_movements = csv_repo.load(account_id)
-    expected = _invariants(csv_movements)
+def migrate_accounts(csv_repo, sqlite_repo, force, dry_run):
+    with sqlite_repo.transaction():
+        accounts = {a.id: a for a in sqlite_repo.list_accounts()}
+        existing = {account_id: sqlite_repo.load(account_id) for account_id in accounts}
+        explicit_links = set()
+        imported = {}
+        for account_id in csv_repo.archivos:
+            account = accounts[account_id]
+            previous = existing[account_id]
+            if previous and not force:
+                raise SystemExit(
+                    f"'{account_id}' ya tiene {len(previous)} movimientos en {sqlite_repo.db_path}. "
+                    "Usa --force para sobrescribir."
+                )
+            try:
+                rows = csv_repo.load(account_id, account.currency)
+                if account.currency == MIXED:
+                    ledger = LedgerService()
+                    for movement in rows:
+                        if movement.type in ("Inversión_r", "Apuestas_r", "Devolución"):
+                            ledger.validate_type_and_concept(
+                                account.kind, rows, movement.type, movement.concept, movement.subconcept,
+                                exclude_id=movement.id, currency=movement.currency,
+                            )
+                    ledger.recalculate_balances(rows)
+            except (DomainError, ValueError) as exc:
+                raise SystemExit(f"CSV inválido para '{account_id}': {exc}") from exc
+            explicit_links.update(m.transfer_link_id for m in rows if m.transfer_link_id)
+            imported[account_id] = rows
 
-    existing = sqlite_repo.load(account_id)
-    if existing and not force:
+        mixed_links = {
+            m.transfer_link_id for account_id, rows in existing.items()
+            if accounts[account_id].currency == MIXED
+            for m in rows if m.transfer_link_id
+        }
+        affected = {m.transfer_link_id for account_id in imported for m in existing[account_id] if m.transfer_link_id}
+        checked_links = explicit_links | (mixed_links & affected)
+        pairs = defaultdict(list)
+        for rows in (existing | imported).values():
+            for movement in rows:
+                if movement.transfer_link_id in checked_links:
+                    pairs[movement.transfer_link_id].append(movement)
+        for link, legs in pairs.items():
+            if sorted(m.type for m in legs) != ["Ingreso", "Transferencia"] or (
+                legs[0].account_id == legs[1].account_id and legs[0].currency == legs[1].currency
+            ):
+                raise SystemExit(f"La transferencia {link} requiere dos patas compatibles en los CSV o en SQLite.")
+
+        for account_id, rows in imported.items():
+            if not dry_run:
+                sqlite_repo.save(account_id, rows)
+                if _invariants(sqlite_repo.load(account_id)) != _invariants(rows):
+                    raise SystemExit(f"Invariantes no coinciden tras importar '{account_id}'. Se revierte la importación.")
+
+    for account_id, rows in imported.items():
+        balances = {m.currency: round(m.balance, 2) for m in rows}
+        label = ", ".join(f"{amount:.2f} {currency}" for currency, amount in sorted(balances.items())) or "sin movimientos"
+        action = "importaría" if dry_run else "importadas"
+        print(f"{account_id}: {action} {len(rows)} filas, saldo final {label}")
+
+
+def run_import(db_path, csv_dir, force, dry_run):
+    repository = SQLiteMovementRepository(db_path)
+    known_account_ids = {a.id for a in repository.list_accounts()}
+    archivos = discover_csv_accounts(csv_dir, known_account_ids)
+    if not archivos:
         raise SystemExit(
-            f"'{account_id}' ya tiene {len(existing)} movimientos en {sqlite_repo.db_path}. "
-            f"Usa --force para sobrescribir."
+            f"Ningún CSV en {csv_dir} corresponde a una cuenta existente "
+            f"(cuentas conocidas: {sorted(known_account_ids) or 'ninguna'})"
         )
-
-    if dry_run:
-        print(f"[dry-run] {account_id}: importaría {expected['count']} filas, "
-              f"saldo final {expected['final_balance']}")
-        return
-
-    sqlite_repo.save(account_id, csv_movements)
-    actual = _invariants(sqlite_repo.load(account_id))
-
-    if actual != expected:
-        sqlite_repo.save(account_id, existing)  # revierte al estado previo
-        raise SystemExit(
-            f"Invariantes no coinciden tras importar '{account_id}' -- revertido, "
-            f"la DB queda como estaba.\nesperado={expected}\nobtenido={actual}"
-        )
-
-    print(f"{account_id}: {expected['count']} filas importadas, "
-          f"saldo final {expected['final_balance']} -- OK")
+    migrate_accounts(CSVMovementRepository(archivos), repository, force, dry_run)
 
 
 def main():
@@ -103,18 +147,15 @@ def main():
                          help="No escribe nada, solo informa")
     args = parser.parse_args()
 
-    sqlite_repo = SQLiteMovementRepository(args.db_path)
-    known_account_ids = {a.id for a in sqlite_repo.list_accounts()}
-    archivos = discover_csv_accounts(args.csv_dir, known_account_ids)
-    if not archivos:
-        raise SystemExit(
-            f"Ningún CSV en {args.csv_dir} corresponde a una cuenta existente en {args.db_path} "
-            f"(cuentas conocidas: {sorted(known_account_ids) or 'ninguna'})"
-        )
-    csv_repo = CSVMovementRepository(archivos)
-
-    for account_id in archivos:
-        migrate_account(account_id, csv_repo, sqlite_repo, args.force, args.dry_run)
+    if args.dry_run:
+        with TemporaryDirectory(prefix="accounts-csv-check-") as directory:
+            copy_path = os.path.join(directory, "copy.db")
+            if os.path.isfile(args.db_path):
+                with closing(sqlite3.connect(args.db_path)) as source, closing(sqlite3.connect(copy_path)) as copy:
+                    source.backup(copy)
+            run_import(copy_path, args.csv_dir, args.force, dry_run=True)
+    else:
+        run_import(args.db_path, args.csv_dir, args.force, dry_run=False)
 
 
 if __name__ == "__main__":

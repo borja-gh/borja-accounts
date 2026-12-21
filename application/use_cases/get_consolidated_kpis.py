@@ -3,10 +3,10 @@ from zoneinfo import ZoneInfo
 
 from domain.exceptions import FxRateUnavailableError, InvalidAmountError
 from domain.services.consolidated_kpi import Flows, account_flows, build_consolidated, historical_window, period_predicates
+from domain.services.currencies import MIXED, CURRENCIES, in_currency
 from domain.services.period_filter import month_start
 
 TZ = ZoneInfo("Europe/Madrid")
-SUPPORTED_CURRENCIES = ("EUR", "USD")
 
 
 class GetConsolidatedKPIsUseCase:
@@ -20,12 +20,13 @@ class GetConsolidatedKPIsUseCase:
 
     def execute(self, currency: str, kpi_type: str, reference: datetime, custom_range: str | None = None):
         target = (currency or "").upper()
-        if target not in SUPPORTED_CURRENCIES:
+        if target not in CURRENCIES:
             raise InvalidAmountError("Solo se consolida en EUR o USD")
 
         reference_local = reference.astimezone(TZ)
         curr_in, prev_in = period_predicates(kpi_type, reference_local, custom_range)
-        accounts = [(account, list(self.repository.load(account.id))) for account in self.repository.list_accounts()]
+        with self.repository.transaction(write=False):
+            accounts = [(account, list(self.repository.load(account.id))) for account in self.repository.list_accounts()]
         first_ym = min((m.occurred_at.strftime("%Y-%m") for _, movements in accounts for m in movements), default=None)
         window = historical_window(kpi_type, reference_local, first_ym, custom_range)
         rates: dict[str, float] = {}
@@ -44,13 +45,17 @@ class GetConsolidatedKPIsUseCase:
         prev_total = Flows()
         historical_total = Flows()
         for account, movements in accounts:
-            rate = rate_to_target(account.currency)
-            curr_total = curr_total + account_flows(account.kind, movements, curr_in).scaled(rate)
-            prev_total = prev_total + account_flows(account.kind, movements, prev_in).scaled(rate)
-            if window:
-                from_ym, end_ym, _ = window
-                historical_total = historical_total + account_flows(
-                    account.kind, movements, lambda s: month_start(from_ym) <= s < month_start(end_ym),
-                ).scaled(rate)
+            groups = [(account.currency, movements)]
+            if account.currency == MIXED:
+                groups = [(source, in_currency(movements, source)) for source in dict.fromkeys(m.currency for m in movements)]
+            for source, rows in groups:
+                rate = rate_to_target(source)
+                curr_total = curr_total + account_flows(account.kind, rows, curr_in).scaled(rate)
+                prev_total = prev_total + account_flows(account.kind, rows, prev_in).scaled(rate)
+                if window:
+                    from_ym, end_ym, _ = window
+                    historical_total = historical_total + account_flows(
+                        account.kind, rows, lambda s: month_start(from_ym) <= s < month_start(end_ym),
+                    ).scaled(rate)
 
         return build_consolidated(target, curr_total, prev_total, historical_total, window)

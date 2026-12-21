@@ -58,6 +58,7 @@ from application.use_cases.update_account_theme import UpdateAccountThemeUseCase
 from application.use_cases.update_account_view import UpdateAccountViewUseCase
 from application.use_cases.update_portfolio_holding import UpdatePortfolioHoldingUseCase
 from domain.exceptions import DomainError, InvalidMovementIndexError, StaleMovementError
+from domain.services.currencies import CURRENCIES, MIXED, latest_balance
 from domain.services.ledger import LedgerService
 from domain.services.portfolio_holdings import build_investment_ledger
 from domain.value_objects import AccountKind
@@ -148,30 +149,31 @@ def index():
     return FileResponse(os.path.join(FRONTEND_DIST, "index.html"))
 
 
+def _balance(account):
+    combined = _combined_ledger(account, repository.load(account.id))
+    if account.currency == MIXED:
+        return {currency: round(latest_balance(combined, currency), 2) for currency in CURRENCIES}
+    return round(combined[-1].balance, 2) if combined else 0.0
+
+
 @app.get("/api/patrimonio")
 def get_patrimonio():
-    result = {}
-    for cuenta in _known_account_ids():
-        try:
-            account = repository.get_account(cuenta)
-            combined = _combined_ledger(account, repository.load(cuenta))
-            result[cuenta] = round(float(combined[-1].balance), 2) if combined else 0.0
-        except Exception:
-            result[cuenta] = 0.0
-    return result
+    with repository.transaction(write=False):
+        return {account.id: _balance(account) for account in repository.list_accounts()}
 
 
 @app.get("/api/accounts")
 def get_accounts():
     result = []
-    for account in repository.list_accounts():
-        combined = _combined_ledger(account, repository.load(account.id))
-        saldo = round(float(combined[-1].balance), 2) if combined else 0.0
-        result.append({
-            "id": account.id, "name": account.name, "kind": account.kind.value,
-            "currency": account.currency, "saldo": saldo, "theme": account.theme,
-            "visiblePanels": account.visible_panels,
-        })
+    with repository.transaction(write=False):
+        for account in repository.list_accounts():
+            balance = _balance(account)
+            balances = {"balances": balance} if account.currency == MIXED else {"saldo": balance}
+            result.append({
+                "id": account.id, "name": account.name, "kind": account.kind.value,
+                "currency": account.currency, "theme": account.theme,
+                "visiblePanels": account.visible_panels, **balances,
+            })
     return result
 
 
@@ -200,7 +202,10 @@ async def update_account_theme(cuenta: str, request: Request):
     account, err = _run(UpdateAccountThemeUseCase(repository).execute, cuenta, data)
     if err:
         return err
-    return {"ok": True, "id": account.id, "theme": account.theme}
+    return {
+        "ok": True, "id": account.id, "theme": account.theme,
+        **({"currency": account.currency} if "currency" in data else {}),
+    }
 
 
 @app.put("/api/accounts/{cuenta}/view")
@@ -249,6 +254,10 @@ def get_data(cuenta: str, include_identity: bool = False):
             "Saldo": m.balance,
             "_idx": idx_by_id.get(m.id),
         }
+        if account.currency == MIXED:
+            row["Moneda"] = m.currency
+        if include_identity and m.transfer_link_id is not None:
+            row["transferLinked"] = True
         if include_identity:
             row["_etag"] = _movement_etag(m.id, versions) if m.id in idx_by_id else None
         rows.append(row)
@@ -277,10 +286,10 @@ def get_consolidated_kpis(period: str = "mes", range: str | None = None, currenc
 
 
 @app.get("/api/accounts/{cuenta}/kpis")
-def get_account_kpis(cuenta: str, period: str = "mes", year: str | None = None):
+def get_account_kpis(cuenta: str, period: str = "mes", year: str | None = None, currency: str | None = None):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
-    kpi, err = _run(GetAccountKPIsUseCase(repository).execute, cuenta, period, _reference_now(), year)
+    kpi, err = _run(GetAccountKPIsUseCase(repository).execute, cuenta, period, _reference_now(), year, currency)
     if err:
         return err
     return {
@@ -292,10 +301,10 @@ def get_account_kpis(cuenta: str, period: str = "mes", year: str | None = None):
 
 
 @app.get("/api/accounts/{cuenta}/investment-kpis")
-def get_investment_kpis(cuenta: str, period: str = "mes"):
+def get_investment_kpis(cuenta: str, period: str = "mes", currency: str | None = None):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
-    kpi, err = _run(GetInvestmentKPIsUseCase(repository, ledger).execute, cuenta, period, _reference_now())
+    kpi, err = _run(GetInvestmentKPIsUseCase(repository, ledger).execute, cuenta, period, _reference_now(), currency)
     if err:
         return err
     return {
@@ -307,31 +316,31 @@ def get_investment_kpis(cuenta: str, period: str = "mes"):
 
 
 @app.get("/api/accounts/{cuenta}/saldo-evolucion")
-def get_saldo_evolucion(cuenta: str, range: str = "all", year: str | None = None):
+def get_saldo_evolucion(cuenta: str, range: str = "all", year: str | None = None, currency: str | None = None):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
-    report, err = _run(GetSaldoEvolucionUseCase(repository, ledger).execute, cuenta, range, year, _reference_now())
+    report, err = _run(GetSaldoEvolucionUseCase(repository, ledger).execute, cuenta, range, year, _reference_now(), currency)
     if err:
         return err
     return report
 
 
 @app.get("/api/accounts/{cuenta}/mensual-evolucion")
-def get_mensual_evolucion(cuenta: str, range: str = "all", year: str | None = None):
+def get_mensual_evolucion(cuenta: str, range: str = "all", year: str | None = None, currency: str | None = None):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
-    report, err = _run(GetMensualEvolucionUseCase(repository).execute, cuenta, range, year, _reference_now())
+    report, err = _run(GetMensualEvolucionUseCase(repository).execute, cuenta, range, year, _reference_now(), currency)
     if err:
         return err
     return report
 
 
 @app.get("/api/accounts/{cuenta}/carteras-ranking")
-def get_carteras_ranking(cuenta: str, range: str = "all", year: str | None = None, mode: str = "media"):
+def get_carteras_ranking(cuenta: str, range: str = "all", year: str | None = None, mode: str = "media", currency: str | None = None):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
     report, err = _run(
-        GetCarterasRankingUseCase(repository).execute, cuenta, range, year, _reference_now(), mode,
+        GetCarterasRankingUseCase(repository).execute, cuenta, range, year, _reference_now(), mode, currency,
     )
     if err:
         return err
@@ -339,20 +348,20 @@ def get_carteras_ranking(cuenta: str, range: str = "all", year: str | None = Non
 
 
 @app.get("/api/accounts/{cuenta}/gastos-mes-actual")
-def get_gastos_mes_actual(cuenta: str):
+def get_gastos_mes_actual(cuenta: str, currency: str | None = None):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
-    report, err = _run(GetGastosMesActualUseCase(repository).execute, cuenta, _reference_now())
+    report, err = _run(GetGastosMesActualUseCase(repository).execute, cuenta, _reference_now(), currency)
     if err:
         return err
     return report
 
 
 @app.get("/api/accounts/{cuenta}/budget")
-def get_cash_budgets(cuenta: str):
+def get_cash_budgets(cuenta: str, currency: str | None = None):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
-    result, err = _run(GetCashBudgetsUseCase(repository).execute, cuenta)
+    result, err = _run(GetCashBudgetsUseCase(repository).execute, cuenta, currency)
     if err:
         return err
     return result
@@ -387,12 +396,13 @@ def get_cash_budget_status(
     period: str = "month",
     year: int | None = None,
     month: int | None = None,
+    currency: str | None = None,
 ):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
     result, err = _run(
         GetCashBudgetStatusUseCase(repository).execute,
-        cuenta, period, year, month, _reference_now(),
+        cuenta, period, year, month, _reference_now(), currency,
     )
     if err:
         return err
@@ -400,11 +410,11 @@ def get_cash_budget_status(
 
 
 @app.get("/api/accounts/{cuenta}/gastos-evolucion")
-def get_gastos_evolucion(cuenta: str, range: str = "all", year: str | None = None):
+def get_gastos_evolucion(cuenta: str, range: str = "all", year: str | None = None, currency: str | None = None):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
     report, err = _run(
-        GetGastosEvolucionUseCase(repository).execute, cuenta, range, year, _reference_now(),
+        GetGastosEvolucionUseCase(repository).execute, cuenta, range, year, _reference_now(), currency,
     )
     if err:
         return err
@@ -412,11 +422,11 @@ def get_gastos_evolucion(cuenta: str, range: str = "all", year: str | None = Non
 
 
 @app.get("/api/accounts/{cuenta}/gastos-ranking")
-def get_gastos_ranking(cuenta: str, range: str = "all", year: str | None = None, mode: str = "media"):
+def get_gastos_ranking(cuenta: str, range: str = "all", year: str | None = None, mode: str = "media", currency: str | None = None):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
     report, err = _run(
-        GetGastosRankingUseCase(repository).execute, cuenta, range, year, _reference_now(), mode,
+        GetGastosRankingUseCase(repository).execute, cuenta, range, year, _reference_now(), mode, currency,
     )
     if err:
         return err
@@ -424,20 +434,20 @@ def get_gastos_ranking(cuenta: str, range: str = "all", year: str | None = None,
 
 
 @app.get("/api/accounts/{cuenta}/transferencias")
-def get_transferencias(cuenta: str, range: str = "all", year: str | None = None):
+def get_transferencias(cuenta: str, range: str = "all", year: str | None = None, currency: str | None = None):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
-    report, err = _run(GetTransfersReportUseCase(repository).execute, cuenta, range, year, _reference_now())
+    report, err = _run(GetTransfersReportUseCase(repository).execute, cuenta, range, year, _reference_now(), currency)
     if err:
         return err
     return report
 
 
 @app.get("/api/accounts/{cuenta}/carteras")
-def get_carteras(cuenta: str, range: str = "all", year: str | None = None):
+def get_carteras(cuenta: str, range: str = "all", year: str | None = None, currency: str | None = None):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
-    report, err = _run(GetPortfolioReportUseCase(repository).execute, cuenta, range, year, _reference_now())
+    report, err = _run(GetPortfolioReportUseCase(repository).execute, cuenta, range, year, _reference_now(), currency)
     if err:
         return err
     return report
@@ -496,10 +506,11 @@ async def update_portfolio_holding(cuenta: str, holding_id: int, request: Reques
 
 
 @app.get("/api/accounts/{cuenta}/portfolio-holdings/closed")
-def list_closed_portfolio_holdings(cuenta: str):
+def list_closed_portfolio_holdings(cuenta: str, currency: str | None = None):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
-    return ListClosedPortfolioHoldingsUseCase(repository).execute(cuenta)
+    result, err = _run(ListClosedPortfolioHoldingsUseCase(repository).execute, cuenta, currency)
+    return err if err else result
 
 
 @app.patch("/api/accounts/{cuenta}/portfolio-holdings/{holding_id}")
@@ -529,20 +540,20 @@ async def rename_portfolio(cuenta: str, request: Request):
 
 
 @app.post("/api/accounts/{cuenta}/portfolio-holdings/refresh-prices")
-def refresh_holding_prices(cuenta: str):
+def refresh_holding_prices(cuenta: str, currency: str | None = None):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
-    result, err = _run(RefreshHoldingPricesUseCase(repository, market_data).execute, cuenta)
+    result, err = _run(RefreshHoldingPricesUseCase(repository, market_data).execute, cuenta, currency)
     if err:
         return err
     return {"ok": True, **result}
 
 
 @app.get("/api/accounts/{cuenta}/apuestas")
-def get_apuestas(cuenta: str, range: str = "all", year: str | None = None):
+def get_apuestas(cuenta: str, range: str = "all", year: str | None = None, currency: str | None = None):
     if cuenta not in _known_account_ids():
         return JSONResponse({"detail": "Not Found"}, status_code=404)
-    report, err = _run(GetBettingReportUseCase(repository).execute, cuenta, range, year, _reference_now())
+    report, err = _run(GetBettingReportUseCase(repository).execute, cuenta, range, year, _reference_now(), currency)
     if err:
         return err
     return report

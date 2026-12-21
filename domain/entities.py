@@ -25,6 +25,7 @@ class Movement:
     solo es transferencia entrante si lleva este id; un concepto
     «Desde el trabajo» sin enlace cuenta como ingreso real."""
     subconcept: str | None = None
+    currency: str | None = None
 
 
 @dataclass
@@ -45,6 +46,7 @@ class CashBudget:
     year: int
     month: int
     amount: float
+    currency: str | None = None
 
 
 @dataclass
@@ -73,3 +75,4 @@ class PortfolioHolding:
     mientras la holding sigue abierta -- editable a mano o vía el refresh
     masivo (RefreshHoldingPricesUseCase). Deja de actualizarse una vez que
     close_price_usd tiene valor (la posición ya está cerrada)."""
+    currency: str | None = None

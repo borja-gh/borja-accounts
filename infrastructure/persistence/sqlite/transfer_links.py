@@ -10,7 +10,7 @@ import uuid
 
 
 def backfill_transfer_links(conn) -> int:
-    accounts = list(conn.execute("SELECT id, name FROM accounts"))
+    accounts = list(conn.execute("SELECT id, name FROM accounts WHERE currency != 'MIXED'"))
     aliases: dict[str, str] = {}
     names_by_id: dict[str, str] = {}
     for account_id, name in accounts:
@@ -39,7 +39,7 @@ def backfill_transfer_links(conn) -> int:
     paired = 0
     for out in unpaired_out:
         dest_id = aliases.get((out[4] or "")[2:].strip().upper())
-        if dest_id is None:
+        if dest_id is None or out[1] not in names_by_id or dest_id == out[1]:
             continue
         origin_id = out[1]
         origin_aliases = {origin_id.upper()}

@@ -18,6 +18,7 @@ import uuid
 import pandas as pd
 
 from domain.entities import Movement
+from domain.services.currencies import MIXED, resolve_currency
 
 ARCHIVOS = {
     "cash1": "cash1.csv",
@@ -37,7 +38,7 @@ class CSVMovementRepository:
     def __init__(self, archivos: dict[str, str] = ARCHIVOS):
         self.archivos = archivos
 
-    def load(self, account_id: str) -> list[Movement]:
+    def load(self, account_id: str, account_currency: str | None = None) -> list[Movement]:
         try:
             df = pd.read_csv(self.archivos[account_id])
         except FileNotFoundError:
@@ -45,13 +46,18 @@ class CSVMovementRepository:
         except Exception as e:
             raise AccountDataReadError(f"Error leyendo datos: {e}")
 
-        df["Fecha"] = pd.to_datetime(df["Fecha"])
+        df["Fecha"] = pd.to_datetime(df["Fecha"], format="mixed")
         df["Total"] = pd.to_numeric(df["Total"], errors="coerce")
         df["Saldo"] = pd.to_numeric(df["Saldo"], errors="coerce")
         df = df.sort_values("Fecha", kind="mergesort").reset_index(drop=True)
 
-        return [
-            Movement(
+        movements = []
+        for row in df.to_dict(orient="records"):
+            currency = row.get("Moneda")
+            currency = str(currency).strip() if pd.notna(currency) else None
+            link = row.get("TransferLinkId")
+            rate = row.get("ExchangeRate")
+            movements.append(Movement(
                 id=uuid.uuid4(),
                 account_id=account_id,
                 occurred_at=row["Fecha"],
@@ -61,22 +67,37 @@ class CSVMovementRepository:
                 balance=float(row["Saldo"]),
                 subconcept=(str(row["Subconcepto"]).strip() or None)
                 if "Subconcepto" in row and pd.notna(row["Subconcepto"]) else None,
-            )
-            for row in df.to_dict(orient="records")
-        ]
+                currency=resolve_currency(account_currency, currency) if account_currency else currency,
+                transfer_link_id=uuid.UUID(link) if pd.notna(link) else None,
+                exchange_rate=float(rate) if pd.notna(rate) else None,
+            ))
+        return movements
 
-    def save(self, account_id: str, movements: list[Movement]) -> None:
-        df = pd.DataFrame([{
-            "Fecha": m.occurred_at,
+    def save(self, account_id: str, movements: list[Movement], account_currency: str | None = None) -> None:
+        rows = [{
+            "Fecha": m.occurred_at.strftime("%Y-%m-%d %H:%M:%S.%f"),
             "Tipo": m.type,
             "Concepto": m.concept,
             "Subconcepto": m.subconcept,
             "Total": m.amount,
             "Saldo": m.balance,
-        } for m in movements])
-        df["Fecha"] = df["Fecha"].dt.strftime("%Y-%m-%d %H:%M:%S.%f")
+        } for m in movements]
+        df = pd.DataFrame(rows, columns=["Fecha", "Tipo", "Concepto", "Subconcepto", "Total", "Saldo"])
+        if account_currency == MIXED:
+            df["Moneda"] = [resolve_currency(account_currency, m.currency) for m in movements]
+        elif account_currency is None and any(m.currency for m in movements):
+            df["Moneda"] = [m.currency for m in movements]
+        if any(m.transfer_link_id or m.exchange_rate is not None for m in movements):
+            df["TransferLinkId"] = [m.transfer_link_id for m in movements]
+            df["ExchangeRate"] = [m.exchange_rate for m in movements]
+
         ruta = self.archivos[account_id]
-        with tempfile.NamedTemporaryFile("w", delete=False, dir=".", suffix=".tmp") as f:
-            df.to_csv(f, index=False)
-            tmp = f.name
-        os.replace(tmp, ruta)
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False,
+                                         dir=os.path.dirname(os.path.abspath(ruta)), suffix=".tmp") as f:
+            try:
+                df.to_csv(f, index=False)
+                f.flush()
+                os.replace(f.name, ruta)
+            finally:
+                if os.path.exists(f.name):
+                    os.unlink(f.name)

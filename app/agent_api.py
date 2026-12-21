@@ -15,6 +15,7 @@ from infrastructure.persistence.sqlite.agent_tokens import AgentTokenRepository
 
 Permission = Literal["movements:read", "movements:create", "movements:update", "balances:read", "expenses:read"]
 MovementType = Literal["Gasto", "Devolución", "Ingreso", "Nómina"]
+Currency = Literal["EUR", "USD"]
 ETAG_HEADER = {"ETag": {"description": "Versión fuerte entre comillas para If-Match.", "schema": {"type": "string"}}}
 
 
@@ -42,6 +43,7 @@ class MovementResponse(BaseModel):
     concept: str | None
     subconcept: str | None
     amount: float
+    currency: Currency
     editable: bool
     version: str
 
@@ -98,6 +100,7 @@ class MovementPatch(BaseModel):
     concept: str | None = Field(default=None, min_length=1, max_length=500)
     subconcept: str | None = Field(default=None, max_length=500)
     amount: float | None = Field(default=None, gt=0)
+    currency: Currency | None = None
     occurred_at: datetime | None = None
 
     _date = field_validator("occurred_at")(local_datetime)
@@ -196,10 +199,10 @@ def create_agent_api(repository):
     @api.get("/accounts/{account_id}/movements", operation_id="listMovements", response_model=MovementPage)
     def movements(account_id: str, token: Secret, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200),
                   date_from: datetime | None = None, date_to: datetime | None = None,
-                  type: str | None = None, concept: str | None = None):
+                  type: str | None = None, concept: str | None = None, currency: Currency | None = None):
         dates(date_from, date_to)
         return integration.movements(token, account_id, offset=offset, limit=limit, date_from=date_from,
-                                     date_to=date_to, movement_type=type, concept=concept)
+                                     date_to=date_to, movement_type=type, concept=concept, currency=currency)
 
     @api.get("/accounts/{account_id}/movements/{movement_id}", operation_id="getMovement", response_model=MovementResponse,
              responses={200: {"headers": ETAG_HEADER}})
@@ -208,20 +211,21 @@ def create_agent_api(repository):
 
     @api.get("/accounts/{account_id}/concepts", operation_id="listMovementConcepts",
              response_model=list[MovementConceptsByType])
-    def concepts(account_id: str, token: Secret, type: str | None = None):
+    def concepts(account_id: str, token: Secret, type: str | None = None, currency: Currency | None = None):
         """Lista conceptos y subconceptos del histórico por tipo. Requiere movements:read en la cuenta.
         El filtro type es exacto. Los movimientos de transferencia se excluyen.
         """
-        return integration.concepts(token, account_id, type)
+        return integration.concepts(token, account_id, type, currency)
 
     @api.get("/accounts/{account_id}/balance", operation_id="getAccountBalance", response_model=BalanceResponse)
-    def balance(account_id: str, token: Secret):
-        return integration.balance(token, account_id)
+    def balance(account_id: str, token: Secret, currency: Currency | None = None):
+        return integration.balance(token, account_id, currency)
 
     @api.get("/accounts/{account_id}/expenses", operation_id="getNetExpenses", response_model=ExpenseResponse)
-    def expenses(account_id: str, token: Secret, date_from: datetime | None = None, date_to: datetime | None = None):
+    def expenses(account_id: str, token: Secret, date_from: datetime | None = None, date_to: datetime | None = None,
+                 currency: Currency | None = None):
         dates(date_from, date_to)
-        return integration.expenses(token, account_id, date_from, date_to)
+        return integration.expenses(token, account_id, date_from, date_to, currency)
 
     @api.post("/accounts/{account_id}/movements", operation_id="createMovement", response_model=MovementReceipt, status_code=201,
               responses={201: {"headers": ETAG_HEADER}})

@@ -55,11 +55,12 @@ def compute_gasto_alert(movements: list[Movement], reference: datetime) -> Gasto
 
 
 def compute_gastos_ranking(movements: list[Movement], range_type: str, year: int | str | None,
-                           reference: datetime, mode: str = "media", limit: int | None = None) -> dict:
+                           reference: datetime, mode: str = "media", limit: int | None = None,
+                           *, currency_symbol: str = "€") -> dict:
     movements = net_expense_movements(movements)
     entries, hover_suffix, has_gastos = rank_by_concept(
         movements, "Gasto", range_type, year, reference, mode, limit,
-        average_from_first_occurrence=True, signed_values=True,
+        currency_symbol=currency_symbol, average_from_first_occurrence=True, signed_values=True,
     )
     concepts = [concept for concept, _ in entries]
     months, details = monthly_concept_details(

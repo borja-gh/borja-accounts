@@ -1,8 +1,12 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from domain.services.currencies import in_currency, resolve_currency
 from domain.services.period_filter import filter_by_field
 from domain.services.positions import compute_closed_positions, compute_open_positions
+
+from .atomic import atomic_read
+
 
 TZ = ZoneInfo("Europe/Madrid")
 
@@ -11,9 +15,12 @@ class GetBettingReportUseCase:
     def __init__(self, repository):
         self.repository = repository
 
-    def execute(self, account_id: str, range_type: str, year: int | str | None, reference: datetime) -> dict:
+    @atomic_read
+    def execute(self, account_id: str, range_type: str, year: int | str | None, reference: datetime, currency: str | None = None) -> dict:
+        account = self.repository.get_account(account_id)
+        currency = resolve_currency(account.currency, currency)
         reference_local = reference.astimezone(TZ)
-        movements = self.repository.load(account_id)
+        movements = in_currency(self.repository.load(account_id), currency)
 
         all_bets = [m for m in movements if m.type == "Apuestas"]
         open_positions = sorted(

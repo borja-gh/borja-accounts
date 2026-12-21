@@ -49,8 +49,8 @@ FIXED_REFERENCE_NOW = "2026-07-15T12:00:00+00:00"
 # rellena `transfer_link_id` emparejando esas patas (id o name, mismo día).
 # Los labels del report de transferencias siguen saliendo del Concepto.
 _FIXTURE_ACCOUNTS = [
-    ("cash1", "Openbank", "CASH"),
-    ("investment1", "IBKR", "INVESTMENT"),
+    ("cash1", "Openbank", "CASH", "EUR"),
+    ("investment1", "IBKR", "INVESTMENT", "USD"),
 ]
 
 
@@ -71,8 +71,8 @@ def _seed_sqlite_from_fixture(repo_root, csv_dir, db_path):
     archivos = {k: os.path.join(csv_dir, v) for k, v in ARCHIVOS.items()}
     csv_repo = CSVMovementRepository(archivos)
     sqlite_repo = SQLiteMovementRepository(db_path)
-    for account_id, name, kind in _FIXTURE_ACCOUNTS:
-        sqlite_repo.create_account(Account(id=account_id, name=name, kind=AccountKind(kind)))
+    for account_id, name, kind, currency in _FIXTURE_ACCOUNTS:
+        sqlite_repo.create_account(Account(id=account_id, name=name, kind=AccountKind(kind), currency=currency))
     for account_id in ARCHIVOS:
         sqlite_repo.save(account_id, csv_repo.load(account_id))
 
@@ -103,9 +103,6 @@ def _seed_sqlite_from_fixture(repo_root, csv_dir, db_path):
         "investment1", msft.id,
         {"closePrice": 180.0, "note": "Vendida con pérdida", "fecha": "2026-06-01 12:00:00"},
     )
-    investment1 = sqlite_repo.get_account("investment1")
-    investment1.currency = "USD"
-    sqlite_repo.update_account(investment1)
 
 
 def run_scenario(repo_root):

@@ -1,3 +1,8 @@
+from domain.services.currencies import in_currency, resolve_currency
+
+from .atomic import atomic_read
+
+
 class ListClosedPortfolioHoldingsUseCase:
     """Lotes ya vendidos, para desplegar las carteras del historial. El cobro
     y el P&L son los mismos que aplica el ledger al cerrar (títulos × cierre)."""
@@ -5,9 +10,12 @@ class ListClosedPortfolioHoldingsUseCase:
     def __init__(self, repository):
         self.repository = repository
 
-    def execute(self, account_id: str) -> list[dict]:
+    @atomic_read
+    def execute(self, account_id: str, currency: str | None = None) -> list[dict]:
+        account = self.repository.get_account(account_id)
+        currency = resolve_currency(account.currency, currency)
         out = []
-        for h in self.repository.list_portfolio_holdings(account_id):
+        for h in in_currency(self.repository.list_portfolio_holdings(account_id), currency):
             if h.close_price_usd is None:
                 continue
             proceeds = round(h.shares * h.close_price_usd, 2)

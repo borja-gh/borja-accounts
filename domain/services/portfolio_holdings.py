@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from domain.entities import Movement, PortfolioHolding
+from domain.services.currencies import in_currency
 from domain.services.ledger import LedgerService
 from domain.services.positions import OpenPosition, compute_open_positions
 
@@ -65,6 +66,7 @@ def holdings_as_synthetic_movements(holdings: list[PortfolioHolding]) -> list[Mo
             type="Inversión",
             concept=h.portfolio,
             amount=h.capital_usd,
+            currency=h.currency,
         )
         for h in holdings
         if h.close_price_usd is None
@@ -183,30 +185,21 @@ def build_investment_ledger(account_id: str, movements: list[Movement], holdings
     abrir (ver ledger.py), así que el balance de las filas reales no
     cambia por esta fusión.
 
-    Si el lote ya tiene una Inversión persistida (alta desde la UI, o
-    venta), no se duplica con una fila sintética de esa cartera."""
-    portfolios = compute_open_portfolios(holdings)
-    skip = _portfolios_already_on_ledger(holdings, movements)
-    synthetic = [
-        Movement(
-            account_id=account_id, occurred_at=pd.Timestamp(p.opened_at),
-            type="Inversión", concept=p.portfolio, amount=p.capital_usd,
+    En cada divisa la fila sintética incluye solo los lotes abiertos sin
+    una Inversión persistida."""
+    synthetic = []
+    for currency in dict.fromkeys(h.currency for h in holdings):
+        persisted = {m.concept for m in movements if m.type == "Inversión" and m.currency == currency}
+        lots = [
+            h for h in in_currency(holdings, currency)
+            if h.close_price_usd is not None or holding_sale_concept(h) not in persisted
+        ]
+        synthetic.extend(
+            Movement(
+                account_id=account_id, occurred_at=pd.Timestamp(p.opened_at),
+                type="Inversión", concept=p.portfolio, amount=p.capital_usd, currency=currency,
+            )
+            for p in compute_open_portfolios(lots)
         )
-        for p in portfolios
-        if p.portfolio not in skip
-    ]
     combined = sorted([copy.copy(m) for m in movements] + synthetic, key=lambda m: m.occurred_at)
     return ledger.recalculate_balances(combined)
-
-
-def _portfolios_already_on_ledger(holdings: list[PortfolioHolding], movements: list[Movement]) -> set[str]:
-    persisted = {m.concept for m in movements if m.type == "Inversión"}
-    by_portfolio: dict[str, list[PortfolioHolding]] = {}
-    for h in holdings:
-        if h.close_price_usd is None:
-            by_portfolio.setdefault(h.portfolio, []).append(h)
-    skip: set[str] = set()
-    for portfolio, lots in by_portfolio.items():
-        if lots and all(holding_sale_concept(h) in persisted for h in lots):
-            skip.add(portfolio)
-    return skip

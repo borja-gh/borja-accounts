@@ -50,6 +50,8 @@ pytest tests -v
 
 Los análisis de gasto conservan el neto con signo (`Gasto` − `Devolución`) en la fecha de cada movimiento. `test_net_expenses.py` verifica coherencia entre ventanas, rankings, subconceptos, presupuestos y series, además de la exclusión de transferencias propias de los ingresos.
 
+`test_mixed_currencies.py` cubre la migración en SQLite, los saldos nativos, la edición de moneda con ETag, el CSV, los presupuestos, las transferencias internas y entre cuentas, la separación de cierres y holdings, los KPIs consolidados con FX simulado y la API de agentes. Usa datos sintéticos en bases temporales. El golden master protege las cuentas fijas con el mismo snapshot.
+
 `test_assistant_removal.py` verifica que las rutas retiradas devuelven 404, que una base nueva no crea tablas del asistente y que las bases existentes conservan sus datos históricos inactivos junto con las cuentas, movimientos y vistas. `test_account_view.py` cubre el guardado de selecciones legacy: ignora `assistant` y valida el resto de paneles según el tipo de cuenta.
 
 `test_agent_api.py` cubre permisos por cuenta, revocación, altas idempotentes, ediciones condicionales y escrituras concurrentes sobre SQLite temporal. También comprueba que un alta anterior de un agente invalida la edición o el borrado en una fila obsoleta de la tabla local. `test_agent_funnel.py` prueba la verificación y el cierre de Funnel, incluida la cadena completa del launcher y el supervisor Python con procesos API y Tailscale simulados. Comprueba el cierre durante la verificación HTTPS y tras publicar, la pérdida del launcher, la muerte forzada del supervisor y la caducidad sin reapertura automática.

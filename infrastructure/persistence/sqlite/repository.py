@@ -21,6 +21,7 @@ from domain.exceptions import (
     CashBudgetNotFoundError,
     PortfolioHoldingNotFoundError,
 )
+from domain.services.currencies import resolve_currency
 from domain.value_objects import AccountKind
 
 from .schema import ensure_schema
@@ -82,7 +83,7 @@ class SQLiteMovementRepository:
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT id, account_id, occurred_at, type, concept, amount, balance, "
-                "exchange_rate, transfer_link_id, subconcept, rowid "
+                "exchange_rate, transfer_link_id, subconcept, currency "
                 "FROM movements WHERE account_id = ? ORDER BY occurred_at, rowid",
                 (account_id,),
             ).fetchall()
@@ -97,7 +98,7 @@ class SQLiteMovementRepository:
                 balance=r[6],
                 exchange_rate=r[7],
                 transfer_link_id=uuid.UUID(r[8]) if r[8] else None,
-                subconcept=r[9],
+                subconcept=r[9], currency=r[10],
             )
             for r in rows
         ]
@@ -132,16 +133,17 @@ class SQLiteMovementRepository:
 
     @staticmethod
     def _replace_movements(conn, account_id: str, movements: list[Movement]) -> None:
+        currency = conn.execute("SELECT currency FROM accounts WHERE id = ?", (account_id,)).fetchone()[0]
         conn.execute("DELETE FROM movements WHERE account_id = ?", (account_id,))
         conn.executemany(
             "INSERT INTO movements (id, account_id, occurred_at, type, concept, amount, balance, "
-            "exchange_rate, transfer_link_id, subconcept) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "exchange_rate, transfer_link_id, subconcept, currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 (
                     str(m.id), m.account_id, m.occurred_at.strftime(_DATE_FORMAT),
                     m.type, m.concept, m.amount, m.balance, m.exchange_rate,
                     str(m.transfer_link_id) if m.transfer_link_id else None,
-                    m.subconcept,
+                    m.subconcept, resolve_currency(currency, m.currency),
                 )
                 for m in movements
             ],
@@ -177,7 +179,7 @@ class SQLiteMovementRepository:
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT id, account_id, portfolio, ticker, company, shares, price_usd, "
-                "capital_usd, fee_usd, contributed_at, source_file, close_price_usd, note, current_price_usd "
+                "capital_usd, fee_usd, contributed_at, source_file, close_price_usd, note, current_price_usd, currency "
                 "FROM portfolio_holdings WHERE account_id = ? ORDER BY contributed_at, id",
                 (account_id,),
             ).fetchall()
@@ -186,7 +188,7 @@ class SQLiteMovementRepository:
                 id=r[0], account_id=r[1], portfolio=r[2], ticker=r[3], company=r[4],
                 shares=r[5], price_usd=r[6], capital_usd=r[7], fee_usd=r[8],
                 contributed_at=r[9], source_file=r[10], close_price_usd=r[11], note=r[12],
-                current_price_usd=r[13],
+                current_price_usd=r[13], currency=r[14],
             )
             for r in rows
         ]
@@ -198,26 +200,28 @@ class SQLiteMovementRepository:
         (portfolio, ticker, contributed_at) entre el borrado y la
         reinserción, para que un reimport no los destruya."""
         with self.transaction() as conn:
+            currency = self.get_account(account_id).currency
             existing = conn.execute(
-                "SELECT portfolio, ticker, contributed_at, close_price_usd, note, current_price_usd "
+                "SELECT portfolio, ticker, contributed_at, currency, close_price_usd, note, current_price_usd "
                 "FROM portfolio_holdings WHERE account_id = ?",
                 (account_id,),
             ).fetchall()
-            preserved = {(r[0], r[1], r[2]): (r[3], r[4], r[5]) for r in existing}
+            preserved = {r[:4]: r[4:] for r in existing}
             conn.execute("DELETE FROM portfolio_holdings WHERE account_id = ?", (account_id,))
             conn.executemany(
                 "INSERT INTO portfolio_holdings "
                 "(account_id, portfolio, ticker, company, shares, price_usd, capital_usd, fee_usd, "
-                "contributed_at, source_file, close_price_usd, note, current_price_usd) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "contributed_at, source_file, close_price_usd, note, current_price_usd, currency) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     (
                         h.account_id, h.portfolio, h.ticker, h.company, h.shares,
                         h.price_usd, h.capital_usd, h.fee_usd, h.contributed_at, h.source_file,
                         *preserved.get(
-                            (h.portfolio, h.ticker, h.contributed_at),
+                            (h.portfolio, h.ticker, h.contributed_at, resolve_currency(currency, h.currency)),
                             (h.close_price_usd, h.note, h.current_price_usd),
                         ),
+                        resolve_currency(currency, h.currency),
                     )
                     for h in holdings
                 ],
@@ -225,17 +229,18 @@ class SQLiteMovementRepository:
 
     def add_portfolio_holding(self, holding: PortfolioHolding) -> int:
         """Inserta un lote nuevo (alta desde la UI) y devuelve su id."""
-        with self._connect() as conn:
+        with self.transaction() as conn:
+            currency = resolve_currency(self.get_account(holding.account_id).currency, holding.currency)
             cur = conn.execute(
                 "INSERT INTO portfolio_holdings "
                 "(account_id, portfolio, ticker, company, shares, price_usd, capital_usd, fee_usd, "
-                "contributed_at, source_file, close_price_usd, note, current_price_usd) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "contributed_at, source_file, close_price_usd, note, current_price_usd, currency) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     holding.account_id, holding.portfolio, holding.ticker, holding.company,
                     holding.shares, holding.price_usd, holding.capital_usd, holding.fee_usd,
                     holding.contributed_at, holding.source_file, holding.close_price_usd,
-                    holding.note, holding.current_price_usd,
+                    holding.note, holding.current_price_usd, currency,
                 ),
             )
             return int(cur.lastrowid)
@@ -291,42 +296,41 @@ class SQLiteMovementRepository:
     def _cash_budget(row) -> CashBudget:
         return CashBudget(
             id=int(row[0]), account_id=row[1], period_type=row[2], year=int(row[3]),
-            month=int(row[4]), amount=float(row[5]),
+            month=int(row[4]), amount=float(row[5]), currency=row[6],
         )
 
     def list_cash_budgets(self, account_id: str) -> list[CashBudget]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT id, account_id, period_type, year, month, amount "
+                "SELECT id, account_id, period_type, year, month, amount, currency "
                 "FROM cash_budgets WHERE account_id = ? "
                 "ORDER BY year DESC, month DESC, period_type, id DESC",
                 (account_id,),
             ).fetchall()
         return [self._cash_budget(row) for row in rows]
 
-    def get_cash_budget(self, account_id: str, period_type: str, year: int, month: int) -> CashBudget | None:
-        with self._connect() as conn:
+    def get_cash_budget(self, account_id: str, period_type: str, year: int, month: int,
+                        currency: str | None = None) -> CashBudget | None:
+        with self.transaction(write=False) as conn:
+            currency = resolve_currency(self.get_account(account_id).currency, currency)
             row = conn.execute(
-                "SELECT id, account_id, period_type, year, month, amount "
-                "FROM cash_budgets WHERE account_id = ? AND period_type = ? AND year = ? AND month = ?",
-                (account_id, period_type, year, month),
+                "SELECT id, account_id, period_type, year, month, amount, currency "
+                "FROM cash_budgets WHERE account_id = ? AND period_type = ? AND year = ? AND month = ? AND currency = ?",
+                (account_id, period_type, year, month, currency),
             ).fetchone()
         return None if row is None else self._cash_budget(row)
 
-    def upsert_cash_budget(self, account_id: str, period_type: str, year: int, month: int, amount: float) -> CashBudget:
-        with self._connect() as conn:
+    def upsert_cash_budget(self, account_id: str, period_type: str, year: int, month: int, amount: float,
+                           currency: str | None = None) -> CashBudget:
+        with self.transaction() as conn:
+            currency = resolve_currency(self.get_account(account_id).currency, currency)
             conn.execute(
-                "INSERT INTO cash_budgets (account_id, period_type, year, month, amount) "
-                "VALUES (?, ?, ?, ?, ?) "
-                "ON CONFLICT(account_id, period_type, year, month) DO UPDATE SET amount = excluded.amount",
-                (account_id, period_type, year, month, amount),
+                "INSERT INTO cash_budgets (account_id, period_type, year, month, amount, currency) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(account_id, period_type, year, month, currency) DO UPDATE SET amount = excluded.amount",
+                (account_id, period_type, year, month, amount, currency),
             )
-            row = conn.execute(
-                "SELECT id, account_id, period_type, year, month, amount "
-                "FROM cash_budgets WHERE account_id = ? AND period_type = ? AND year = ? AND month = ?",
-                (account_id, period_type, year, month),
-            ).fetchone()
-        return self._cash_budget(row)
+            return self.get_cash_budget(account_id, period_type, year, month, currency)
 
     def delete_cash_budget(self, account_id: str, budget_id: int) -> None:
         with self._connect() as conn:
@@ -354,12 +358,4 @@ class SQLiteMovementRepository:
                 (account.id, account.name, account.kind.value, account.currency, account.theme),
             )
             if initial_movement is not None:
-                m = initial_movement
-                conn.execute(
-                    "INSERT INTO movements (id, account_id, occurred_at, type, concept, amount, balance) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        str(m.id), m.account_id, m.occurred_at.strftime(_DATE_FORMAT),
-                        m.type, m.concept, m.amount, m.balance,
-                    ),
-                )
+                self._replace_movements(conn, account.id, [initial_movement])
