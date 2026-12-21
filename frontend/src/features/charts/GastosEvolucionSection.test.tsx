@@ -71,7 +71,7 @@ describe('GastosEvolucionSection', () => {
     render(<GastosEvolucionSection {...props} movements={[{ Fecha: '2026-01-01' } as Movement]} />);
     fireEvent.click(screen.getByRole('button', { name: '2026' }));
     await waitFor(() => expect(newPlot).toHaveBeenCalled());
-    expect(fetchGastosEvolucion).toHaveBeenLastCalledWith('cash', { type: 'year', year: 2026 });
+    expect(fetchGastosEvolucion).toHaveBeenLastCalledWith('cash', { type: 'year', year: 2026 }, undefined);
     await act(async () => resolveOld({ meses: [], gastos: [], conceptos: [] }));
     expect(screen.queryByText('No hay gastos para mostrar.')).not.toBeInTheDocument();
     expect(latestTrace().y).toEqual(report.gastos);

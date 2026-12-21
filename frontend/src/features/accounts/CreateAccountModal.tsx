@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { parseDecimal } from '../../lib/math';
 import { createAccount } from '../../api/client';
-import type { AccountKind, AccountSummary, Currency } from '../../api/types';
+import type { AccountCurrency, AccountKind, AccountSummary, Currency } from '../../api/types';
 import { useToast } from '../../components/ToastContext';
 import { DEFAULT_THEME_BY_KIND, type ThemeName } from '../../styles/themes';
 import { ThemePicker } from './ThemePicker';
@@ -17,7 +17,8 @@ const FOCUSABLE = 'input, select, button:not([disabled])';
 export function CreateAccountModal({ open, onClose, onCreated }: Props) {
   const [name, setName] = useState('');
   const [kind, setKind] = useState<AccountKind>('CASH');
-  const [currency, setCurrency] = useState<Currency>('EUR');
+  const [currency, setCurrency] = useState<AccountCurrency>('EUR');
+  const [initialCurrency, setInitialCurrency] = useState<Currency | ''>('');
   const [initialBalance, setInitialBalance] = useState('');
   const [theme, setTheme] = useState<ThemeName>(DEFAULT_THEME_BY_KIND.CASH);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +33,7 @@ export function CreateAccountModal({ open, onClose, onCreated }: Props) {
       setKind('CASH');
       setCurrency('EUR');
       setInitialBalance('');
+      setInitialCurrency('');
       setTheme(DEFAULT_THEME_BY_KIND.CASH);
       setError(null);
       setSubmitting(false);
@@ -91,10 +93,17 @@ export function CreateAccountModal({ open, onClose, onCreated }: Props) {
       setError('El saldo inicial no es un número válido. Usa dígitos y coma o punto decimal, p. ej. 1250,50.');
       return;
     }
+    if (currency === 'MIXED' && saldo !== 0 && !initialCurrency) {
+      setError('Elige la divisa del saldo inicial.');
+      return;
+    }
     setError(null);
     setSubmitting(true);
     try {
-      const body = await createAccount({ name: trimmedName, kind, currency, initialBalance: saldo, theme });
+      const body = await createAccount({
+        name: trimmedName, kind, currency, initialBalance: saldo, theme,
+        ...(currency === 'MIXED' && initialCurrency && saldo !== 0 ? { initialCurrency } : {}),
+      });
       if (!body.ok) {
         setError(body.error || 'No se pudo crear la cuenta.');
         setSubmitting(false);
@@ -102,7 +111,10 @@ export function CreateAccountModal({ open, onClose, onCreated }: Props) {
       }
       onClose();
       showToast(`Cuenta "${body.name}" creada`, 'ok');
-      onCreated({ id: body.id, name: body.name, kind: body.kind, currency: body.currency, saldo, theme: body.theme });
+      const created = { id: body.id, name: body.name, kind: body.kind, theme: body.theme };
+      onCreated(body.currency === 'MIXED'
+        ? { ...created, currency: 'MIXED', balances: { EUR: initialCurrency === 'EUR' ? saldo : 0, USD: initialCurrency === 'USD' ? saldo : 0 } }
+        : { ...created, currency: body.currency, saldo });
     } catch {
       setError('No se pudo conectar con el servidor local. Comprueba que la aplicación sigue en marcha e inténtalo de nuevo.');
       setSubmitting(false);
@@ -153,15 +165,18 @@ export function CreateAccountModal({ open, onClose, onCreated }: Props) {
           <select
             id="create-account-currency"
             value={currency}
-            onChange={(e) => setCurrency(e.target.value as Currency)}
+            onChange={(e) => setCurrency(e.target.value as AccountCurrency)}
           >
             <option value="EUR">EUR</option>
             <option value="USD">USD</option>
+            <option value="MIXED">Mixta EUR/USD</option>
           </select>
-          <span className="hint">El tipo y la divisa no se pueden cambiar después.</span>
+          {currency !== 'MIXED' && <span className="hint">Puedes convertir una cuenta fija en mixta desde Ajustes.</span>}
         </div>
         <div className="fg">
-          <label htmlFor="create-account-balance">Saldo inicial ({currency})</label>
+          <label htmlFor="create-account-balance">
+            {currency === 'MIXED' ? 'Saldo inicial' : `Saldo inicial (${currency})`}
+          </label>
           <input
             id="create-account-balance"
             type="text"
@@ -175,6 +190,17 @@ export function CreateAccountModal({ open, onClose, onCreated }: Props) {
             Opcional. Si no es 0, se registra como movimiento de apertura.
           </span>
         </div>
+        {currency === 'MIXED' && (
+          <div className="fg">
+            <label htmlFor="create-account-opening-currency">Divisa del saldo inicial</label>
+            <select id="create-account-opening-currency" value={initialCurrency}
+              onChange={(e) => setInitialCurrency(e.target.value as Currency | '')}>
+              <option value="">Selecciona la divisa</option>
+              <option value="EUR">EUR</option>
+              <option value="USD">USD</option>
+            </select>
+          </div>
+        )}
         {error && (
           <p className="form-error" role="alert">
             {error}

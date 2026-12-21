@@ -3,6 +3,7 @@ import type { ThemeName } from '../styles/themes';
 export type AccountId = string;
 export type AccountKind = 'CASH' | 'INVESTMENT';
 export type Currency = 'EUR' | 'USD';
+export type AccountCurrency = Currency | 'MIXED';
 export type KpiPeriod = 'mes' | 'trimestre' | 'año';
 export type KpiPeriodType = KpiPeriod | 'custom';
 
@@ -36,21 +37,25 @@ export interface KpiPeriodFilter {
   toYm?: string;
 }
 
-export interface AccountSummary {
+interface AccountDetails {
   id: AccountId;
   name: string;
   kind: AccountKind;
-  currency: Currency;
-  saldo: number;
   theme?: ThemeName | null;
   visiblePanels?: string[] | null;
 }
 
+export type AccountSummary = AccountDetails & (
+  | { currency: Currency; saldo: number }
+  | { currency: 'MIXED'; balances: Record<Currency, number> }
+);
+
 export interface CreateAccountRequest {
   name: string;
   kind: AccountKind;
-  currency: Currency;
+  currency: AccountCurrency;
   initialBalance?: number;
+  initialCurrency?: Currency;
   theme?: ThemeName;
 }
 
@@ -59,13 +64,14 @@ export interface CreateAccountResult {
   id: string;
   name: string;
   kind: AccountKind;
-  currency: Currency;
+  currency: AccountCurrency;
   theme?: ThemeName | null;
   error?: string;
 }
 
 export interface UpdateAccountThemeResult {
   ok: boolean;
+  currency?: AccountCurrency;
   id: string;
   theme?: ThemeName | null;
   error?: string;
@@ -118,9 +124,12 @@ export interface Movement {
   Saldo: number;
   _idx: number | null;
   _etag?: string | null;
+  Moneda?: Currency;
+  transferLinked?: boolean;
 }
 
 export interface AddMovementRequest {
+  currency?: Currency;
   fecha: string;
   tipo: string;
   concepto: string;
@@ -129,11 +138,12 @@ export interface AddMovementRequest {
 }
 
 export interface EditMovementRequest {
+  currency?: Currency;
   idx: number;
   tipo: string;
   concepto: string;
   total: number;
-  fecha: string;
+  fecha?: string;
   subconcepto?: string | null;
 }
 
@@ -238,6 +248,8 @@ export interface TransferRequest {
   total: number;
   fecha: string;
   exchangeRate?: number;
+  originCurrency?: Currency;
+  destinationCurrency?: Currency;
   subconcepto?: string | null;
 }
 
@@ -256,6 +268,7 @@ export interface UpdatePortfolioHoldingRequest {
 }
 
 export interface CreateHoldingRequest {
+  currency?: Currency;
   portfolio: string;
   ticker: string;
   company?: string;
@@ -345,6 +358,7 @@ export interface RefreshHoldingPricesResult {
 }
 
 export interface ClosePortfolioRequest {
+  currency?: Currency;
   portfolio: string;
   fecha: string;
   prices: Array<{ holdingId: number; closePrice: number }>;
@@ -358,6 +372,7 @@ export interface ClosePortfolioResult {
 }
 
 export interface ClosePortfolioPositionRequest {
+  currency?: Currency;
   portfolio: string;
   ticker: string;
   closePrice: number;
@@ -440,6 +455,7 @@ export interface GastosMesActualReport {
 export type BudgetPeriodType = 'month' | 'year';
 
 export interface CashBudget {
+  currency?: Currency;
   id: number;
   accountId: AccountId;
   periodType: BudgetPeriodType;
@@ -465,6 +481,7 @@ export interface CashBudgetStatus {
 }
 
 export interface SaveCashBudgetRequest {
+  currency?: Currency;
   periodType: BudgetPeriodType;
   year: number;
   month: number;

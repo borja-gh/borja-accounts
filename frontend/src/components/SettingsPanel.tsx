@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { updateAccountTheme } from '../api/client';
-import type { AccountSummary } from '../api/types';
+import { updateAccount, updateAccountTheme } from '../api/client';
+import type { AccountSummary, Currency } from '../api/types';
 import { DEFAULT_THEME_BY_KIND, type ThemeName } from '../styles/themes';
 import { ThemePicker } from '../features/accounts/ThemePicker';
 import { ViewCustomizer } from '../features/accounts/ViewCustomizer';
 import { HeaderConsolidatedKpis } from './HeaderConsolidatedKpis';
 import { AgentTokensPanel } from '../features/agent-access/AgentTokensPanel';
+import { useToast } from './ToastContext';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -14,6 +15,7 @@ interface Props {
   accounts: AccountSummary[] | null;
   selected: AccountSummary | null;
   onDataChanged: () => void;
+  onConverted: (previousCurrency: Currency) => void;
   onClose: () => void;
 }
 
@@ -25,8 +27,10 @@ const SECTIONS: { key: SectionKey; title: string }[] = [
   { key: 'agentes', title: 'Agentes' },
 ];
 
-export function SettingsPanel({ open, accounts, selected, onDataChanged, onClose }: Props) {
+export function SettingsPanel({ open, accounts, selected, onDataChanged, onConverted, onClose }: Props) {
   const [openSection, setOpenSection] = useState<SectionKey | null>('cuentas');
+  const [convertingCurrency, setConvertingCurrency] = useState(false);
+  const showToast = useToast();
   const panelRef = useRef<HTMLElement>(null);
   const closeRef = useRef(onClose);
 
@@ -70,6 +74,26 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onClose
     if (!selected) return;
     await updateAccountTheme(selected.id, theme);
     onDataChanged();
+  }
+
+  async function convertToMixed() {
+    if (!selected || selected.currency === 'MIXED') return;
+    if (!window.confirm(`¿Convertir «${selected.name}» a mixta EUR/USD? Los importes existentes seguirán en ${selected.currency}. El cambio es permanente.`)) return;
+    setConvertingCurrency(true);
+    try {
+      const result = await updateAccount(selected.id, { currency: 'MIXED' });
+      if (!result.ok) {
+        showToast(result.error || 'No se pudo convertir la cuenta', 'err');
+        return;
+      }
+      onConverted(selected.currency);
+      onDataChanged();
+      showToast('Cuenta convertida a mixta EUR/USD', 'ok');
+    } catch {
+      showToast('Error de conexión', 'err');
+    } finally {
+      setConvertingCurrency(false);
+    }
   }
 
   return (
@@ -129,6 +153,18 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onClose
                   >
                     {key === 'cuenta' && selected && (
                       <>
+                        <div className="settings-field">
+                          <span className="settings-field-label">Divisa</span>
+                          {selected.currency === 'MIXED' ? 'Mixta EUR/USD' : (
+                            <>
+                              <span>{selected.currency}</span>
+                              <button type="button" className="btn btn-ghost btn-compact"
+                                disabled={convertingCurrency} onClick={convertToMixed}>
+                                Convertir a mixta EUR/USD
+                              </button>
+                            </>
+                          )}
+                        </div>
                         <div className="settings-field">
                           <span className="settings-field-label">Tema</span>
                           <ThemePicker

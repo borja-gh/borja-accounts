@@ -27,10 +27,10 @@ describe('CreateAccountModal', () => {
     expect(screen.getByLabelText(/Saldo inicial/)).toBeInTheDocument();
   });
 
-  it('explica que tipo y divisa son definitivos y qué hace el saldo inicial', () => {
+  it('explica cómo pasar a mixta y qué hace el saldo inicial', () => {
     setup();
 
-    expect(screen.getByText('El tipo y la divisa no se pueden cambiar después.')).toBeInTheDocument();
+    expect(screen.getByText('Puedes convertir una cuenta fija en mixta desde Ajustes.')).toBeInTheDocument();
     expect(screen.getByText(/se registra como movimiento de apertura/)).toBeInTheDocument();
   });
 
@@ -70,6 +70,31 @@ describe('CreateAccountModal', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Ya existe una cuenta con ese nombre');
     expect(screen.getByRole('button', { name: 'Crear cuenta' })).toBeEnabled();
     expect(props.onCreated).not.toHaveBeenCalled();
+  });
+
+  it('pide una divisa explícita para la apertura de una cuenta mixta', async () => {
+    vi.mocked(createAccount).mockClear().mockResolvedValue({
+      ok: true, id: 'mixta', name: 'Mixta', kind: 'INVESTMENT', currency: 'MIXED',
+    });
+    const props = setup();
+
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Mixta' } });
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'INVESTMENT' } });
+    fireEvent.change(screen.getByLabelText('Divisa', { exact: true }), { target: { value: 'MIXED' } });
+    fireEvent.change(screen.getByLabelText('Saldo inicial', { exact: true }), { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear cuenta' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Elige la divisa del saldo inicial');
+    expect(createAccount).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Divisa del saldo inicial'), { target: { value: 'USD' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear cuenta' }));
+    await waitFor(() => expect(props.onCreated).toHaveBeenCalledWith(
+      expect.objectContaining({ balances: { EUR: 0, USD: 100 } }),
+    ));
+    expect(createAccount).toHaveBeenCalledWith(expect.objectContaining({
+      currency: 'MIXED', initialBalance: 100, initialCurrency: 'USD',
+    }));
   });
 
   it('Escape cierra el diálogo', () => {

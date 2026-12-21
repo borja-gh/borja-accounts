@@ -1,6 +1,7 @@
 import type {
   AccountKpis,
   AccountSummary,
+  Currency,
   AddMovementRequest,
   BettingReport,
   CarterasRankingReport,
@@ -51,8 +52,9 @@ import type {
 import type { RangeFilter } from '../features/filters/RangeFilter';
 import type { ThemeName } from '../styles/themes';
 
-async function fetchRangeReport<T>(path: string, filter: RangeFilter, extraParams?: Record<string, string>): Promise<T> {
+async function fetchRangeReport<T>(path: string, filter: RangeFilter, currency?: Currency, extraParams?: Record<string, string>): Promise<T> {
   const params = new URLSearchParams({ range: filter.type, ...extraParams });
+  if (currency) params.set('currency', currency);
   if (filter.type === 'custom' && filter.fromYm && filter.toYm) {
     params.set('year', `${filter.fromYm}:${filter.toYm}`);
   } else if (filter.year !== undefined) {
@@ -78,11 +80,15 @@ export async function createAccount(body: CreateAccountRequest): Promise<CreateA
   return { ok: res.ok, ...json };
 }
 
-export async function updateAccountTheme(cuenta: string, theme: ThemeName): Promise<UpdateAccountThemeResult> {
+export function updateAccountTheme(cuenta: string, theme: ThemeName): Promise<UpdateAccountThemeResult> {
+  return updateAccount(cuenta, { theme });
+}
+
+export async function updateAccount(cuenta: string, settings: { theme?: ThemeName; currency?: 'MIXED' }): Promise<UpdateAccountThemeResult> {
   const res = await fetch(`/api/accounts/${cuenta}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ theme }),
+    body: JSON.stringify(settings),
   });
   const json = await res.json();
   return { ok: res.ok, ...json };
@@ -114,8 +120,9 @@ export async function fetchConsolidatedKpis(period: KpiPeriodFilter, currency: s
   return res.json();
 }
 
-export async function fetchAccountKpis(cuenta: string, period: KpiPeriodFilter): Promise<AccountKpis | null> {
+export async function fetchAccountKpis(cuenta: string, period: KpiPeriodFilter, currency?: Currency): Promise<AccountKpis | null> {
   const params = new URLSearchParams({ period: period.type });
+  if (currency) params.set('currency', currency);
   if (period.type === 'custom' && period.fromYm && period.toYm) {
     params.set('year', `${period.fromYm}:${period.toYm}`);
   }
@@ -126,8 +133,10 @@ export async function fetchAccountKpis(cuenta: string, period: KpiPeriodFilter):
   return res.json();
 }
 
-export async function fetchInvestmentKpis(cuenta: string, period: KpiPeriod): Promise<InvestmentKpis> {
-  const res = await fetch(`/api/accounts/${cuenta}/investment-kpis?period=${encodeURIComponent(period)}`);
+export async function fetchInvestmentKpis(cuenta: string, period: KpiPeriod, currency?: Currency): Promise<InvestmentKpis> {
+  const params = new URLSearchParams({ period });
+  if (currency) params.set('currency', currency);
+  const res = await fetch(`/api/accounts/${cuenta}/investment-kpis?${params}`);
   return res.json();
 }
 
@@ -171,12 +180,12 @@ export async function deleteMovement(cuenta: string, idx: number, etag?: string 
   return { ok: res.ok, ...json };
 }
 
-export function fetchApuestas(cuenta: string, filter: RangeFilter): Promise<BettingReport> {
-  return fetchRangeReport(`/api/accounts/${cuenta}/apuestas`, filter);
+export function fetchApuestas(cuenta: string, filter: RangeFilter, currency?: Currency): Promise<BettingReport> {
+  return fetchRangeReport(`/api/accounts/${cuenta}/apuestas`, filter, currency);
 }
 
-export function fetchCarteras(cuenta: string, filter: RangeFilter): Promise<PortfolioReport> {
-  return fetchRangeReport(`/api/accounts/${cuenta}/carteras`, filter);
+export function fetchCarteras(cuenta: string, filter: RangeFilter, currency?: Currency): Promise<PortfolioReport> {
+  return fetchRangeReport(`/api/accounts/${cuenta}/carteras`, filter, currency);
 }
 
 export async function updatePortfolioHolding(
@@ -207,8 +216,8 @@ export async function editPortfolioHolding(
   return { ok: res.ok, ...json };
 }
 
-export async function fetchClosedPortfolioHoldings(cuenta: string): Promise<ClosedPortfolioHolding[]> {
-  const res = await fetch(`/api/accounts/${cuenta}/portfolio-holdings/closed`);
+export async function fetchClosedPortfolioHoldings(cuenta: string, currency?: Currency): Promise<ClosedPortfolioHolding[]> {
+  const res = await fetch(`/api/accounts/${cuenta}/portfolio-holdings/closed${currency ? `?currency=${currency}` : ''}`);
   if (!res.ok) throw new Error(`GET portfolio-holdings/closed failed: ${res.status}`);
   return res.json();
 }
@@ -252,8 +261,8 @@ export async function closePortfolioPosition(
   return { ok: res.ok, ...json };
 }
 
-export async function refreshHoldingPrices(cuenta: string): Promise<RefreshHoldingPricesResult> {
-  const res = await fetch(`/api/accounts/${cuenta}/portfolio-holdings/refresh-prices`, { method: 'POST' });
+export async function refreshHoldingPrices(cuenta: string, currency?: Currency): Promise<RefreshHoldingPricesResult> {
+  const res = await fetch(`/api/accounts/${cuenta}/portfolio-holdings/refresh-prices${currency ? `?currency=${currency}` : ''}`, { method: 'POST' });
   const json = await res.json();
   return { ok: res.ok, ...json };
 }
@@ -288,37 +297,37 @@ export async function submitTransfer(body: TransferRequest): Promise<TransferRes
   return { ok: res.ok, ...json };
 }
 
-export function fetchSaldoEvolucion(cuenta: string, filter: RangeFilter): Promise<SaldoEvolucionReport> {
-  return fetchRangeReport(`/api/accounts/${cuenta}/saldo-evolucion`, filter);
+export function fetchSaldoEvolucion(cuenta: string, filter: RangeFilter, currency?: Currency): Promise<SaldoEvolucionReport> {
+  return fetchRangeReport(`/api/accounts/${cuenta}/saldo-evolucion`, filter, currency);
 }
 
-export function fetchMensualEvolucion(cuenta: string, filter: RangeFilter): Promise<MensualEvolucionReport> {
-  return fetchRangeReport(`/api/accounts/${cuenta}/mensual-evolucion`, filter);
+export function fetchMensualEvolucion(cuenta: string, filter: RangeFilter, currency?: Currency): Promise<MensualEvolucionReport> {
+  return fetchRangeReport(`/api/accounts/${cuenta}/mensual-evolucion`, filter, currency);
 }
 
-export function fetchGastosRanking(cuenta: string, filter: RangeFilter, mode: RankingMode): Promise<GastosRankingReport> {
-  return fetchRangeReport(`/api/accounts/${cuenta}/gastos-ranking`, filter, { mode });
+export function fetchGastosRanking(cuenta: string, filter: RangeFilter, mode: RankingMode, currency?: Currency): Promise<GastosRankingReport> {
+  return fetchRangeReport(`/api/accounts/${cuenta}/gastos-ranking`, filter, currency, { mode });
 }
 
-export async function fetchGastosEvolucion(cuenta: string, filter: RangeFilter): Promise<GastosEvolucionReport> {
+export async function fetchGastosEvolucion(cuenta: string, filter: RangeFilter, currency?: Currency): Promise<GastosEvolucionReport> {
   const report = await fetchRangeReport<GastosEvolucionReport & { error?: string; detail?: string }>(
-    `/api/accounts/${cuenta}/gastos-evolucion`, filter,
+    `/api/accounts/${cuenta}/gastos-evolucion`, filter, currency,
   );
   if (report.error || report.detail) throw new Error(report.error || report.detail);
   return report;
 }
 
-export function fetchCarterasRanking(cuenta: string, filter: RangeFilter, mode: RankingMode): Promise<CarterasRankingReport> {
-  return fetchRangeReport(`/api/accounts/${cuenta}/carteras-ranking`, filter, { mode });
+export function fetchCarterasRanking(cuenta: string, filter: RangeFilter, mode: RankingMode, currency?: Currency): Promise<CarterasRankingReport> {
+  return fetchRangeReport(`/api/accounts/${cuenta}/carteras-ranking`, filter, currency, { mode });
 }
 
-export async function fetchGastosMesActual(cuenta: string): Promise<GastosMesActualReport> {
-  const res = await fetch(`/api/accounts/${cuenta}/gastos-mes-actual`);
+export async function fetchGastosMesActual(cuenta: string, currency?: Currency): Promise<GastosMesActualReport> {
+  const res = await fetch(`/api/accounts/${cuenta}/gastos-mes-actual${currency ? `?currency=${currency}` : ''}`);
   return res.json();
 }
 
-export async function fetchCashBudgets(cuenta: string): Promise<CashBudgetsReport> {
-  const res = await fetch(`/api/accounts/${cuenta}/budget`);
+export async function fetchCashBudgets(cuenta: string, currency?: Currency): Promise<CashBudgetsReport> {
+  const res = await fetch(`/api/accounts/${cuenta}/budget${currency ? `?currency=${currency}` : ''}`);
   return res.json();
 }
 
@@ -327,9 +336,11 @@ export async function fetchCashBudgetStatus(
   periodType: BudgetPeriodType,
   year: number,
   month: number,
+  currency?: Currency,
 ): Promise<CashBudgetStatus> {
   const selectedMonth = periodType === 'year' ? 0 : month;
   const params = new URLSearchParams({ period: periodType, year: String(year), month: String(selectedMonth) });
+  if (currency) params.set('currency', currency);
   const res = await fetch(`/api/accounts/${cuenta}/budget-status?${params}`);
   return res.json();
 }

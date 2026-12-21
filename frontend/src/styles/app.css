@@ -1620,3 +1620,9 @@
       .portfolio-close-heading label { width: 100%; }
       .toast { right: 12px; left: 12px; max-width: none; }
     }
+
+.account-currency-selector {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
