@@ -295,6 +295,23 @@ def test_transfers_fixed_mixed_and_internal_keep_two_legs(api, monkeypatch):
     assert client.get("/api/patrimonio").json()[mixed] == {"EUR": 0, "USD": 25}
 
 
+@pytest.mark.parametrize("destination_mode", ["EUR", "MIXED"])
+def test_transfer_from_mixed_usd_to_eur_in_another_account(api, destination_mode):
+    client, repository = api
+    origin = create(client, "Origen", initialBalance=50, initialCurrency="USD")
+    destination = create(client, "Destino", currency=destination_mode)
+    transfer = {"origen": origin, "destino": destination, "total": 10, "exchangeRate": 0.8, "fecha": "2026-07-04"}
+    if destination_mode == "MIXED":
+        transfer["destinationCurrency"] = "EUR"
+    assert client.post("/api/transferencia", json=transfer).status_code == 400
+    result = client.post("/api/transferencia", json={**transfer, "originCurrency": "USD"})
+    assert result.json() == {"ok": True, "saldo_origen": 40, "saldo_destino": 8}
+    out = next(m for m in repository.load(origin) if m.type == "Transferencia")
+    incoming = repository.load(destination)[0]
+    assert (out.currency, incoming.currency, out.amount, incoming.amount) == ("USD", "EUR", 10, 8)
+    assert out.transfer_link_id == incoming.transfer_link_id
+
+
 def test_agent_idempotency_versions_and_native_reports(api):
     client, repository = api
     account = create(client, "Agente")
