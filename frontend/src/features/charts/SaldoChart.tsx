@@ -9,6 +9,7 @@ interface Props {
   kind: AccountKind;
   report: SaldoEvolucionReport;
   currency: string;
+  label?: string;
   theme?: ThemeName | null;
 }
 
@@ -16,14 +17,10 @@ interface Props {
 // no la calcula. El snapshot vanilla (rawFrontendSnapshot) sí tenía
 // Saldo + Media 30d -- este test documenta esa divergencia a propósito.
 //
-// Para INVESTMENT esta serie se recalcula con la misma regla que el KPI
-// Saldo (GetSaldoEvolucionUseCase → ledger + holdings sintéticos). NO es
-// mark-to-market (eso es "Saldo preventa"). Se etiqueta "Capital aportado"
-// para no confundirlo con NAV.
-export function SaldoChart({ kind, report, currency, theme }: Props) {
+// Las cuentas INVESTMENT usan la misma serie que el KPI Saldo.
+export function SaldoChart({ kind, report, currency, label = kind === 'INVESTMENT' ? 'Capital aportado' : 'Saldo', theme }: Props) {
   const L = baseLayout();
   const lineColor = chartLineColor(theme, kind);
-  const label = kind === 'INVESTMENT' ? 'Capital aportado' : 'Saldo';
   const symbol = CURRENCY_SUFFIX[currency] ?? currency;
   const dailyClosing = new Map<string, number>();
   report.dates.forEach((date, index) => dailyClosing.set(date.slice(0, 10), report.saldos[index]));

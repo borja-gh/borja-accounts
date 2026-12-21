@@ -166,9 +166,17 @@ export const InvestmentAccountView = forwardRef<AccountViewHandle, Props>(functi
           <div className={`charts-grid ${visiblePanels.has('investment_balance') && visiblePanels.has('portfolios') ? '' : 'single-chart'}`}>
             {visiblePanels.has('investment_balance') && (
               <div className="chart-card">
-                <div className="chart-label">{`Capital aportado · histórico (${currency})`}</div>
+                <div className="chart-label">
+                  {`${reportCurrency ? 'Evolución del saldo' : 'Capital aportado · histórico'} (${currency})`}
+                </div>
                 <div className="chart-plot">
-                  {saldoReport && <SaldoChart kind={account.kind} report={saldoReport} currency={currency} theme={account.theme} />}
+                  {saldoReport && <SaldoChart
+                    kind={account.kind}
+                    report={saldoReport}
+                    currency={currency}
+                    label={reportCurrency ? 'Saldo' : undefined}
+                    theme={account.theme}
+                  />}
                 </div>
               </div>
             )}
