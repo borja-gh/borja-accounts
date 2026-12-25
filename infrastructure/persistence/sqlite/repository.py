@@ -118,32 +118,50 @@ class SQLiteMovementRepository:
             self._backfill_transfer_links(conn)
 
     @staticmethod
+    def _mark_second_currency_used(conn, account_id: str, currencies) -> None:
+        row = conn.execute(
+            "SELECT currency, currency_origin, second_currency_used FROM accounts WHERE id = ?",
+            (account_id,),
+        ).fetchone()
+        if row is None or row[0] != "MIXED" or row[1] is None or row[2]:
+            return
+        if any(currency != row[1] for currency in currencies if currency is not None):
+            conn.execute(
+                "UPDATE accounts SET second_currency_used = 1 WHERE id = ? AND second_currency_used = 0",
+                (account_id,),
+            )
+
+    @staticmethod
     def _replace_movements(conn, account_id: str, movements: list[Movement]) -> None:
         currency = conn.execute("SELECT currency FROM accounts WHERE id = ?", (account_id,)).fetchone()[0]
         conn.execute("DELETE FROM movements WHERE account_id = ?", (account_id,))
+        rows = [
+            (
+                str(m.id), m.account_id, m.occurred_at.strftime(_DATE_FORMAT),
+                m.type, m.concept, m.amount, m.balance, m.exchange_rate,
+                str(m.transfer_link_id) if m.transfer_link_id else None,
+                m.subconcept, resolve_currency(currency, m.currency),
+            )
+            for m in movements
+        ]
         conn.executemany(
             "INSERT INTO movements (id, account_id, occurred_at, type, concept, amount, balance, "
             "exchange_rate, transfer_link_id, subconcept, currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                (
-                    str(m.id), m.account_id, m.occurred_at.strftime(_DATE_FORMAT),
-                    m.type, m.concept, m.amount, m.balance, m.exchange_rate,
-                    str(m.transfer_link_id) if m.transfer_link_id else None,
-                    m.subconcept, resolve_currency(currency, m.currency),
-                )
-                for m in movements
-            ],
+            rows,
         )
+        SQLiteMovementRepository._mark_second_currency_used(conn, account_id, [row[-1] for row in rows])
 
     def list_accounts(self) -> list[Account]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT id, name, kind, currency, theme, visible_panels FROM accounts ORDER BY rowid"
+                "SELECT id, name, kind, currency, theme, visible_panels, currency_origin, second_currency_used "
+                "FROM accounts ORDER BY rowid"
             ).fetchall()
         return [
             Account(
                 id=r[0], name=r[1], kind=AccountKind(r[2]), currency=r[3], theme=r[4],
                 visible_panels=json.loads(r[5]) if r[5] else None,
+                currency_origin=r[6], second_currency_used=bool(r[7]),
             )
             for r in rows
         ]
@@ -151,7 +169,8 @@ class SQLiteMovementRepository:
     def get_account(self, account_id: str) -> Account:
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT id, name, kind, currency, theme, visible_panels FROM accounts WHERE id = ?",
+                "SELECT id, name, kind, currency, theme, visible_panels, currency_origin, second_currency_used "
+                "FROM accounts WHERE id = ?",
                 (account_id,),
             ).fetchone()
         if row is None:
@@ -159,6 +178,7 @@ class SQLiteMovementRepository:
         return Account(
             id=row[0], name=row[1], kind=AccountKind(row[2]), currency=row[3], theme=row[4],
             visible_panels=json.loads(row[5]) if row[5] else None,
+            currency_origin=row[6], second_currency_used=bool(row[7]),
         )
 
     def list_portfolio_holdings(self, account_id: str) -> list[PortfolioHolding]:
@@ -217,6 +237,7 @@ class SQLiteMovementRepository:
                     for h in holdings
                 ],
             )
+            self._mark_second_currency_used(conn, account_id, [resolve_currency(currency, h.currency) for h in holdings])
 
     def add_portfolio_holding(self, holding: PortfolioHolding) -> int:
         """Inserta un lote nuevo (alta desde la UI) y devuelve su id."""
@@ -235,6 +256,7 @@ class SQLiteMovementRepository:
                     holding.buy_commission, holding.sale_commission,
                 ),
             )
+            self._mark_second_currency_used(conn, holding.account_id, [currency])
             return int(cur.lastrowid)
 
     def update_portfolio_holding(self, holding: PortfolioHolding) -> None:
@@ -259,6 +281,7 @@ class SQLiteMovementRepository:
                 )
                 if updated.rowcount != 1:
                     raise PortfolioHoldingNotFoundError(f"Holding {h.id} no encontrada en '{account_id}'")
+            self._mark_second_currency_used(conn, account_id, [h.currency for h in holdings])
             self._replace_movements(conn, account_id, movements)
             self._backfill_transfer_links(conn)
 
@@ -274,8 +297,9 @@ class SQLiteMovementRepository:
     def update_account(self, account: Account) -> None:
         with self._connect() as conn:
             conn.execute(
-                "UPDATE accounts SET currency = ?, theme = ? WHERE id = ?",
-                (account.currency, account.theme, account.id),
+                "UPDATE accounts SET currency = ?, theme = ?, currency_origin = ?, second_currency_used = ? WHERE id = ?",
+                (account.currency, account.theme, account.currency_origin,
+                 int(account.second_currency_used), account.id),
             )
 
     def update_account_view(self, account_id: str, visible_panels: list[str]) -> None:
@@ -323,6 +347,7 @@ class SQLiteMovementRepository:
                 "ON CONFLICT(account_id, period_type, year, month, currency) DO UPDATE SET amount = excluded.amount",
                 (account_id, period_type, year, month, amount, currency),
             )
+            self._mark_second_currency_used(conn, account_id, [currency])
             return self.get_cash_budget(account_id, period_type, year, month, currency)
 
     def delete_cash_budget(self, account_id: str, budget_id: int) -> None:
@@ -347,8 +372,10 @@ class SQLiteMovementRepository:
         huérfana sin su Saldo Inicial si algo falla a mitad de camino."""
         with self.transaction() as conn:
             conn.execute(
-                "INSERT INTO accounts (id, name, kind, currency, theme) VALUES (?, ?, ?, ?, ?)",
-                (account.id, account.name, account.kind.value, account.currency, account.theme),
+                "INSERT INTO accounts (id, name, kind, currency, theme, currency_origin, second_currency_used) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (account.id, account.name, account.kind.value, account.currency, account.theme,
+                 account.currency_origin, int(account.second_currency_used)),
             )
             if initial_movement is not None:
                 self._replace_movements(conn, account.id, [initial_movement])

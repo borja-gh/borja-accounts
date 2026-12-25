@@ -55,6 +55,7 @@ from application.use_cases.list_closed_portfolio_holdings import ListClosedPortf
 from application.use_cases.refresh_holding_prices import RefreshHoldingPricesUseCase
 from application.use_cases.rename_portfolio import RenamePortfolioUseCase
 from application.use_cases.transfer_between_accounts import TransferBetweenAccountsUseCase
+from application.use_cases.get_currency_options import GetCurrencyOptionsUseCase
 from application.use_cases.update_account_theme import UpdateAccountThemeUseCase
 from application.use_cases.update_account_view import UpdateAccountViewUseCase
 from application.use_cases.update_portfolio_holding import UpdatePortfolioHoldingUseCase
@@ -209,6 +210,28 @@ async def update_account_theme(cuenta: str, request: Request):
     return {
         "ok": True, "id": account.id, "theme": account.theme,
         **({"currency": account.currency} if "currency" in data else {}),
+    }
+
+
+@app.get("/api/accounts/{cuenta}/currency-options")
+def get_currency_options(cuenta: str):
+    if cuenta not in _known_account_ids():
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
+    options, err = _run(GetCurrencyOptionsUseCase(repository).execute, cuenta)
+    if err:
+        return err
+    return {
+        "currency": options.currency,
+        "revertTo": options.revert_to,
+        "blockedReason": options.blocked_reason,
+        "byCurrency": {
+            currency: {
+                "movementCount": by.movement_count,
+                "holdingCount": by.holding_count,
+                "balance": by.balance,
+            }
+            for currency, by in options.by_currency.items()
+        },
     }
 
 

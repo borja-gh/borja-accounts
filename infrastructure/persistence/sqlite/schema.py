@@ -88,6 +88,10 @@ def ensure_schema(conn):
         conn.execute("ALTER TABLE accounts ADD COLUMN theme TEXT")
     if "visible_panels" not in columns:
         conn.execute("ALTER TABLE accounts ADD COLUMN visible_panels TEXT")
+    if "currency_origin" not in columns:
+        conn.execute("ALTER TABLE accounts ADD COLUMN currency_origin TEXT CHECK (currency_origin IN ('EUR', 'USD'))")
+    if "second_currency_used" not in columns:
+        conn.execute("ALTER TABLE accounts ADD COLUMN second_currency_used INTEGER NOT NULL DEFAULT 0 CHECK (second_currency_used IN (0, 1))")
     movement_columns = {row[1] for row in conn.execute("PRAGMA table_info(movements)")}
     if "exchange_rate" not in movement_columns:
         conn.execute("ALTER TABLE movements ADD COLUMN exchange_rate REAL")

@@ -36,6 +36,8 @@ class Account:
     currency: str = "EUR"
     theme: str | None = None
     visible_panels: list[str] | None = None
+    currency_origin: str | None = None
+    second_currency_used: bool = False
 
 
 @dataclass

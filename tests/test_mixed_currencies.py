@@ -131,10 +131,10 @@ def test_account_opening_conversion_and_local_currency_reclassification(api):
     assert "Moneda" not in old_row
     assert client.put(f"/api/accounts/{fixed}", json={"currency": "MIXED"}).json()["currency"] == "MIXED"
     assert client.get(fixed_data).json()[0] == {**old_row, "Moneda": "EUR"}
-    assert client.put(f"/api/accounts/{fixed}", json={"currency": "EUR"}).status_code == 400
+    assert client.put(f"/api/accounts/{fixed}", json={"currency": "EUR"}).json()["currency"] == "EUR"
     summaries = {row["id"]: row for row in client.get("/api/accounts").json()}
-    assert summaries[fixed]["balances"] == {"EUR": -10, "USD": 0}
-    assert "saldo" not in summaries[fixed]
+    assert summaries[fixed]["saldo"] == -10
+    assert "balances" not in summaries[fixed]
 
 
 def test_reports_and_returns_use_native_currency_before_aggregation(api):
