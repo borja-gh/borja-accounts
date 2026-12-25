@@ -96,3 +96,47 @@ describe('MovementTotalPanel', () => {
     expect(screen.getByText('4,00$')).toBeInTheDocument();
   });
 });
+
+describe('MovementTotalPanel con clasificación funcional', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 1, 12));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('el Gasto CASH suma la salida sin enlace y descuenta la Devolución exactamente una vez', () => {
+    const data = [
+      { Fecha: '2026-10-05', Tipo: 'Gasto', Total: 100, Subconcepto: null },
+      { Fecha: '2026-10-06', Tipo: 'Devolución', Total: 20, Subconcepto: null },
+      { Fecha: '2026-10-07', Tipo: 'Transferencia', Total: 50, Subconcepto: null },
+      { Fecha: '2026-10-08', Tipo: 'Transferencia', Total: 999, Subconcepto: null, transferLinked: true },
+    ].map((row, _idx) => ({ ...row, Concepto: 'Salida', Saldo: 0, _idx }));
+    render(<MovementTotalPanel account="cash" kind="CASH" currency="EUR" data={data} />);
+    fireEvent.change(screen.getByPlaceholderText('Busca un concepto…'), { target: { value: 'Salida' } });
+    expect(screen.getByText('130,00€')).toBeInTheDocument();
+  });
+
+  it('el Ingreso excluye la pata entrante enlazada y la saliente tiene su propio total', () => {
+    const data = [
+      { Fecha: '2026-10-05', Tipo: 'Ingreso', Total: 100, Subconcepto: null },
+      { Fecha: '2026-10-06', Tipo: 'Ingreso', Total: 30, Subconcepto: null, transferLinked: true },
+      { Fecha: '2026-10-07', Tipo: 'Transferencia', Total: 30, Subconcepto: null, transferLinked: true },
+    ].map((row, _idx) => ({ ...row, Concepto: 'Mismo', Saldo: 0, _idx }));
+    render(<MovementTotalPanel account="cash" kind="CASH" currency="EUR" data={data} />);
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'Ingreso' } });
+    fireEvent.change(screen.getByPlaceholderText('Busca un concepto…'), { target: { value: 'Mismo' } });
+    expect(screen.getByText('100,00€')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'Transferencia_saliente' } });
+    expect(screen.getByText('30,00€')).toBeInTheDocument();
+  });
+
+  it('en INVESTMENT el Gasto no incluye la Transferencia sin enlace', () => {
+    const data = [
+      { Fecha: '2026-10-05', Tipo: 'Gasto', Total: 100, Subconcepto: null },
+      { Fecha: '2026-10-07', Tipo: 'Transferencia', Total: 50, Subconcepto: null },
+    ].map((row, _idx) => ({ ...row, Concepto: 'Salida', Saldo: 0, _idx }));
+    render(<MovementTotalPanel account="inv" kind="INVESTMENT" currency="EUR" data={data} />);
+    fireEvent.change(screen.getByPlaceholderText('Busca un concepto…'), { target: { value: 'Salida' } });
+    expect(screen.getByText('100,00€')).toBeInTheDocument();
+  });
+});

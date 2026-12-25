@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import type { AccountKind, Movement } from '../../api/types';
-import { displayTipo, TIPOS_POR_KIND } from '../../domain/tipos';
+import { matchesTipoFilter, tipoFilterOptions } from '../../domain/tipos';
 import { conceptCandidatesForSearch, rankConcepts, subconceptCandidatesForSearch } from './autocomplete';
 import { ConceptAutocomplete } from './ConceptAutocomplete';
 import { EMPTY_SEARCH, type MovSearch } from './search';
@@ -15,7 +15,7 @@ interface Props {
 export function MovimientosSearch({ kind, data, search, onChange }: Props) {
   const id = useId();
   const conceptIsDefined = data.some((movement) =>
-    (!search.tipo || movement.Tipo === search.tipo)
+    (!search.tipo || matchesTipoFilter(movement, search.tipo, kind))
     && movement.Concepto.toLocaleLowerCase() === search.concepto.trim().toLocaleLowerCase(),
   );
 
@@ -25,10 +25,8 @@ export function MovimientosSearch({ kind, data, search, onChange }: Props) {
         <label htmlFor={`${id}-type`}>Tipo</label>
         <select id={`${id}-type`} value={search.tipo} onChange={(e) => onChange({ ...search, tipo: e.target.value, concepto: '', subconcepto: '' })}>
           <option value="">Todos los tipos</option>
-          {TIPOS_POR_KIND[kind].map((t) => (
-            <option key={t} value={t}>
-              {displayTipo(t)}
-            </option>
+          {tipoFilterOptions(kind).map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
           ))}
         </select>
       </div>
@@ -38,7 +36,7 @@ export function MovimientosSearch({ kind, data, search, onChange }: Props) {
           id={`${id}-concept`}
           value={search.concepto}
           onChange={(v) => onChange({ ...search, concepto: v, subconcepto: '' })}
-          suggestions={(q) => rankConcepts(conceptCandidatesForSearch(data, search.tipo), q)}
+          suggestions={(q) => rankConcepts(conceptCandidatesForSearch(data, search.tipo, kind), q)}
           placeholder="Concepto…"
         />
       </div>
@@ -50,7 +48,7 @@ export function MovimientosSearch({ kind, data, search, onChange }: Props) {
             value={search.subconcepto}
             onChange={(v) => onChange({ ...search, subconcepto: v })}
             suggestions={(q) => rankConcepts(
-              subconceptCandidatesForSearch(data, search.tipo, search.concepto), q,
+              subconceptCandidatesForSearch(data, search.tipo, search.concepto, kind), q,
             )}
             placeholder="Subconcepto…"
           />

@@ -1,9 +1,10 @@
-import type { Movement } from '../../api/types';
-import { badgeClass, displayTipo, TIPOS_NEGATIVOS } from '../../domain/tipos';
+import type { AccountKind, Movement } from '../../api/types';
+import { badgeClassForMovement, displayTipoForMovement, TIPOS_NEGATIVOS } from '../../domain/tipos';
 import { CURRENCY_SUFFIX, fdt } from '../../lib/format';
 
 interface Props {
   rows: Movement[];
+  kind?: AccountKind;
   currency: string;
   showCurrency?: boolean;
   onFilterByConcept: (concepto: string) => void;
@@ -21,7 +22,7 @@ interface Props {
 // amount convertido al tipo de cambio introducido al registrarla (ver
 // TransferBetweenAccountsUseCase) -- ya no hace falta forzar € en una
 // cuenta USD como antes de que existiera esa conversión.
-export function MovimientosTable({ rows, currency, showCurrency = false, onFilterByConcept, onDuplicate, onEdit, onDelete }: Props) {
+export function MovimientosTable({ rows, kind, currency, showCurrency = false, onFilterByConcept, onDuplicate, onEdit, onDelete }: Props) {
   if (!rows.length) {
     return (
       <div className="empty">
@@ -59,7 +60,7 @@ export function MovimientosTable({ rows, currency, showCurrency = false, onFilte
                 {fdt(r.Fecha)}
               </td>
               <td>
-                <span className={`badge ${badgeClass(r.Tipo)}`}>{displayTipo(r.Tipo)}</span>
+                <span className={`badge ${badgeClassForMovement(r, kind)}`}>{displayTipoForMovement(r, kind)}</span>
               </td>
               <td>
                 <span className="concepto-click" title="Filtrar por este concepto" onClick={() => onFilterByConcept(r.Concepto)}>

@@ -138,7 +138,7 @@ describe('vista conjunta de cuentas mixtas', () => {
 
   it('protege filas enlazadas, gestionadas por holdings y sintéticas', () => {
     renderJoint();
-    const linked = screen.getByText('Transferencia entrante').closest('tr')!;
+    const linked = screen.getAllByText('Transferencia entrante').find((el) => el.closest('tr') !== null)!.closest('tr')!;
     expect(within(linked).queryByRole('button', { name: 'Duplicar' })).not.toBeInTheDocument();
     const holding = screen.getByText('Cartera · SYN #9').closest('tr')!;
     expect(within(holding).queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();

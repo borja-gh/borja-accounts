@@ -1,4 +1,5 @@
-import type { Movement } from '../../api/types';
+import type { AccountKind, Movement } from '../../api/types';
+import { functionalFilterValue } from '../../domain/tipos';
 
 export interface ConceptStat {
   concepto: string;
@@ -39,18 +40,20 @@ export function rankConcepts(stats: ConceptStat[], query: string): ConceptStat[]
   return [...prefix, ...contains];
 }
 
-// Candidatos de concepto para el input de búsqueda (barra de la tabla) --
-// se acotan al tipo ya seleccionado en el propio filtro, si lo hay.
-export function conceptCandidatesForSearch(data: Movement[], searchTipo: string): ConceptStat[] {
-  const rows = searchTipo ? data.filter((r) => r.Tipo === searchTipo) : data;
+export function conceptCandidatesForSearch(data: Movement[], searchTipo: string, kind?: AccountKind): ConceptStat[] {
+  const rows = searchTipo ? data.filter((r) => functionalFilterValue(r, kind) === searchTipo) : data;
   return conceptStats(rows);
+}
+
+function matchesAutocompleteTipo(row: Movement, tipo: string, kind?: AccountKind): boolean {
+  return functionalFilterValue(row, kind) === tipo;
 }
 
 // Candidatos de concepto para el formulario de alta/edición, según el tipo
 // de movimiento elegido. Los tipos "_r" (retorno de apuesta/inversión) solo
 // sugieren conceptos de posiciones todavía abiertas -- excludeIdx evita que
 // una fila en edición se cuente a sí misma como "ya casada".
-export function candidatesForTipo(data: Movement[], tipo: string, excludeIdx: number | null): ConceptStat[] {
+export function candidatesForTipo(data: Movement[], tipo: string, excludeIdx: number | null, kind?: AccountKind): ConceptStat[] {
   if (!tipo) return [];
   if (tipo === 'Apuestas_r') {
     const positionKey = (r: Movement) => `${r.Concepto}\u0000${r.Subconcepto ?? ''}`;
@@ -64,18 +67,21 @@ export function candidatesForTipo(data: Movement[], tipo: string, excludeIdx: nu
     return conceptStats(persisted.filter((r) => r.Tipo === 'Inversión' && abiertas.has(r.Concepto)));
   }
   if (tipo === 'Devolución') {
-    return conceptStats(data.filter((r) => (r.Tipo === 'Gasto' || r.Tipo === 'Devolución') && r._idx !== excludeIdx));
+    return conceptStats(data.filter((r) =>
+      (r.Tipo === 'Devolución' || matchesAutocompleteTipo(r, 'Gasto', kind)) && r._idx !== excludeIdx,
+    ));
   }
-  return conceptStats(data.filter((r) => r.Tipo === tipo));
+  return conceptStats(data.filter((r) => matchesAutocompleteTipo(r, tipo, kind)));
 }
 
 export function candidatesForSubconcept(
-  data: Movement[], concepto: string, excludeIdx: number | null, tipo: string,
+  data: Movement[], concepto: string, excludeIdx: number | null, tipo: string, kind?: AccountKind,
 ): ConceptStat[] {
   if (!concepto.trim()) return [];
   const sourceType = tipo === 'Apuestas_r' ? 'Apuestas' : tipo;
   let source = data.filter((movement) =>
-    (movement.Tipo === sourceType || (tipo === 'Devolución' && movement.Tipo === 'Gasto'))
+    ((tipo === 'Devolución' && (movement.Tipo === 'Devolución' || matchesAutocompleteTipo(movement, 'Gasto', kind)))
+      || (tipo === 'Apuestas_r' ? movement.Tipo === 'Apuestas' : matchesAutocompleteTipo(movement, sourceType, kind)))
     && movement.Concepto === concepto.trim() && (excludeIdx == null || movement._idx !== excludeIdx),
   );
   if (tipo === 'Apuestas_r') {
@@ -87,11 +93,11 @@ export function candidatesForSubconcept(
     .map((movement) => ({ ...movement, Concepto: movement.Subconcepto! })));
 }
 
-export function subconceptCandidatesForSearch(data: Movement[], searchTipo: string, searchConcepto: string): ConceptStat[] {
+export function subconceptCandidatesForSearch(data: Movement[], searchTipo: string, searchConcepto: string, kind?: AccountKind): ConceptStat[] {
   const parent = searchConcepto.trim().toLocaleLowerCase();
   if (!parent) return [];
   const rows = data.filter((movement) =>
-    (!searchTipo || movement.Tipo === searchTipo)
+    (!searchTipo || functionalFilterValue(movement, kind) === searchTipo)
     && movement.Concepto.toLocaleLowerCase() === parent
     && movement.Subconcepto?.trim(),
   );

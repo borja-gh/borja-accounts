@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { editMovement } from '../../api/client';
 import type { AccountId, AccountKind, Currency, Movement } from '../../api/types';
-import { TIPOS_POR_KIND, displayTipo } from '../../domain/tipos';
+import { displayTipoForMovement, tipoHint, TIPOS_POR_KIND } from '../../domain/tipos';
 import { isValidMovementAmount, parseDecimal } from '../../lib/math';
 import { localDateTimeInputValue, money } from '../../lib/format';
 import { useToast } from '../../components/ToastContext';
@@ -107,7 +107,13 @@ export function EditMovementModal({ row, account, kind, currency, reportCurrency
     <div className="overlay on">
       <div className="modal">
         <h3>Editar movimiento</h3>
-        {transferLinked && <p className="hint">La fecha y el detalle se aplican a las dos patas.</p>}
+        <p className="mov-type-hint" aria-live="polite">
+          {transferLinked
+            ? 'La fecha y el detalle se aplican a las dos patas.'
+            : unlinkedTransfer && kind === 'CASH'
+              ? 'Se presenta como Gasto. Puedes reclasificarla a Gasto.'
+              : tipoHint(tipo, kind)}
+        </p>
         <div className="fg">
           <label>Fecha y hora</label>
           <DateTimeField className="date-input" value={fecha} onChange={setFecha} />
@@ -117,7 +123,9 @@ export function EditMovementModal({ row, account, kind, currency, reportCurrency
           <select id={typeId} value={tipo} disabled={allowedTypes.length === 1} onChange={(e) => setTipo(e.target.value)}>
             {allowedTypes.map((t) => (
               <option key={t} value={t}>
-                {displayTipo(t)}
+                {t === 'Transferencia' && unlinkedTransfer && kind === 'CASH'
+                  ? 'Transferencia'
+                  : displayTipoForMovement({ Tipo: t, transferLinked, _linkedTransfer: row._linkedTransfer }, kind)}
               </option>
             ))}
           </select>
@@ -128,7 +136,7 @@ export function EditMovementModal({ row, account, kind, currency, reportCurrency
             <ConceptAutocomplete
               value={concepto}
               onChange={setConcepto}
-              suggestions={(q) => rankConcepts(candidatesForTipo(suggestionsData, tipo, idx), q)}
+              suggestions={(q) => rankConcepts(candidatesForTipo(suggestionsData, tipo, idx, kind), q)}
               placeholder="Descripción"
               onEnterWithMeta={handleSubmit}
             />
@@ -139,7 +147,7 @@ export function EditMovementModal({ row, account, kind, currency, reportCurrency
           <ConceptAutocomplete
             value={subconcepto}
             onChange={setSubconcepto}
-            suggestions={(q) => rankConcepts(candidatesForSubconcept(suggestionsData, concepto, idx, tipo), q)}
+            suggestions={(q) => rankConcepts(candidatesForSubconcept(suggestionsData, concepto, idx, tipo, kind), q)}
             placeholder="Busca un subconcepto…"
           />
         </div>

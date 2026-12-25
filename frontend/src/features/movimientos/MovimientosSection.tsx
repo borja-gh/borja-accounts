@@ -9,6 +9,7 @@ import { MovimientosSearch } from './MovimientosSearch';
 import { MovimientosTable } from './MovimientosTable';
 import { MovementTotalPanel } from './MovementTotalPanel';
 import './movimientos.css';
+import { displayTipoForMovement, isLinkedTransfer } from '../../domain/tipos';
 import { EMPTY_SEARCH, isSearchActive, searchedMovs, type MovSearch } from './search';
 
 interface Props {
@@ -35,7 +36,7 @@ export function MovimientosSection({ account, kind, currency, data, allData, rep
   const formSectionRef = useRef<HTMLDivElement>(null);
   const showToast = useToast();
 
-  const movs = searchedMovs(source, search);
+  const movs = searchedMovs(source, search, kind);
   const countLabel = isSearchActive(search) ? `${movs.length} resultado(s)` : 'Últimos 20';
   const canAddMovement = visiblePanels.includes('add_movement');
   const canShowMovementTotal = kind === 'CASH' && visiblePanels.includes('movement_total');
@@ -58,7 +59,8 @@ export function MovimientosSection({ account, kind, currency, data, allData, rep
     const row = source.find((item) => item._idx === idx);
     if (!row || row.Tipo === 'Saldo Inicial' || row.holdingManaged) return;
     const denomination = row.Moneda ?? currency;
-    if (!window.confirm(`¿Borrar este movimiento?\n\n${fd(row.Fecha)} · ${row.Tipo} · ${row.Concepto} · ${money(row.Total, denomination)}\n\nSi es una transferencia, se borrarán las dos patas.`)) return;
+    const message = `¿Borrar este movimiento?\n\n${fd(row.Fecha)} · ${displayTipoForMovement(row, kind)} · ${row.Concepto} · ${money(row.Total, denomination)}${isLinkedTransfer(row) ? '\n\nSi es una transferencia, se borrarán las dos patas.' : ''}`;
+    if (!window.confirm(message)) return;
     try {
       const result = await deleteMovement(account, idx, row._etag);
       if (!result.ok) {
@@ -99,6 +101,7 @@ export function MovimientosSection({ account, kind, currency, data, allData, rep
         <div className="table-scroll table-scroll-y">
           <MovimientosTable
             rows={movs}
+            kind={kind}
             currency={currency}
             showCurrency={jointView}
             onFilterByConcept={(concepto) => setSearch((s) => ({ ...s, concepto }))}

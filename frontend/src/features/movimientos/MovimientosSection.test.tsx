@@ -88,7 +88,7 @@ it('ofrece reclasificar una Transferencia sin enlace como Gasto en CASH y mantie
   const linkedRow = screen.getByText('A destino').closest('tr')!;
   fireEvent.click(within(linkedRow).getByRole('button', { name: 'Editar' }));
   expect(dialog().getByLabelText('Tipo')).toBeDisabled();
-  expect(within(dialog().getByLabelText('Tipo')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Transferencia']);
+  expect(within(dialog().getByLabelText('Tipo')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Transferencia saliente']);
 });
 
 it('envía tipo y divisa con el índice global de la fila mixta y mantiene la pata enlazada bloqueada', async () => {

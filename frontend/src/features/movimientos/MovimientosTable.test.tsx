@@ -64,7 +64,8 @@ describe('MovimientosTable', () => {
     const { container } = render(
       <MovimientosTable rows={rows} currency="EUR" onFilterByConcept={noop} onDuplicate={noop} onEdit={noop} onDelete={noop} />,
     );
-    const expected = swapAdjacentRows(expectedValues.cash1_movimientos_default, 'Supermercado', 7);
+    const expected = swapAdjacentRows(expectedValues.cash1_movimientos_default, 'Supermercado', 7)
+      .map((value) => (value === 'Apuestas' ? 'Apuesta' : value === 'Cobro apuesta' ? 'Liquidación de apuesta' : value));
     expect(extractVisibleText(container)).toEqual(addDeleteActions(addDisplayedTimes(addSubconceptColumn(expected), rows)));
   });
 
@@ -84,9 +85,9 @@ describe('MovimientosTable', () => {
       'Fecha', 'Tipo', 'Concepto', 'Importe', 'Saldo',
       '02/07/2026', 'Ingreso', 'Dividendo', '+15.00$', '1355.00$', 'Duplicar', 'Editar',
       '25/06/2026', 'Ingreso', 'Desde OPENBANK', '+400.00$', '1340.00$', 'Duplicar', 'Editar',
-      '08/06/2026', 'Retorno inv.', 'Cartera Bonos', '+150.00$', '940.00$', 'Duplicar', 'Editar',
-      '01/06/2026', 'Retorno inv.', 'Cartera Prueba · MSFT #2', '+900.00$', '990.00$', 'Duplicar', 'Editar',
-      '10/05/2026', 'Retorno inv.', 'Cartera Tech', '+400.00$', '1090.00$', 'Duplicar', 'Editar',
+      '08/06/2026', 'Liquidación de inversión', 'Cartera Bonos', '+150.00$', '940.00$', 'Duplicar', 'Editar',
+      '01/06/2026', 'Liquidación de inversión', 'Cartera Prueba · MSFT #2', '+900.00$', '990.00$', 'Duplicar', 'Editar',
+      '10/05/2026', 'Liquidación de inversión', 'Cartera Tech', '+400.00$', '1090.00$', 'Duplicar', 'Editar',
       '01/05/2026', 'Inversión', 'Cartera Prueba · MSFT #2', '1000.00$', '990.00$', 'Duplicar', 'Editar',
       '01/05/2026', 'Inversión', 'Cartera Prueba', '1000.00$', '990.00$',
       '12/04/2026', 'Inversión', 'Cartera Global', '250.00$', '990.00$', 'Duplicar', 'Editar',

@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { addMovement } from '../../api/client';
 import type { AccountId, AccountKind, Currency, Movement } from '../../api/types';
-import { TIPOS_POR_KIND, displayTipo } from '../../domain/tipos';
+import { TIPOS_PARA_ALTA, displayTipo, isLinkedTransfer, tipoHint } from '../../domain/tipos';
 import { isValidMovementAmount, parseDecimal } from '../../lib/math';
 import { localISODateTime, money } from '../../lib/format';
 import { useToast } from '../../components/ToastContext';
@@ -30,7 +30,7 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
   { account, kind, currency, reportCurrency, data, allData, onSaved },
   ref,
 ) {
-  const tipos = TIPOS_POR_KIND[kind];
+  const tipos = TIPOS_PARA_ALTA[kind];
   const [fecha, setFecha] = useState(localISODateTime());
   const [tipo, setTipo] = useState(tipos[0]);
   const [concepto, setConcepto] = useState('');
@@ -43,7 +43,7 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
 
   useEffect(() => {
     setFecha(localISODateTime());
-    setTipo(TIPOS_POR_KIND[kind][0]);
+    setTipo(TIPOS_PARA_ALTA[kind][0]);
     setConcepto('');
     setSubconcepto('');
     setTotal('');
@@ -54,11 +54,14 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
     ref,
     () => ({
       fillFrom(row) {
-        if (!tipos.includes(row.Tipo)) {
+        const tipo = kind === 'CASH' && row.Tipo === 'Transferencia' && !isLinkedTransfer(row)
+          ? 'Gasto'
+          : row.Tipo;
+        if (!tipos.includes(tipo)) {
           showToast('Ese tipo no está disponible en esta cuenta', 'err');
           return false;
         }
-        setTipo(row.Tipo);
+        setTipo(tipo);
         setConcepto(row.Concepto);
         setSubconcepto(row.Subconcepto ?? '');
         setTotal(String(row.Total));
@@ -68,7 +71,7 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
         return true;
       },
     }),
-    [tipos, showToast, reportCurrency],
+    [tipos, showToast, reportCurrency, kind],
   );
 
   async function handleSubmit() {
@@ -114,11 +117,11 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
   }
 
   function conceptSuggestions(query: string) {
-    return rankConcepts(candidatesForTipo(suggestionData(), tipo, null), query);
+    return rankConcepts(candidatesForTipo(suggestionData(), tipo, null, kind), query);
   }
 
   function subconceptSuggestions(query: string) {
-    const ranked = rankConcepts(candidatesForSubconcept(suggestionData(), trimmedConcepto, null, tipo), query);
+    const ranked = rankConcepts(candidatesForSubconcept(suggestionData(), trimmedConcepto, null, tipo, kind), query);
     if (tipo === 'Apuestas' && !query.trim()) {
       const next = suggestNextApuestaSubconcept(suggestionData(), trimmedConcepto);
       if (next && !ranked.some((r) => r.concepto === next.concepto)) return [next, ...ranked];
@@ -144,6 +147,7 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
           ))}
         </select>
       </div>
+      <p className="mov-type-hint" aria-live="polite">{tipoHint(tipo, kind)}</p>
       <div className="fg full">
         <label>Concepto</label>
         <ConceptAutocomplete
