@@ -379,6 +379,43 @@ def test_ranking_selects_by_magnitude_and_transfer_out_subtracts(owner, tmp_path
     assert "Gastos netos 275,00" in first
 
 
+def test_report_matches_kpis_with_unlinked_outflow_partial_refund_and_linked_transfer(owner, tmp_path):
+    client, environment = owner
+    account = create_account(client, "Cotejo sintético", currency="MIXED")
+    other = create_account(client, "Destino EUR", currency="EUR")
+    assert add(client, account, "Ingreso", "Apertura", 1000, fecha="2026-09-01", currency="EUR").status_code == 200
+    assert add(client, account, "Nómina", "Sueldo", 2000, fecha="2026-10-05", currency="EUR").status_code == 200
+    assert add(client, account, "Gasto", "Coche", 100.10, "Taller", "2026-10-06", currency="EUR").status_code == 200
+    assert add(client, account, "Devolución", "Coche", 40.20, "Taller", "2026-10-07", currency="EUR").status_code == 200
+    assert add(client, account, "Transferencia", "Salida sin enlace", 25, fecha="2026-10-08", currency="EUR").status_code == 200
+    assert add(client, account, "Gasto", "Comida", 12.34, fecha="2026-10-10", currency="EUR").status_code == 200
+    transfer = client.post("/api/transferencia", json={
+        "origen": account, "destino": other, "total": 60, "fecha": "2026-10-09T12:00:00",
+        "originCurrency": "EUR", "destinationCurrency": "EUR",
+    })
+    assert transfer.status_code == 200, transfer.text
+    assert configure(client, account, tmp_path).status_code == 200
+    response = export(client, account, "2026-10")
+    assert response.status_code == 200, response.text
+    text = pdf_text(Path(response.json()["history"][0]["path"]))
+    assert "Ingresos ordinarios 2.000,00 1.000,00 +1.000,00" in text
+    assert "Gastos brutos 137,44 0,00 +137,44" in text
+    assert "Devoluciones 40,20 0,00 +40,20" in text
+    assert "Gastos netos 97,24 0,00 +97,24" in text
+    assert "Balance 1.902,76 1.000,00 +902,76" in text
+    assert "Saldo inicial 1.000,00" in text and "Saldo final 2.842,76" in text
+    assert "Transferencias salientes -60,00" in text and "Otros movimientos 0,00" in text
+    assert "Coche 59,90 0,00 +59,90" in text and "Salida sin enlace 25,00 0,00 +25,00" in text
+    usd = text.split("USD · Desglose", 1)[1]
+    assert "Total neto 0,00 0,00 0,00" in usd
+    environment.setenv("BORJA_ACCOUNTS_REFERENCE_NOW", "2026-10-15T12:00:00+00:00")
+    kpis = client.get(f"/api/accounts/{account}/kpis?period=mes&currency=EUR").json()
+    assert kpis["saldo"] == 2842.76
+    assert kpis["ingresos"] == 2000.0 and kpis["gastosBrutos"] == 137.44
+    assert kpis["devoluciones"] == 40.2 and kpis["gastos"] == 97.24
+    assert kpis["balance"] == 1902.76
+
+
 def test_migration_preserves_existing_export_rows(tmp_path):
     db_path = tmp_path / "legacy.db"
     conn = sqlite3.connect(db_path)
