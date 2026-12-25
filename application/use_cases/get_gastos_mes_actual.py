@@ -17,7 +17,7 @@ class GetGastosMesActualUseCase:
         account = self.repository.get_account(account_id)
         currency = resolve_currency(account.currency, currency)
         movements = in_currency(self.repository.load(account_id), currency)
-        alert = compute_gasto_alert(movements, reference)
+        alert = compute_gasto_alert(movements, reference, account.kind)
         return {
             "alert": None if alert is None else {
                 "curTotal": alert.cur_total, "avg": alert.avg, "diff": alert.diff,

@@ -4,10 +4,12 @@ from zoneinfo import ZoneInfo
 from domain.entities import Movement
 from domain.services.period_filter import months_between, parse_custom_range, shift_ym
 from domain.services.expenses import expense_amount, is_external_outflow
+from domain.value_objects import AccountKind
 
 
 def compute_gastos_evolucion(
     movements: list[Movement], range_type: str, year: int | str | None, reference: datetime,
+    kind: AccountKind | None = None,
 ) -> dict:
     current_month = reference.astimezone(ZoneInfo("Europe/Madrid")).strftime("%Y-%m")
     if range_type == "custom":
@@ -24,7 +26,8 @@ def compute_gastos_evolucion(
     totals = [0.0] * len(months)
     concepts = {}
     for movement in movements:
-        if (movement.type not in ("Gasto", "Devolución") and not is_external_outflow(movement)) or movement.amount is None:
+        if (movement.type not in ("Gasto", "Devolución")
+                and not (is_external_outflow(movement) and kind in (None, AccountKind.CASH))) or movement.amount is None:
             continue
         concept = concepts.setdefault(movement.concept, {
             "concepto": movement.concept, "gastos": [0.0] * len(months), "subconceptos": {},
@@ -34,7 +37,7 @@ def compute_gastos_evolucion(
         })
         index = month_indexes.get(movement.occurred_at.strftime("%Y-%m"))
         if index is not None:
-            amount = expense_amount(movement)
+            amount = expense_amount(movement, kind)
             totals[index] += amount
             concept["gastos"][index] += amount
             subconcept["gastos"][index] += amount

@@ -4,7 +4,7 @@ import math
 
 from application.agent_errors import AgentAPIError
 from domain.services.currencies import in_currency, resolve_currency
-from domain.services.expenses import expense_amount
+from domain.services.expenses import expense_amount, is_external_outflow
 from domain.services.ledger import LedgerService
 from domain.services.portfolio_holdings import build_investment_ledger
 from domain.value_objects import AccountKind
@@ -106,14 +106,17 @@ class AgentIntegration:
     def expenses(self, secret, account_id, date_from, date_to, currency=None):
         with self.repository.transaction(write=False):
             self.tokens.authorize(secret, account_id, "expenses:read")
-            currency = resolve_currency(self.repository.get_account(account_id).currency, currency)
+            account = self.repository.get_account(account_id)
+            currency = resolve_currency(account.currency, currency)
             totals = {}
             for m in in_currency(self.repository.load(account_id), currency):
-                if m.type not in {"Gasto", "Devolución"}:
+                amount = expense_amount(m, account.kind)
+                if amount == 0:
                     continue
                 if date_from and m.occurred_at < date_from or date_to and m.occurred_at > date_to:
                     continue
-                totals[m.concept] = totals.get(m.concept, 0) + expense_amount(m)
+                key = "Transferencias externas" if is_external_outflow(m) and account.kind == AccountKind.CASH else m.concept
+                totals[key] = totals.get(key, 0) + amount
             return {"account_id": account_id, "currency": currency,
                     "total": round(sum(totals.values()), 2),
                     "concepts": [{"concept": c, "net_expense": round(v, 2)} for c, v in sorted(totals.items())]}

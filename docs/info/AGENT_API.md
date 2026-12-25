@@ -61,7 +61,11 @@ El listado admite `offset >= 0`, `limit` entre 1 y 200 (default 50),
 `date_from`, `date_to`, `type`, `concept` y `currency`. Los filtros de tipo y concepto
 son exactos; las fechas son inclusivas. El orden es cronológico estable,
 incluyendo microsegundos. Los informes de gastos aceptan las mismas
-fechas y calculan `Gasto - Devolución` mediante la regla de dominio. El saldo
+fechas y calculan `Gasto - Devolución` mediante la regla de dominio. En cuentas
+CASH, una `Transferencia` sin enlace (salida externa) también computa como
+gasto y se agrupa bajo la etiqueta fija `Transferencias externas`, sin revelar
+su concepto ni subconcepto. Las transferencias enlazadas son neutras y las
+salidas sin enlace de cuentas INVESTMENT no computan como gasto. El saldo
 y el gasto requieren `?currency=EUR` o `?currency=USD` en cuentas mixtas y
 devuelven el resultado en esa moneda. Las cuentas fijas usan su propia divisa.
 

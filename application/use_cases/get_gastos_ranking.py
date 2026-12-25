@@ -17,5 +17,6 @@ class GetGastosRankingUseCase:
         account = self.repository.get_account(account_id)
         currency = resolve_currency(account.currency, currency)
         movements = in_currency(self.repository.load(account_id), currency)
-        ranking = compute_gastos_ranking(movements, range_type, year, reference, mode, currency_symbol=CURRENCY_SYMBOLS[currency])
+        ranking = compute_gastos_ranking(movements, range_type, year, reference, mode,
+                                         currency_symbol=CURRENCY_SYMBOLS[currency], kind=account.kind)
         return {"ranking": ranking}

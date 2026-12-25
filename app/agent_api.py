@@ -224,6 +224,11 @@ def create_agent_api(repository):
     @api.get("/accounts/{account_id}/expenses", operation_id="getNetExpenses", response_model=ExpenseResponse)
     def expenses(account_id: str, token: Secret, date_from: datetime | None = None, date_to: datetime | None = None,
                  currency: Currency | None = None):
+        """Gasto neto por concepto en la moneda seleccionada. En cuentas CASH, las salidas
+        `Transferencia` sin enlace se computan como gasto y se agrupan bajo la etiqueta fija
+        `Transferencias externas`, sin revelar conceptos ni subconceptos. Las transferencias
+        enlazadas son neutras y las salidas sin enlace de cuentas INVESTMENT no son gasto.
+        """
         dates(date_from, date_to)
         return integration.expenses(token, account_id, date_from, date_to, currency)
 
