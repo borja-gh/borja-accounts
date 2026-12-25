@@ -141,11 +141,11 @@ def _synthetic_account(repository, account_id, rows, kind=AccountKind.CASH, curr
 
 
 @pytest.mark.parametrize("period,periods,from_ym,average_income,average_expenses", [
-    ("mes", 25, "2024-12", 14.4, 7.2),
-    ("trimestre", 9, "2024-10", 40, 20),
-    ("año", 3, "2024-01", 120, 60),
+    ("mes", 24, "2025-01", 10, 5),
+    ("trimestre", 8, "2025-01", 30, 15),
+    ("año", 2, "2025-01", 120, 60),
 ])
-def test_historical_average_includes_empty_periods_and_partial_first_period(repository, period, periods, from_ym, average_income, average_expenses):
+def test_historical_average_excludes_partial_first_month_and_keeps_empty_periods(repository, period, periods, from_ym, average_income, average_expenses):
     _synthetic_account(repository, "cash", [
         ("2024-12-20", "Ingreso", 120), ("2024-12-21", "Gasto", 60),
         ("2026-12-31T23:59:59", "Ingreso", 240), ("2026-12-31T23:59:59", "Gasto", 120),
@@ -193,28 +193,25 @@ def test_custom_average_uses_non_overlapping_blocks_before_selected_range(reposi
     ])
     kpi = GetConsolidatedKPIsUseCase(repository, FakeMarket({})).execute("EUR", "custom", NOW, "2026-05:2026-06")
     average = kpi.historical_average
-    assert (average.periods, average.from_ym, average.to_ym) == (3, "2025-11", "2026-04")
+    assert (average.periods, average.from_ym, average.to_ym) == (2, "2026-01", "2026-04")
     assert average.ingresos == 120
     assert average.ingresos_delta == 180
     assert kpi.ingresos == 300
     assert kpi.ingresos_delta == 60
 
 
-def test_future_custom_range_does_not_add_unfinished_periods_to_average(repository):
+def test_future_custom_range_without_a_complete_block_has_no_average(repository):
     _synthetic_account(repository, "cash", [
         ("2026-05-20", "Ingreso", 120), ("2026-07-01", "Ingreso", 900),
         ("2026-08-01", "Ingreso", 900), ("2026-09-01", "Ingreso", 200),
     ])
     kpi = GetConsolidatedKPIsUseCase(repository, FakeMarket({})).execute("EUR", "custom", NOW, "2026-09:2026-10")
-    average = kpi.historical_average
-    assert (average.periods, average.from_ym, average.to_ym) == (1, "2026-05", "2026-06")
-    assert average.ingresos == 120
-    assert average.ingresos_delta == 80
+    assert kpi.historical_average is None
 
 
 @pytest.mark.parametrize("currency,rate,expected", [
-    ("EUR", {("USD", "EUR"): 0.9}, (115, 21.33, 93.67, 185)),
-    ("USD", {("EUR", "USD"): 1.1}, (127.33, 23.33, 104, 202.67)),
+    ("EUR", {("USD", "EUR"): 0.9}, (112.5, -18, 130.5, 187.5)),
+    ("USD", {("EUR", "USD"): 1.1}, (125, -20, 145, 205)),
 ])
 def test_average_uses_shared_calendar_fx_and_realized_pnl_without_transfers(repository, currency, rate, expected):
     import uuid
@@ -230,7 +227,8 @@ def test_average_uses_shared_calendar_fx_and_realized_pnl_without_transfers(repo
     kpi = GetConsolidatedKPIsUseCase(repository, market).execute(currency, "mes", datetime(2026, 4, 15, tzinfo=timezone.utc))
 
     average = kpi.historical_average
-    assert average.periods == 3
+    assert average.periods == 2
+    assert (average.from_ym, average.to_ym) == ("2026-02", "2026-03")
     assert (average.ingresos, average.gastos, average.balance, average.ingresos_delta) == expected
     assert market.calls == list(rate)
 
@@ -253,8 +251,8 @@ def test_http_consolidated_adds_nullable_average_and_preserves_previous_deltas(r
 
     assert result.status_code == 200
     assert result.json()["historicalAverage"] == {
-        "periods": 2, "fromYm": "2026-05", "toYm": "2026-06", "ingresos": 100, "gastos": 50, "balance": 50,
-        "ingresosDelta": {"diff": 200}, "gastosDelta": {"diff": -50}, "balanceDelta": {"diff": 250},
+        "periods": 1, "fromYm": "2026-06", "toYm": "2026-06", "ingresos": 0, "gastos": 100, "balance": -100,
+        "ingresosDelta": {"diff": 300}, "gastosDelta": {"diff": -100}, "balanceDelta": {"diff": 400},
     }
     assert result.json()["ingresosDelta"] == {"diff": 300}
     assert result.json()["gastosDelta"] == {"diff": -100}

@@ -10,6 +10,7 @@ Los importes salen en la divisa de cada cuenta; la conversión la hace el caso
 de uso con un único tipo de cambio por divisa.
 """
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Callable
 
 from domain.entities import Movement
@@ -67,8 +68,8 @@ def period_bounds(kpi_type: str, reference_local, custom_range: str | None = Non
     return month_start(current_ym), month_end_exclusive(current_ym)
 
 
-def historical_window(kpi_type: str, reference_local, first_ym: str | None, custom_range: str | None = None) -> tuple[str, str, int] | None:
-    if first_ym is None:
+def historical_window(kpi_type: str, reference_local, first_movement: datetime | None, custom_range: str | None = None) -> tuple[str, str, int] | None:
+    if first_movement is None:
         return None
     current_ym = month_key(reference_local, 0)
     if kpi_type == "custom":
@@ -86,10 +87,12 @@ def historical_window(kpi_type: str, reference_local, first_ym: str | None, cust
     if end_ym > current_ym:
         unfinished_months = months_between(current_ym, end_ym) - 1
         end_ym = shift_ym(end_ym, -((unfinished_months + width - 1) // width) * width)
-    covered_months = months_between(first_ym, end_ym) - 1
-    if covered_months <= 0:
+    first_ym = first_movement.strftime("%Y-%m")
+    first_complete = first_ym if first_movement.day == 1 else shift_ym(first_ym, 1)
+    covered_months = months_between(first_complete, end_ym) - 1
+    periods = covered_months // width
+    if periods <= 0:
         return None
-    periods = (covered_months + width - 1) // width
     return shift_ym(end_ym, -periods * width), end_ym, periods
 
 

@@ -33,8 +33,8 @@ class GetConsolidatedKPIsUseCase:
             accounts = [(account, list(self.repository.load(account.id)))
                         for account in self.repository.list_accounts()
                         if account_ids is None or account.id in account_ids]
-        first_ym = min((m.occurred_at.strftime("%Y-%m") for _, movements in accounts for m in movements), default=None)
-        window = historical_window(kpi_type, reference_local, first_ym, custom_range)
+        first_movement = min((m.occurred_at for _, movements in accounts for m in movements), default=None)
+        window = historical_window(kpi_type, reference_local, first_movement, custom_range)
         rates: dict[str, float] = {}
 
         def rate_to_target(source: str) -> float:

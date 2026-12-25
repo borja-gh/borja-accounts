@@ -351,6 +351,7 @@ def get_account_kpis(cuenta: str, period: str = "mes", year: str | None = None, 
         "gastosBrutos": kpi.gastos_brutos, "gastosBrutosDelta": {"diff": kpi.gastos_brutos_delta.diff},
         "devoluciones": kpi.devoluciones, "devolucionesDelta": {"diff": kpi.devoluciones_delta.diff},
         "balance": kpi.balance, "balanceDelta": {"diff": kpi.balance_delta.diff},
+        "entradas": kpi.entradas, "entradasDelta": {"diff": kpi.entradas_delta.diff},
     }
 
 

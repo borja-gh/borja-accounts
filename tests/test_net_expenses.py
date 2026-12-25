@@ -91,6 +91,7 @@ def test_incoming_own_transfer_is_excluded_but_real_income_counts():
              movement("Nómina", 1000, 10), movement("Devolución", 60, 10)]
     assert net_flows(items, lambda m: True) == {
         "ingresos": 1025, "gastosBrutos": 200, "devoluciones": 60, "gastos": 140, "balance": 885,
+        "entradas": 1085,
     }
 
 

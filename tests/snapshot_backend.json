@@ -235,6 +235,10 @@
       "devolucionesDelta": {
         "diff": 85.0
       },
+      "entradas": 12835.0,
+      "entradasDelta": {
+        "diff": 12835.0
+      },
       "gastos": 8545.0,
       "gastosBrutos": 8630.0,
       "gastosBrutosDelta": {
@@ -256,6 +260,10 @@
       },
       "devoluciones": 0.0,
       "devolucionesDelta": {
+        "diff": 0.0
+      },
+      "entradas": 1800.0,
+      "entradasDelta": {
         "diff": 0.0
       },
       "gastos": 1135.0,
@@ -281,6 +289,10 @@
       "devolucionesDelta": {
         "diff": 0.0
       },
+      "entradas": 1800.0,
+      "entradasDelta": {
+        "diff": -3600.0
+      },
       "gastos": 1135.0,
       "gastosBrutos": 1135.0,
       "gastosBrutosDelta": {
@@ -304,6 +316,10 @@
     "devoluciones": 85.0,
     "devolucionesDelta": {
       "diff": 85.0
+    },
+    "entradas": 5635.0,
+    "entradasDelta": {
+      "diff": 2035.0
     },
     "gastos": 3615.0,
     "gastosBrutos": 3700.0,

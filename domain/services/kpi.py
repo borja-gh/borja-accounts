@@ -76,6 +76,7 @@ def net_flows(movements: list[Movement], in_period, kind: AccountKind = AccountK
     return {
         "ingresos": _r2(ing), "gastosBrutos": _r2(gross), "devoluciones": _r2(refunds),
         "gastos": _r2(gross - refunds), "balance": _r2(ing - (gross - refunds)),
+        "entradas": _r2(ing + refunds),
     }
 
 
@@ -97,6 +98,8 @@ class KPIResult:
     devoluciones_delta: PeriodDelta
     balance: float
     balance_delta: PeriodDelta
+    entradas: float
+    entradas_delta: PeriodDelta
 
 
 def _delta(curr: float, prv: float) -> PeriodDelta:
@@ -145,4 +148,5 @@ def compute_kpis(movements: list[Movement], kpi_type: str, reference: datetime, 
         gastos_brutos=curr["gastosBrutos"], gastos_brutos_delta=_delta(curr["gastosBrutos"], prv["gastosBrutos"]),
         devoluciones=curr["devoluciones"], devoluciones_delta=_delta(curr["devoluciones"], prv["devoluciones"]),
         balance=curr["balance"], balance_delta=_delta(curr["balance"], prv["balance"]),
+        entradas=curr["entradas"], entradas_delta=_delta(curr["entradas"], prv["entradas"]),
     )
