@@ -247,10 +247,14 @@ export function GastosChart({
       <button
         type="button"
         className="gastos-ranking-scale"
+        aria-label="Escala de raíz cuadrada: la longitud de la barra es proporcional a la raíz cuadrada del importe"
         aria-describedby="gastos-scale-explanation"
         data-tooltip="La longitud de la barra es proporcional a la raíz cuadrada del importe: un importe cuatro veces mayor dibuja el doble de longitud, no cuatro veces más."
       >
-        Escala de raíz cuadrada
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 10.5V17M12 7.25v.5" />
+        </svg>
       </button>
       <p id="gastos-scale-explanation" className="sr-only">
         La longitud de la barra es proporcional a la raíz cuadrada del importe: un importe cuatro veces mayor dibuja el doble de longitud, no cuatro veces más.

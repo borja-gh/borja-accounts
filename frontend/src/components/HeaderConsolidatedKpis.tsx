@@ -1,10 +1,16 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import type { ConsolidatedKpiBreakdownRow, Delta, KpiPeriodFilter } from '../api/types';
 import { PeriodSelector } from '../features/kpis/PeriodSelector';
 import { useConsolidatedKpis } from '../features/kpis/useConsolidatedKpis';
 import { money } from '../lib/format';
 
 type Currency = 'EUR' | 'USD';
+
+function signedMoney(value: number, currency: string) {
+  if (value < 0) return `− ${money(Math.abs(value), currency)}`;
+  if (value > 0) return `+ ${money(value, currency)}`;
+  return money(0, currency);
+}
 
 function Comparison({ label, delta, currency, inverse, average, title }: {
   label: string;
@@ -27,17 +33,7 @@ function Comparison({ label, delta, currency, inverse, average, title }: {
   );
 }
 
-function deltaText(delta: Delta | undefined, currency: string, inverse = false) {
-  if (!delta) return null;
-  const color = delta.diff === 0 ? 'neu' : (inverse ? delta.diff < 0 : delta.diff > 0) ? 'pos' : 'neg';
-  return (
-    <span className={`kpi-delta ${color}`}>
-      {delta.diff === 0 ? `= ${money(0, currency)}` : `${delta.diff > 0 ? '↑ +' : '↓ '}${money(delta.diff, currency)}`}
-    </span>
-  );
-}
-
-function Metric({ label, value, delta, averageDelta, average, historyTitle, currency, inverse, className, detail }: {
+function Metric({ label, value, delta, averageDelta, average, historyTitle, currency, inverse, className }: {
   label: string;
   value: number;
   delta: Delta;
@@ -47,7 +43,6 @@ function Metric({ label, value, delta, averageDelta, average, historyTitle, curr
   currency: string;
   inverse?: boolean;
   className?: string;
-  detail?: ReactNode;
 }) {
   return (
     <div className="header-consolidated-metric">
@@ -59,19 +54,37 @@ function Metric({ label, value, delta, averageDelta, average, historyTitle, curr
         <Comparison label="Anterior" delta={delta} currency={currency} inverse={inverse} />
         <Comparison label="Media" delta={averageDelta} average={average} title={historyTitle} currency={currency} inverse={inverse} />
       </div>
-      {detail && <div className="header-consolidated-detail">{detail}</div>}
     </div>
   );
 }
 
-function Reconciliation({ row, currency }: { row: ConsolidatedKpiBreakdownRow; currency: string }) {
+function FlowMetric({ label, value, delta, currency, inverse, className }: {
+  label: string;
+  value: number;
+  delta?: Delta;
+  currency: string;
+  inverse?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className="header-consolidated-metric header-consolidated-flow">
+      <div className="header-consolidated-metric-head">
+        <span className="header-consolidated-label">{label}</span>
+        <span className={`header-consolidated-value ${className ?? ''}`}>{money(value, currency)}</span>
+      </div>
+      <Comparison label="Anterior" delta={delta ?? null} currency={currency} inverse={inverse} />
+    </div>
+  );
+}
+
+function Reconciliation({ row }: { row: ConsolidatedKpiBreakdownRow }) {
   const c = row.conciliacion;
-  const items: { label: string; amount: number; sign?: string }[] = [
-    { label: 'Saldo inicial', amount: c.saldoInicial },
-    { label: 'Balance del periodo', amount: row.balance, sign: '+' },
-    { label: 'Transferencias entrantes', amount: c.transferenciasEntrantes, sign: '+' },
-    { label: 'Transferencias salientes', amount: c.transferenciasSalientes, sign: '−' },
-    { label: 'Otros (firmado)', amount: c.otros, sign: c.otros < 0 ? '−' : '+' },
+  const items: { label: string; display: string }[] = [
+    { label: 'Saldo inicial', display: signedMoney(c.saldoInicial, row.currency) },
+    { label: 'Balance del periodo', display: signedMoney(row.balance, row.currency) },
+    { label: 'Transferencias entrantes', display: `+ ${money(c.transferenciasEntrantes, row.currency)}` },
+    { label: 'Transferencias salientes', display: `− ${money(c.transferenciasSalientes, row.currency)}` },
+    { label: 'Otros (firmado)', display: signedMoney(c.otros, row.currency) },
   ];
   return (
     <div className="header-consolidated-reconciliation">
@@ -82,15 +95,15 @@ function Reconciliation({ row, currency }: { row: ConsolidatedKpiBreakdownRow; c
         {items.map((item) => (
           <div key={item.label}>
             <dt>{item.label}</dt>
-            <dd>{item.sign ? `${item.sign} ` : ''}{money(Math.abs(item.amount), currency)}</dd>
+            <dd>{item.display}</dd>
           </div>
         ))}
         <div className="is-total">
           <dt>Saldo final</dt>
-          <dd>{money(c.saldoFinal, currency)}</dd>
+          <dd>{c.saldoFinal < 0 ? `− ${money(Math.abs(c.saldoFinal), row.currency)}` : money(c.saldoFinal, row.currency)}</dd>
         </div>
       </dl>
-      <p>Los movimientos de apertura se cuentan solo en el saldo inicial. Otros es la diferencia residual firmada que hace cuadrar la conciliación y no forma parte del balance.</p>
+      <p>Los movimientos de apertura fuera del periodo quedan en el saldo inicial; una apertura dentro del periodo se recoge en Otros, una sola vez. Otros es la diferencia residual firmada que hace cuadrar la conciliación y no forma parte del balance.</p>
     </div>
   );
 }
@@ -98,26 +111,29 @@ function Reconciliation({ row, currency }: { row: ConsolidatedKpiBreakdownRow; c
 const TIPOS_CASH: { tipo: string; saldo: string; kpis: string }[] = [
   { tipo: 'Ingreso', saldo: 'Suma', kpis: 'Ingresos cash (sin transferencias entrantes)' },
   { tipo: 'Nómina', saldo: 'Suma', kpis: 'Ingresos cash' },
-  { tipo: 'Gasto', saldo: 'Resta', kpis: 'Gasto bruto; reduce el gasto neto' },
-  { tipo: 'Devolución', saldo: 'Suma', kpis: 'Devoluciones; resta del gasto bruto' },
+  { tipo: 'Gasto', saldo: 'Resta', kpis: 'Gasto bruto; aumenta el gasto neto y reduce el balance' },
+  { tipo: 'Devolución', saldo: 'Suma', kpis: 'Devoluciones; resta del gasto bruto y del gasto neto' },
   { tipo: 'Apuestas', saldo: 'Resta', kpis: 'No entra en ingresos, gastos ni balance' },
   { tipo: 'Apuestas_r', saldo: 'Suma', kpis: 'No entra en ingresos, gastos ni balance' },
-  { tipo: 'Transferencia', saldo: 'Resta / suma según la pata', kpis: 'No entra en ingresos, gastos ni balance' },
-  { tipo: 'Saldo Inicial', saldo: 'Suma', kpis: 'Solo saldo inicial en la conciliación' },
+  { tipo: 'Transferencia', saldo: 'Resta / suma según la pata', kpis: 'Enlazada: neutra; salida sin enlace en CASH: cuenta como gasto' },
+  { tipo: 'Saldo Inicial', saldo: 'Suma', kpis: 'Saldo inicial en la conciliación (apertura dentro del periodo: Otros)' },
 ];
 
 const TIPOS_INVESTMENT: { tipo: string; saldo: string; kpis: string }[] = [
   { tipo: 'Ingreso', saldo: 'Suma', kpis: 'Ingresos de la cuenta de inversión' },
   { tipo: 'Gasto', saldo: 'Resta', kpis: 'Gasto de la cuenta de inversión' },
-  { tipo: 'Inversión', saldo: 'No mueve el saldo', kpis: 'Acumula capital invertido' },
-  { tipo: 'Inversión_r', saldo: 'Mueve el neto', kpis: 'P&L realizado: retorno − invertido' },
+  { tipo: 'Inversión', saldo: 'No mueve el saldo', kpis: 'No computa en el consolidado; solo el P&L realizado de Inversión_r' },
+  { tipo: 'Inversión_r', saldo: 'Mueve el neto', kpis: 'P&L realizado: único efecto de la inversión en el consolidado' },
   { tipo: 'Transferencia', saldo: 'Resta / suma según la pata', kpis: 'No entra en ingresos ni balance de flujo' },
 ];
+
+const breakdownKey = (row: ConsolidatedKpiBreakdownRow) => `${row.accountId}:${row.currency}`;
 
 export function HeaderConsolidatedKpis() {
   const [period, setPeriod] = useState<KpiPeriodFilter>({ type: 'mes' });
   const [currency, setCurrency] = useState<Currency>('EUR');
   const [openReconciliations, setOpenReconciliations] = useState<Set<string>>(() => new Set());
+  const [tiposOpen, setTiposOpen] = useState(false);
   const kpi = useConsolidatedKpis(period, currency);
   const average = kpi?.historicalAverage;
   const periodName = period.type === 'trimestre' ? 'trimestres' : period.type === 'año' ? 'años'
@@ -126,11 +142,11 @@ export function HeaderConsolidatedKpis() {
     ? `Media de ${average.periods} ${periodName} (${average.fromYm} a ${average.toYm}). Incluye periodos vacíos y el primer periodo registrado sin prorrateo; excluye el periodo mostrado y los aún no terminados.`
     : 'No hay periodos históricos anteriores disponibles.';
 
-  function toggleReconciliation(accountId: string) {
+  function toggleReconciliation(key: string) {
     setOpenReconciliations((current) => {
       const next = new Set(current);
-      if (next.has(accountId)) next.delete(accountId);
-      else next.add(accountId);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
   }
@@ -181,23 +197,9 @@ export function HeaderConsolidatedKpis() {
               historyTitle={historyTitle}
               currency={kpi.currency}
               className="pos"
-              detail={
-                <>
-                  <div className="header-consolidated-detail-row">
-                    <span>Ingresos cash</span>
-                    <span>{money(kpi.ingresosCash, kpi.currency)}</span>
-                    {deltaText(kpi.ingresosCashDelta, kpi.currency)}
-                  </div>
-                  <div className="header-consolidated-detail-row">
-                    <span>P&L realizado</span>
-                    <span>{money(kpi.ingresosPnl, kpi.currency)}</span>
-                    {deltaText(kpi.ingresosPnlDelta, kpi.currency)}
-                  </div>
-                </>
-              }
             />
             <Metric
-              label="Gastos"
+              label="Gastos netos"
               value={kpi.gastos}
               delta={kpi.gastosDelta}
               averageDelta={average?.gastosDelta ?? null}
@@ -206,24 +208,6 @@ export function HeaderConsolidatedKpis() {
               currency={kpi.currency}
               inverse
               className="neg"
-              detail={kpi.gastosBrutos !== undefined && kpi.devoluciones !== undefined ? (
-                <>
-                  <div className="header-consolidated-detail-row">
-                    <span>Gasto bruto</span>
-                    <span>{money(kpi.gastosBrutos, kpi.currency)}</span>
-                    {deltaText(kpi.gastosBrutosDelta, kpi.currency, true)}
-                  </div>
-                  <div className="header-consolidated-detail-row">
-                    <span>Devoluciones</span>
-                    <span>{money(kpi.devoluciones, kpi.currency)}</span>
-                    {deltaText(kpi.devolucionesDelta, kpi.currency)}
-                  </div>
-                  <p className="header-consolidated-detail-formula">
-                    {money(kpi.gastosBrutos, kpi.currency)} − {money(kpi.devoluciones, kpi.currency)}
-                    {' '}= Gasto neto {money(kpi.gastos, kpi.currency)}
-                  </p>
-                </>
-              ) : undefined}
             />
             <Metric
               label="Balance"
@@ -235,6 +219,20 @@ export function HeaderConsolidatedKpis() {
               currency={kpi.currency}
               className={kpi.balance >= 0 ? 'pos' : 'neg'}
             />
+          </div>
+          <div className="header-consolidated-flows">
+            <h4>Desglose de flujos</h4>
+            <p>Cada comparativa compara la misma magnitud con el periodo anterior.</p>
+            <div className="header-consolidated-metrics header-consolidated-flows-grid">
+              <FlowMetric label="Ingresos ordinarios" value={kpi.ingresosCash} delta={kpi.ingresosCashDelta} currency={kpi.currency} className="pos" />
+              <FlowMetric label="P&L realizado" value={kpi.ingresosPnl} delta={kpi.ingresosPnlDelta} currency={kpi.currency} className="pos" />
+              {kpi.gastosBrutos !== undefined && (
+                <FlowMetric label="Gasto bruto" value={kpi.gastosBrutos} delta={kpi.gastosBrutosDelta} currency={kpi.currency} inverse className="neg" />
+              )}
+              {kpi.devoluciones !== undefined && (
+                <FlowMetric label="Devoluciones" value={kpi.devoluciones} delta={kpi.devolucionesDelta} currency={kpi.currency} className="pos" />
+              )}
+            </div>
           </div>
           {kpi.desglose && kpi.desglose.length > 0 && (
             <div className="header-consolidated-breakdown">
@@ -260,9 +258,10 @@ export function HeaderConsolidatedKpis() {
                   </thead>
                   <tbody>
                     {kpi.desglose.map((row) => {
-                      const open = openReconciliations.has(row.accountId);
+                      const key = breakdownKey(row);
+                      const open = openReconciliations.has(key);
                       return (
-                        <tr key={row.accountId}>
+                        <tr key={key}>
                           <th scope="row">
                             {row.name}
                             <small>{row.kind}</small>
@@ -280,9 +279,10 @@ export function HeaderConsolidatedKpis() {
                             <button
                               type="button"
                               className="btn btn-ghost btn-compact"
+                              aria-label={`${open ? 'Ocultar' : 'Ver'} conciliación de ${row.name} en ${row.currency}`}
                               aria-expanded={open}
-                              aria-controls={`conciliacion-${row.accountId}`}
-                              onClick={() => toggleReconciliation(row.accountId)}
+                              aria-controls={`conciliacion-${key}`}
+                              onClick={() => toggleReconciliation(key)}
                             >
                               {open ? 'Ocultar' : 'Ver'} conciliación
                             </button>
@@ -293,10 +293,10 @@ export function HeaderConsolidatedKpis() {
                   </tbody>
                 </table>
               </div>
-              {kpi.desglose.filter((row) => openReconciliations.has(row.accountId)).map((row) => (
-                <div key={row.accountId} id={`conciliacion-${row.accountId}`} className="header-consolidated-reconciliation-wrap">
+              {kpi.desglose.filter((row) => openReconciliations.has(breakdownKey(row))).map((row) => (
+                <div key={breakdownKey(row)} id={`conciliacion-${breakdownKey(row)}`} className="header-consolidated-reconciliation-wrap">
                   <h5>{row.name} · conciliación de saldo ({row.currency})</h5>
-                  <Reconciliation row={row} currency={row.currency} />
+                  <Reconciliation row={row} />
                 </div>
               ))}
             </div>
@@ -306,33 +306,44 @@ export function HeaderConsolidatedKpis() {
         <span className="header-consolidated-empty">—</span>
       )}
       <div className="header-consolidated-tipos">
-        <h4>Tipos de movimiento</h4>
-        <div className="header-consolidated-tipos-grid">
-          <div>
-            <h5>CASH</h5>
-            <table>
-              <caption className="sr-only">Efecto de los tipos CASH sobre saldo y KPIs</caption>
-              <thead><tr><th scope="col">Tipo</th><th scope="col">Saldo</th><th scope="col">Balance y KPIs</th></tr></thead>
-              <tbody>
-                {TIPOS_CASH.map((row) => (
-                  <tr key={row.tipo}><th scope="row">{row.tipo}</th><td>{row.saldo}</td><td>{row.kpis}</td></tr>
-                ))}
-              </tbody>
-            </table>
+        <button
+          type="button"
+          className="header-consolidated-tipos-toggle"
+          aria-expanded={tiposOpen}
+          aria-controls="header-consolidated-tipos-content"
+          onClick={() => setTiposOpen((value) => !value)}
+        >
+          <h4>Tipos de movimiento</h4>
+          <span aria-hidden="true">{tiposOpen ? '−' : '+'}</span>
+        </button>
+        {tiposOpen && (
+          <div id="header-consolidated-tipos-content" className="header-consolidated-tipos-grid">
+            <div>
+              <h5>CASH</h5>
+              <table>
+                <caption className="sr-only">Efecto de los tipos CASH sobre saldo y KPIs</caption>
+                <thead><tr><th scope="col">Tipo</th><th scope="col">Saldo</th><th scope="col">Balance y KPIs</th></tr></thead>
+                <tbody>
+                  {TIPOS_CASH.map((row) => (
+                    <tr key={row.tipo}><th scope="row">{row.tipo}</th><td>{row.saldo}</td><td>{row.kpis}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div>
+              <h5>INVESTMENT</h5>
+              <table>
+                <caption className="sr-only">Efecto de los tipos INVESTMENT sobre saldo y KPIs</caption>
+                <thead><tr><th scope="col">Tipo</th><th scope="col">Saldo</th><th scope="col">Balance y KPIs</th></tr></thead>
+                <tbody>
+                  {TIPOS_INVESTMENT.map((row) => (
+                    <tr key={row.tipo}><th scope="row">{row.tipo}</th><td>{row.saldo}</td><td>{row.kpis}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-          <div>
-            <h5>INVESTMENT</h5>
-            <table>
-              <caption className="sr-only">Efecto de los tipos INVESTMENT sobre saldo y KPIs</caption>
-              <thead><tr><th scope="col">Tipo</th><th scope="col">Saldo</th><th scope="col">Balance y KPIs</th></tr></thead>
-              <tbody>
-                {TIPOS_INVESTMENT.map((row) => (
-                  <tr key={row.tipo}><th scope="row">{row.tipo}</th><td>{row.saldo}</td><td>{row.kpis}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );
