@@ -347,6 +347,38 @@ def test_mixed_inactive_currency_keeps_zero_reconciliation(owner, tmp_path):
     assert "Otros movimientos 0,00" in usd
 
 
+def test_ranking_selects_by_magnitude_and_transfer_out_subtracts(owner, tmp_path):
+    client, _ = owner
+    account = create_account(client, "Ranking sintético")
+    other = create_account(client, "Destino sintético")
+    assert add(client, account, "Ingreso", "Apertura", 1000, fecha="2026-09-01").status_code == 200
+    assert add(client, account, "Gasto", "Solo anterior", 99, fecha="2026-09-10").status_code == 200
+    assert add(client, account, "Nómina", "Sueldo", 3000, fecha="2026-10-05").status_code == 200
+    for index in range(1, 13):
+        assert add(client, account, "Gasto", f"Concepto {index:02d}", index * 10, fecha="2026-10-10").status_code == 200
+    long_refund = "Devolución de la compra de material de oficina y suministros del trimestre"
+    assert add(client, account, "Devolución", long_refund, 500, fecha="2026-10-11").status_code == 200
+    assert add(client, account, "Devolución", "Pequeño", 5, fecha="2026-10-12").status_code == 200
+    transfer = client.post("/api/transferencia", json={
+        "origen": account, "destino": other, "total": 40, "fecha": "2026-10-15T12:00:00",
+    })
+    assert transfer.status_code == 200
+    assert configure(client, account, tmp_path).status_code == 200
+    response = export(client, account, "2026-10")
+    assert response.status_code == 200, response.text
+    reader = PdfReader(Path(response.json()["history"][0]["path"]))
+    assert len(reader.pages) == 3
+    first = " ".join(reader.pages[0].extract_text().split())
+    detail = " ".join(" ".join(page.extract_text().split()) for page in reader.pages[1:])
+    assert "Ranking de conceptos" in first and "Saldo final 3.586,00" in first
+    assert "Devolución de la compra de material" in first
+    assert "Concepto 12" in first and "Concepto 01" not in first
+    assert "Solo anterior" not in first and "Solo anterior" in detail
+    assert "Transferencias salientes -40,00" in first
+    assert "Otros movimientos 0,00" in first
+    assert "Gastos netos 275,00" in first
+
+
 def test_migration_preserves_existing_export_rows(tmp_path):
     db_path = tmp_path / "legacy.db"
     conn = sqlite3.connect(db_path)

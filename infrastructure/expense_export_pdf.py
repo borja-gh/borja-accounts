@@ -43,8 +43,8 @@ def _table(rows, widths, bold_rows=()):
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("LINEBELOW", (0, 0), (-1, -1), 0.3, LIGHT),
     ]
     for row in bold_rows:
@@ -65,7 +65,12 @@ def _summary_table(section: dict, width: float):
         ("Balance", "balance"),
     ):
         rows.append([label, *_comparison([current[key], previous[key]])])
-    return _table(rows, [width - 255, 85, 85, 85], bold_rows=(4, 5))
+    table = _table(rows, [width - 255, 85, 85, 85], bold_rows=(4, 5))
+    table.setStyle(TableStyle([
+        ("FONTNAME", (1, 1), (1, -1), "Helvetica-Bold"),
+        ("FONTNAME", (0, 1), (0, -1), "Helvetica-Bold"),
+    ]))
+    return table
 
 
 def _truncate(text: str, max_width: float, size: int = 8) -> str:
@@ -78,9 +83,23 @@ def _truncate(text: str, max_width: float, size: int = 8) -> str:
     return "…"
 
 
+def _legend_drawing(items: list[tuple[str, object, str]], width: float) -> Drawing:
+    drawing = Drawing(width, 12)
+    x = 0
+    for kind, color, label in items:
+        if kind == "line":
+            drawing.add(Line(x, 7, x + 22, 7, strokeColor=color, strokeWidth=1.5))
+        else:
+            drawing.add(Rect(x, 3, 12, 9, fillColor=color, strokeColor=None))
+        x += 27
+        drawing.add(String(x, 4, label, fontSize=8, fillColor=INK))
+        x += stringWidth(label, "Helvetica", 8) + 14
+    return drawing
+
+
 def _evolution_drawing(section: dict, width: float) -> Drawing:
-    height = 145
-    left, right, bottom, top = 52, 8, 22, 8
+    height = 110
+    left, right, bottom, top = 52, 8, 20, 6
     plot_width = width - left - right
     plot_height = height - bottom - top
     values = [value for entry in section["evolution"] for key in ("ingresos", "gastosNetos", "balance") for value in (entry[key],)]
@@ -109,28 +128,31 @@ def _evolution_drawing(section: dict, width: float) -> Drawing:
 
 
 def _ranking_drawing(section: dict, width: float) -> Drawing | None:
-    concepts = [
+    current = [
         (concept, sum(values[0] for values in details.values()))
         for concept, details in section["concepts"].items()
     ]
-    concepts.sort(key=lambda item: (-item[1], item[0].casefold()))
-    if not concepts:
+    current = [(concept, value) for concept, value in current if value != 0]
+    if not current:
         return None
-    shown = concepts[:8]
+    shown = sorted(sorted(current, key=lambda item: (-abs(item[1]), item[0].casefold()))[:8],
+                   key=lambda item: (-item[1], item[0].casefold()))
     max_abs = max(1.0, max(abs(value) for _, value in shown))
-    zero_x = 235
-    max_half = width - zero_x - 52
-    height = 24 * len(shown) + 6
+    name_width, amount_width = 160, 58
+    plot_left, plot_right = name_width + 15, width - amount_width - 15
+    zero_x = (plot_left + plot_right) / 2
+    max_half = (plot_right - plot_left) / 2
+    row_height, bar_height = 16, 9
+    height = row_height * len(shown) + 4
     drawing = Drawing(width, height)
     drawing.add(Line(zero_x, 2, zero_x, height - 2, strokeColor=INK, strokeWidth=1))
     for index, (concept, value) in enumerate(shown):
-        y = height - 18 - index * 24
+        y = height - 14 - index * row_height
         half = math.sqrt(abs(value) / max_abs) * max_half
         x = zero_x if value >= 0 else zero_x - half
-        drawing.add(Rect(x, y, half, 13, fillColor=EXPENSE if value >= 0 else RETURN, strokeColor=None))
-        drawing.add(String(0, y + 3, _truncate(concept, 225), fontSize=8, fillColor=INK))
-        label_x = zero_x + half + 5 if value >= 0 else zero_x - half - 5
-        drawing.add(String(label_x, y + 3, _money(value, signed=True), fontSize=8, fillColor=INK, textAnchor="end" if value < 0 else "start"))
+        drawing.add(Rect(x, y, half, bar_height, fillColor=EXPENSE if value >= 0 else RETURN, strokeColor=None))
+        drawing.add(String(0, y + 3, _truncate(concept, name_width - 5), fontSize=8, fillColor=INK))
+        drawing.add(String(width - 5, y + 3, _money(value, signed=True), fontSize=8, fillColor=INK, textAnchor="end"))
     return drawing
 
 
@@ -152,8 +174,8 @@ def _conciliation_table(section: dict, width: float):
         ("FONTNAME", (0, 6), (-1, 6), "Helvetica-Bold"),
         ("BACKGROUND", (0, 6), (-1, 6), colors.HexColor("#f1f5f9")),
         ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("LINEBELOW", (0, 0), (-1, -1), 0.3, LIGHT),
     ]))
     return table
@@ -167,30 +189,43 @@ def render_expense_pdf(name: str, month: str, previous: str, sections: list[dict
     )
     styles = getSampleStyleSheet()
     detail_style = ParagraphStyle("Subconcept", parent=styles["BodyText"], leftIndent=12, textColor=MUTED)
+    heading3 = ParagraphStyle("InformeHeading3", parent=styles["Heading3"], spaceBefore=6, spaceAfter=4)
     story = [
         Paragraph("Informe mensual", styles["Title"]),
         Paragraph(escape(f"{name} · {month}"), styles["BodyText"]),
-        Spacer(1, 10),
+        Spacer(1, 6),
     ]
     for section_index, section in enumerate(sections):
         story.append(Paragraph(escape(section["currency"]), styles["Heading2"]))
-        story.append(Paragraph("Resumen ejecutivo", styles["Heading3"]))
+        story.append(Paragraph("Resumen ejecutivo", heading3))
         story.append(_summary_table(section, document.width))
-        story.append(Spacer(1, 8))
-        story.append(Paragraph("Evolución de 6 meses", styles["Heading3"]))
-        story.append(Paragraph("Barras de ingresos y gastos netos firmados; línea de balance.", styles["BodyText"]))
+        story.append(Spacer(1, 5))
+        story.append(Paragraph("Evolución de 6 meses", heading3))
+        story.append(_legend_drawing([
+            ("rect", INCOME, "Ingresos"),
+            ("rect", EXPENSE, "Gastos netos: positivo baja, negativo sube"),
+            ("line", BALANCE, "Balance"),
+        ], document.width))
         story.append(_evolution_drawing(section, document.width))
-        story.append(Spacer(1, 8))
-        story.append(Paragraph("Ranking de conceptos", styles["Heading3"]))
+        story.append(Spacer(1, 5))
+        story.append(Paragraph("Ranking de conceptos", heading3))
+        story.append(_legend_drawing([
+            ("rect", EXPENSE, "Gasto neto positivo — a la derecha"),
+            ("rect", RETURN, "Devolución neta — a la izquierda"),
+        ], document.width))
         ranking = _ranking_drawing(section, document.width)
         if ranking is None:
             story.append(Paragraph("Sin conceptos de gasto en este mes.", styles["BodyText"]))
         else:
             story.append(ranking)
-            if len(section["concepts"]) > 8:
-                story.append(Paragraph(f"Se muestran los 8 primeros por gasto neto; el resto aparece en el desglose.", styles["BodyText"]))
-        story.append(Spacer(1, 8))
-        story.append(Paragraph("Conciliación de saldo", styles["Heading3"]))
+            active = sum(
+                1 for details in section["concepts"].values()
+                if sum(values[0] for values in details.values()) != 0
+            )
+            if active > 8:
+                story.append(Paragraph(f"Se muestran los 8 conceptos de mayor magnitud del mes; el resto aparece en el desglose.", styles["BodyText"]))
+        story.append(Spacer(1, 5))
+        story.append(Paragraph("Conciliación de saldo", heading3))
         story.append(_conciliation_table(section, document.width))
         story.append(PageBreak())
         story.append(Paragraph(escape(f"{section['currency']} · Desglose"), styles["Heading2"]))
