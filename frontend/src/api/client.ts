@@ -223,7 +223,7 @@ export async function updatePortfolioHolding(
   holdingId: number,
   body: UpdatePortfolioHoldingRequest,
 ): Promise<UpdatePortfolioHoldingResult> {
-  const res = await fetch(`/api/accounts/${cuenta}/portfolio-holdings/${holdingId}`, {
+  const res = await fetch(`${portfolioHoldingsUrl(cuenta)}/${holdingId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -237,7 +237,7 @@ export async function editPortfolioHolding(
   holdingId: number,
   body: EditPortfolioHoldingRequest,
 ): Promise<EditPortfolioHoldingResult> {
-  const res = await fetch(`/api/accounts/${cuenta}/portfolio-holdings/${holdingId}`, {
+  const res = await fetch(`${portfolioHoldingsUrl(cuenta)}/${holdingId}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -247,7 +247,7 @@ export async function editPortfolioHolding(
 }
 
 export async function fetchClosedPortfolioHoldings(cuenta: string, currency?: Currency): Promise<ClosedPortfolioHolding[]> {
-  const res = await fetch(`/api/accounts/${cuenta}/portfolio-holdings/closed${currency ? `?currency=${currency}` : ''}`);
+  const res = await fetch(`${portfolioHoldingsUrl(cuenta)}/closed${currency ? `?currency=${currency}` : ''}`);
   if (!res.ok) throw new Error(`GET portfolio-holdings/closed failed: ${res.status}`);
   return res.json();
 }
@@ -256,7 +256,7 @@ export async function renamePortfolio(
   cuenta: string,
   body: RenamePortfolioRequest,
 ): Promise<RenamePortfolioResult> {
-  const res = await fetch(`/api/accounts/${cuenta}/portfolio-holdings/rename-portfolio`, {
+  const res = await fetch(`${portfolioHoldingsUrl(cuenta)}/rename-portfolio`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -269,7 +269,7 @@ export async function closePortfolio(
   cuenta: string,
   body: ClosePortfolioRequest,
 ): Promise<ClosePortfolioResult> {
-  const res = await fetch(`/api/accounts/${cuenta}/portfolio-holdings/close-portfolio`, {
+  const res = await fetch(`${portfolioHoldingsUrl(cuenta)}/close-portfolio`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -282,7 +282,7 @@ export async function closePortfolioPosition(
   cuenta: string,
   body: ClosePortfolioPositionRequest,
 ): Promise<ClosePortfolioPositionResult> {
-  const res = await fetch(`/api/accounts/${cuenta}/portfolio-holdings/close-position`, {
+  const res = await fetch(`${portfolioHoldingsUrl(cuenta)}/close-position`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -292,7 +292,7 @@ export async function closePortfolioPosition(
 }
 
 export async function refreshHoldingPrices(cuenta: string, currency?: Currency): Promise<RefreshHoldingPricesResult> {
-  const res = await fetch(`/api/accounts/${cuenta}/portfolio-holdings/refresh-prices${currency ? `?currency=${currency}` : ''}`, { method: 'POST' });
+  const res = await fetch(`${portfolioHoldingsUrl(cuenta)}/refresh-prices${currency ? `?currency=${currency}` : ''}`, { method: 'POST' });
   const json = await res.json();
   return { ok: res.ok, ...json };
 }
@@ -301,13 +301,17 @@ export async function createPortfolioHolding(
   cuenta: string,
   body: CreateHoldingRequest,
 ): Promise<CreateHoldingResult> {
-  const res = await fetch(`/api/accounts/${cuenta}/portfolio-holdings`, {
+  const res = await fetch(portfolioHoldingsUrl(cuenta), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   const json = await res.json();
   return { ok: res.ok, ...json };
+}
+
+function portfolioHoldingsUrl(cuenta: string): string {
+  return `/api/accounts/${encodeURIComponent(cuenta)}/portfolio-holdings`;
 }
 
 export async function fetchFxRate(base: string, quote: string): Promise<FxRateResult> {

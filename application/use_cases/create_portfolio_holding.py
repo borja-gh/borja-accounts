@@ -5,7 +5,7 @@ from dataclasses import replace
 from domain.entities import Movement, PortfolioHolding
 from domain.exceptions import InsufficientCashError, InvalidAccountError, InvalidAmountError
 from domain.services.currencies import in_currency, resolve_currency
-from domain.services.holding_amounts import resolve_new_amounts
+from domain.services.holding_amounts import EXECUTION_DECIMALS, resolve_new_amounts
 from domain.services.ledger import LedgerService
 from domain.services.portfolio_holdings import (
     build_investment_ledger,
@@ -50,10 +50,14 @@ class CreatePortfolioHoldingUseCase:
         if not ticker:
             raise InvalidAmountError("El ticker no puede estar vacío")
 
+        buy_commission = optional_non_negative_number(
+            data.get("buyCommission"), "Comisión de compra inválida", EXECUTION_DECIMALS,
+        ) or 0
         shares, price, capital = resolve_new_amounts(
             optional_positive_number(data.get("shares"), "Número de títulos inválido", 4),
-            optional_positive_number(data.get("price"), "Precio inválido", 4),
+            optional_positive_number(data.get("price"), "Precio inválido", EXECUTION_DECIMALS),
             optional_positive_number(data.get("capital"), "Capital inválido", 2),
+            buy_commission,
         )
         fee = optional_non_negative_number(data.get("fee"), "Comisión inválida")
 
@@ -73,6 +77,7 @@ class CreatePortfolioHoldingUseCase:
             id=0, account_id=account_id, portfolio=portfolio, ticker=ticker,
             company=company, shares=shares, price_usd=price, capital_usd=capital,
             fee_usd=fee, contributed_at=contributed_at_str, source_file="ui", currency=currency,
+            buy_commission=buy_commission,
         )
         holding_id = self.repository.add_portfolio_holding(holding)
         holding = replace(holding, id=holding_id)
@@ -91,5 +96,6 @@ class CreatePortfolioHoldingUseCase:
             "portfolio": portfolio,
             "ticker": ticker,
             "capital": capital,
+            "buyCommission": buy_commission,
             "caja": round(caja - capital, 2),
         }

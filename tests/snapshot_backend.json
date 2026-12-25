@@ -1642,6 +1642,7 @@
         "holdings": [
           {
             "avgPrice": 100.0,
+            "buyCommission": 0.0,
             "capital": 1000.0,
             "closePrice": null,
             "company": "Apple Inc.",
@@ -1650,6 +1651,7 @@
             "note": null,
             "pnl": null,
             "pnlPct": null,
+            "saleCommission": 0.0,
             "shares": 10.0,
             "ticker": "AAPL"
           }

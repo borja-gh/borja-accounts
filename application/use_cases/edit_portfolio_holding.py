@@ -6,23 +6,20 @@ import pandas as pd
 
 from domain.exceptions import InsufficientCashError, InvalidAmountError, InvalidDateError, PortfolioHoldingNotFoundError
 from domain.services.currencies import in_currency
-from domain.services.holding_amounts import resolve_edited_amounts
+from domain.services.holding_amounts import EXECUTION_DECIMALS, resolve_edited_amounts
 from domain.services.ledger import LedgerService
 from domain.services.portfolio_holdings import holding_sale_concept
 
 from .create_portfolio_holding import available_cash
 from .shared import clean_text, optional_non_negative_number, optional_positive_number, parse_fecha
 
-CLOSED_LOT_MESSAGE = "El lote está cerrado: no se pueden cambiar títulos, precio medio, invertido ni fecha de compra"
+CLOSED_LOT_MESSAGE = "En un lote vendido, el coste solo se corrige mediante la comisión de compra"
 
 
 class EditPortfolioHoldingUseCase:
-    """Edición de las características de un lote (PATCH). Solo los campos
-    enviados cambian. Títulos, precio medio e invertido se rederivan entre
-    sí (ver domain/services/holding_amounts.py) y solo se tocan en lotes
-    abiertos: en uno cerrado el invertido ya está en Inversión_r y el saldo.
-    El ticker forma parte del concepto persistido del lote, así que se
-    reescribe en sus Inversión/Inversión_r para no duplicar el capital."""
+    """Edita la compra de un lote. Para lotes vendidos, la comisión ajusta
+    el coste del ledger. Al corregir el ticker se actualizan los conceptos
+    de Inversión e Inversión_r que identifican el lote."""
 
     def __init__(self, repository, ledger: LedgerService):
         self.repository = repository
@@ -49,13 +46,16 @@ class EditPortfolioHoldingUseCase:
         if "fee" in data:
             fee = optional_non_negative_number(data["fee"], "Comisión inválida")
 
-        shares, price, capital = resolve_edited_amounts(
-            (holding.shares, holding.price_usd, holding.capital_usd),
-            (
-                optional_positive_number(data.get("shares"), "Número de títulos inválido", 4),
-                optional_positive_number(data.get("price"), "Precio inválido", 4),
-                optional_positive_number(data.get("capital"), "Capital inválido", 2),
-            ),
+        buy_commission = holding.buy_commission
+        if "buyCommission" in data:
+            buy_commission = optional_non_negative_number(
+                data["buyCommission"], "Comisión de compra inválida", EXECUTION_DECIMALS,
+            ) or 0
+        stored = (holding.shares, holding.price_usd, holding.capital_usd)
+        requested = (
+            optional_positive_number(data.get("shares"), "Número de títulos inválido", 4),
+            optional_positive_number(data.get("price"), "Precio inválido", EXECUTION_DECIMALS),
+            optional_positive_number(data.get("capital"), "Capital inválido", 2),
         )
 
         contributed_at = holding.contributed_at
@@ -64,11 +64,11 @@ class EditPortfolioHoldingUseCase:
                 raise InvalidDateError("Fecha inválida")
             contributed_at = parse_fecha({"fecha": data["contributedAt"]}).strftime("%Y-%m-%d %H:%M:%S")
 
-        amounts_changed = (shares, price, capital) != (holding.shares, holding.price_usd, holding.capital_usd)
         date_changed = contributed_at != holding.contributed_at
         is_open = holding.close_price_usd is None
-        if (amounts_changed or date_changed) and not is_open:
+        if not is_open and (date_changed or any(new is not None and new != old for new, old in zip(requested, stored))):
             raise InvalidAmountError(CLOSED_LOT_MESSAGE)
+        shares, price, capital = resolve_edited_amounts(stored, requested, buy_commission, holding.buy_commission)
 
         updated = replace(
             holding,
@@ -78,14 +78,16 @@ class EditPortfolioHoldingUseCase:
             price_usd=price,
             capital_usd=capital,
             fee_usd=fee,
+            buy_commission=buy_commission,
             contributed_at=contributed_at,
             current_price_usd=None if ticker != holding.ticker else holding.current_price_usd,
         )
+        result = {"ok": True, "id": holding_id, "capital": capital, "buyCommission": buy_commission}
         if updated == holding:
-            return {"ok": True, "id": holding_id}
+            return result
 
         movements = list(self.repository.load(account_id))
-        if capital > holding.capital_usd:
+        if is_open and capital > holding.capital_usd:
             caja = available_cash(
                 in_currency(movements, holding.currency), in_currency(holdings, holding.currency), self.ledger, account_id,
             )
@@ -102,12 +104,13 @@ class EditPortfolioHoldingUseCase:
             if movement.currency != holding.currency or movement.concept != old_concept or movement.type not in ("Inversión", "Inversión_r"):
                 continue
             movement.concept = new_concept
-            if movement.type == "Inversión" and is_open:
-                movement.amount = capital
+            if movement.type == "Inversión":
+                if capital != holding.capital_usd:
+                    movement.amount = capital
                 if date_changed:
                     movement.occurred_at = pd.Timestamp(contributed_at)
 
         movements = sorted(movements, key=lambda m: m.occurred_at)
         movements = self.ledger.recalculate_balances(movements)
         self.repository.save_holdings_and_movements(account_id, [updated], movements)
-        return {"ok": True, "id": holding_id}
+        return result

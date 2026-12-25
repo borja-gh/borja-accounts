@@ -50,19 +50,13 @@ class MovementRepository(Protocol):
         """Inserta un lote nuevo (alta desde la UI) y devuelve su id."""
         ...
 
-    def update_portfolio_holding(self, holding_id: int, close_price_usd: float | None, note: str | None,
-                                  current_price_usd: float | None) -> None:
-        """Actualiza close_price_usd/note/current_price_usd de una holding
-        existente (edición desde la UI: precio de cierre al vender, precio
-        de mercado actual, o anotación libre)."""
+    def update_portfolio_holding(self, holding: PortfolioHolding) -> None:
+        """Guarda la nota y el precio de mercado de un lote."""
         ...
 
     def save_holdings_and_movements(self, account_id: str, holdings: list[PortfolioHolding],
                                     movements: list[Movement]) -> None:
-        """Actualiza las características (cartera, ticker, empresa, títulos,
-        precio medio, invertido, comisión, fecha, precio actual) de las
-        holdings dadas y reemplaza los movimientos de la cuenta, en una única
-        transacción. Cierre y nota no se tocan aquí."""
+        """Actualiza los lotes y sus efectos en el ledger en una transacción."""
         ...
 
     def update_holdings_current_prices(self, updates: dict[int, float]) -> None:

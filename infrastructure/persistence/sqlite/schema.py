@@ -64,6 +64,8 @@ CREATE TABLE IF NOT EXISTS portfolio_holdings (
     price_usd REAL NOT NULL,
     capital_usd REAL NOT NULL,
     fee_usd REAL,
+    buy_commission REAL NOT NULL DEFAULT 0 CHECK (buy_commission >= 0),
+    sale_commission REAL NOT NULL DEFAULT 0 CHECK (sale_commission >= 0),
     contributed_at TEXT NOT NULL,
     source_file TEXT NOT NULL,
     close_price_usd REAL,
@@ -96,6 +98,9 @@ def ensure_schema(conn):
         conn.execute("ALTER TABLE portfolio_holdings ADD COLUMN note TEXT")
     if "current_price_usd" not in holding_columns:
         conn.execute("ALTER TABLE portfolio_holdings ADD COLUMN current_price_usd REAL")
+    for column in ("buy_commission", "sale_commission"):
+        if column not in holding_columns:
+            conn.execute(f"ALTER TABLE portfolio_holdings ADD COLUMN {column} REAL NOT NULL DEFAULT 0 CHECK ({column} >= 0)")
     if "transfer_link_id" not in movement_columns:
         conn.execute("ALTER TABLE movements ADD COLUMN transfer_link_id TEXT")
     if "subconcept" not in movement_columns:

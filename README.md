@@ -327,9 +327,9 @@ Vista de cartera de inversión en la **divisa seleccionada**. Una holding conser
 
 Los campos de importes, precios, títulos y tipo de cambio aceptan coma o punto como separador decimal, sin separadores de miles. El alta de holdings usa el selector de fecha y hora común a toda la app (`00:00` a `23:00`).
 
-**Precios actuales** consulta yfinance y muestra las posiciones actualizadas y los tickers que fallaron. Convierte la cotización, cuando hace falta, a la divisa del lote. **+ Holding** abre el alta de cartera, ticker, títulos, precio y fecha, con la caja disponible en la divisa activa. Una cuenta fija en EUR también ofrece el conversor de precios de compra en USD.
+**Precios actuales** consulta yfinance y muestra las posiciones actualizadas y los tickers que fallaron. Convierte la cotización, cuando hace falta, a la divisa del lote. **+ Holding** registra cartera, ticker, títulos, precio bruto, comisión de compra y fecha, con la caja disponible en la divisa activa. Exige caja suficiente para el coste con comisión. Una cuenta fija en EUR también ofrece el conversor de precios de compra en USD. Introduce la comisión directamente en la divisa del lote.
 
-Cada lote tiene **Editar** (`PATCH .../portfolio-holdings/{id}`). Cada cartera abierta tiene **Renombrar cartera**, y cada fila del **Historial de carteras** tiene **Renombrar** (ambas usan `POST .../portfolio-holdings/rename-portfolio`). Ver las reglas en «Títulos, precio medio e invertido» y «Renombrar cartera».
+Cada lote tiene **Editar** (`PATCH .../portfolio-holdings/{id}`). Cada cartera abierta tiene **Renombrar cartera**, y cada fila del **Historial de carteras** tiene **Renombrar** (ambas usan `POST .../portfolio-holdings/rename-portfolio`). Ver las reglas en «Títulos, precios brutos e importes netos» y «Renombrar cartera».
 
 #### KPIs (cinco tarjetas)
 
@@ -359,28 +359,28 @@ La vista INVESTMENT permite añadir, duplicar y editar movimientos. El panel **A
 
 Cada cartera abierta con holdings es una fila expandible: ticker, empresa, precio medio, capital, precio actual (editable a mano o vía «Precios actuales»), PnL, estado, precio de cierre, anotación.
 
-- El **PnL de un ticker** usa el precio de cierre si ya se vendió; si no, el último `current_price_usd`.
+- El **PnL de un lote** vendido es el cobro neto menos el coste con comisión de compra. Para un lote abierto, se usa su valor de mercado menos ese coste.
 - El **PnL de la cartera** aparece cuando **todos** sus tickers tienen algún precio.
-- **Cerrar** un lote es una **venta**: pide el precio y la **fecha de venta**, guarda `closePrice` y registra `Inversión` (coste, si no existía) + `Inversión_r` (shares × precio) en el ledger. El saldo se mueve por el P&L neto; el lote sale de «En carteras»; el P&L entra en el KPI «P&L cerrado». El mismo endpoint edita `note` y `currentPrice` sin vender.
-- **Cerrar una posición sin cerrar la cartera** cierra todos los lotes abiertos del ticker elegido. Ese ticker pasa al histórico como `cartera · ticker`; los demás tickers permanecen abiertos en su cartera. Si se cierra la cartera entera, el histórico sigue agrupándose por cartera.
+- **Vender lote** pide el precio bruto, la comisión de venta y la fecha. El ledger registra `Inversión` por el coste de compra e `Inversión_r` por el cobro neto. La venta libera el coste de «En carteras» y ajusta el saldo por el P&L realizado. En el historial, **Editar venta** corrige el precio, la comisión o la fecha del mismo cobro.
+- **Cerrar** vende todos los lotes abiertos del ticker elegido a un precio común. Una comisión en céntimos se reparte a céntimos en proporción al bruto redondeado de cada lote. Si la comisión tiene más decimales, se reparte con su precisión en proporción al bruto completo. Las unidades sobrantes se asignan por mayor resto y, en empate, por menor ID de lote. El histórico usa `cartera · ticker` mientras sigan abiertos otros lotes de la cartera. **Cerrar cartera** permite indicar el precio y la comisión de cada lote.
 - La **anotación** no entra en ningún cálculo.
 
-`POST /api/accounts/{cuenta}/portfolio-holdings/close-position` recibe `{ "portfolio": "Core", "ticker": "AAPL", "closePrice": 125.50, "fecha": "2026-10-13" }`. `closePrice` se aplica a todos los lotes abiertos de ese ticker en esa cartera; la respuesta informa cuántos lotes y acciones se cerraron.
+`POST /api/accounts/{cuenta}/portfolio-holdings/close-position` recibe `{ "portfolio": "Core", "ticker": "AAPL", "closePrice": 125.5012, "saleCommission": 1.25, "fecha": "2026-10-13" }`. La respuesta informa cuántos lotes y acciones se cerraron. El cierre de cartera recibe `{portfolio, fecha, prices: [{holdingId, closePrice, saleCommission}]}`. En cuentas mixtas, `currency` selecciona la divisa de los lotes a cerrar; cada lote se liquida en su divisa nativa.
 
 Una cartera legado (sin filas en `portfolio_holdings`, flujo `Inversión`/`Inversión_r` en `movements`) se muestra sin composición por ticker. El historial filtrado por fecha de cierre aplica a ese legado.
 
-#### Títulos, precio medio e invertido
+#### Títulos, precios brutos e importes netos
 
-Cada lote cumple `títulos × precio medio ≈ invertido`. La igualdad es aproximada porque el precio medio del broker viene redondeado: la tolerancia es el mayor de 0,01 y el 0,1 % del invertido (`domain/services/holding_amounts.py`).
+Los precios `price` (devuelto como `avgPrice`) y `closePrice` son precios de ejecución brutos en la divisa nativa del lote (EUR o USD). Se guardan con hasta ocho decimales, al igual que las comisiones no negativas `buyCommission` y `saleCommission`. Los títulos admiten cuatro decimales. Para el ledger se redondea el resultado a céntimos una sola vez. El coste de compra es `round(títulos × price + buyCommission, 2)` y el cobro de venta es `round(títulos × closePrice − saleCommission, 2)`. Una venta puede dejar un cobro de cero. Las tablas muestran precios a cuatro decimales e importes a céntimos. Los formularios de edición conservan la precisión guardada.
 
-- **Alta**: basta con dos de los tres datos; el tercero se deriva. Si llegan los tres y no cuadran, se rechaza.
+- **Alta**: basta con dos de títulos, precio e invertido. Si se envían los tres, la tolerancia para el precio medio redondeado del broker es el mayor de 0,01 y el 0,1 % del bruto de compra.
 - **Edición** (`PATCH`): solo cuentan los campos enviados con un valor distinto del guardado.
-  - Cambian títulos o invertido, y el precio medio no: el precio medio se recalcula como invertido ÷ títulos.
-  - Cambia solo el precio medio: el invertido se recalcula como títulos × precio medio.
-  - Cambian dos de los tres: el tercero se deriva (p. ej. títulos y precio → invertido).
+  - Al cambiar títulos o invertido, se deriva el precio bruto como (invertido − comisión) ÷ títulos, salvo que se envíe también un precio distinto.
+  - Al cambiar precio y conservar títulos, se recalcula el invertido. Si cambian solo precio e invertido, se recalculan los títulos.
   - Cambian los tres: deben cuadrar o se rechaza.
-- Ampliar el invertido exige caja suficiente, igual que el alta. Si el lote tiene su Inversión persistida, esa fila sigue al invertido y a la fecha de compra.
-- Un lote **cerrado** no admite cambiar títulos, precio medio, invertido ni fecha de compra: esas cifras ya están en su Inversión_r y en el saldo. Sí se pueden cambiar ticker, empresa y comisión.
+  - Una corrección de solo la comisión de compra ajusta el coste guardado por la diferencia entre los costes calculados con ambas comisiones. En un lote abierto cualquier aumento del coste exige caja suficiente.
+- En un lote cerrado se puede corregir la comisión de compra, el ticker y la empresa. La corrección actualiza el coste del ledger y el P&L realizado. La venta conserva su fecha si se omite `fecha` al editarla y requiere que la fecha sea igual o posterior a la compra.
+- Las comisiones se inicializan a cero. En las ediciones, omitir un campo conserva su valor y enviar cero retira la comisión correspondiente. `fee` se admite como metadato legado. Los costes y cobros históricos conservan los importes persistidos.
 - Cambiar el ticker reescribe el concepto de sus Inversión/Inversión_r (`cartera · ticker #id`) y borra el precio actual de mercado, que ya no corresponde.
 
 #### Renombrar cartera
@@ -439,12 +439,13 @@ La API local se compone en `app/main.py` y traduce excepciones de dominio a JSON
 | PUT | `/api/accounts/{cuenta}/budget` | Crea o actualiza un presupuesto por cuenta y período |
 | DELETE | `/api/accounts/{cuenta}/budget/{id}` | Borra un presupuesto |
 | GET | `/api/accounts/{cuenta}/budget-status` | Gasto real y estado del presupuesto (`period=month\|year`) |
-| POST | `/api/accounts/{cuenta}/portfolio-holdings` | Alta de un lote con dos de títulos/precio/invertido (exige caja ≥ capital) |
-| PUT | `/api/accounts/{cuenta}/portfolio-holdings/{id}` | Edita `closePrice` / `note` / `currentPrice` (venta: `fecha` opcional) |
-| PATCH | `/api/accounts/{cuenta}/portfolio-holdings/{id}` | Edita `ticker`, `company`, `shares`, `price`, `capital`, `fee`, `contributedAt`; solo los enviados. Títulos, precio, invertido y fecha solo en lotes abiertos |
+| POST | `/api/accounts/{cuenta}/portfolio-holdings` | Alta de lote con `buyCommission` opcional. Devuelve `capital`, `buyCommission` y `caja` |
+| PUT | `/api/accounts/{cuenta}/portfolio-holdings/{id}` | Registra o corrige venta con `closePrice`, `saleCommission` y `fecha`. Devuelve `saleCommission` y, al registrar o corregir la venta, `proceeds`. También edita `note` y `currentPrice` |
+| PATCH | `/api/accounts/{cuenta}/portfolio-holdings/{id}` | Edita compra con `buyCommission` y los campos enviados de `ticker`, `company`, `shares`, `price`, `capital`, `fee`, `contributedAt`. Devuelve `capital` y `buyCommission` |
 | POST | `/api/accounts/{cuenta}/portfolio-holdings/rename-portfolio` | Renombra una cartera (lotes, conceptos y legado): `{ "portfolio", "newName" }` |
-| POST | `/api/accounts/{cuenta}/portfolio-holdings/close-position` | Cierra los lotes abiertos de un ticker, dejando abierta la cartera |
-| POST | `/api/accounts/{cuenta}/portfolio-holdings/close-portfolio` | Cierra todos los lotes abiertos de una cartera |
+| POST | `/api/accounts/{cuenta}/portfolio-holdings/close-position` | Cierra los lotes abiertos de un ticker con una `saleCommission` total opcional |
+| POST | `/api/accounts/{cuenta}/portfolio-holdings/close-portfolio` | Cierra todos los lotes abiertos de una cartera con una `saleCommission` opcional en cada elemento de `prices` |
+| GET | `/api/accounts/{cuenta}/portfolio-holdings/closed` | Lotes vendidos con `buyCommission`, `saleCommission`, `capital`, `proceeds`, `pnl` y `closedAt` |
 | GET | `/api/accounts/{cuenta}/mensual-evolucion` | Ingresos/gastos por mes |
 | GET | `/api/accounts/{cuenta}/carteras-ranking` | Ranking de conceptos `Inversión` (media/total) |
 | GET | `/api/accounts/{cuenta}/gastos-ranking` | Ranking de conceptos `Gasto` (media/total) |
@@ -453,7 +454,7 @@ La API local se compone en `app/main.py` y traduce excepciones de dominio a JSON
 | PUT | `/api/accounts/{cuenta}/expense-exports` | Guarda la ruta de destino con `{ "folder": "/ruta/absoluta" }` y devuelve el estado |
 | POST | `/api/accounts/{cuenta}/expense-exports` | Escribe el PDF de `{ "month": "YYYY-MM" }` en la carpeta configurada y devuelve el estado. Repetir un mes exportado devuelve su entrada de historial sin escribir otro archivo |
 | GET | `/api/accounts/{cuenta}/transferencias` | Recibido / enviado / neto + lista (`transfer_link_id`). **Sin sección UI** |
-| GET | `/api/accounts/{cuenta}/carteras` | Holdings abiertas (por ticker) + legado + historial |
+| GET | `/api/accounts/{cuenta}/carteras` | Holdings abiertas con ambas comisiones, carteras legado e historial agregado |
 | POST | `/api/accounts/{cuenta}/portfolio-holdings/refresh-prices` | Refresca `current_price_usd` de holdings abiertas (yfinance) |
 | GET | `/api/accounts/{cuenta}/apuestas` | Abiertas + historial cerrado |
 | POST | `/api/movimiento/{cuenta}` | Añade un movimiento, devuelve el saldo y señala si es el primer gasto del concepto (`conceptoNuevo`) |
@@ -480,6 +481,7 @@ El alta de cuenta acepta `"currency": "MIXED"` y, si `initialBalance` es distint
 - **Saldo chart:** con media móvil de 30 días, calculada en el cliente.
 - **Transferencias:** `transfer_link_id` en ambas patas. Tipo de cambio consultable con yfinance, confirmado por el usuario.
 - **Holdings:** alta desde la UI; venta con fecha; caja = Saldo − En carteras.
+- **Migración de comisiones:** copia SQLite antes de actualizar y reconstruye el frontend con `npm run build` desde `frontend/`. Al abrir la base, `ensure_schema` añade las columnas `portfolio_holdings.buy_commission` y `sale_commission` que falten, con `DEFAULT 0`, en la misma transacción. Conserva `fee_usd`, los importes históricos, los movimientos y cualquier columna ajena como `closed_at`. Actualiza el panel y el listener de agentes sobre la misma base.
 - **Fechas** en `%Y-%m-%d %H:%M:%S.%f` para ordenamiento estable con `mergesort`.
 - **Plotly.js** vía npm (`plotly.js-dist-min`), no CDN.
 - Panel y gestión de tokens en `127.0.0.1:8001`. Funnel apunta al listener de integración en `127.0.0.1:8002`, que sirve únicamente la API de agentes.
