@@ -22,17 +22,18 @@ interface Props {
 type SectionKey = 'cuenta' | 'cuentas' | 'agentes';
 
 const SECTIONS: { key: SectionKey; title: string }[] = [
-  { key: 'cuenta', title: 'Cuenta' },
   { key: 'cuentas', title: 'KPIs generales' },
+  { key: 'cuenta', title: 'Cuenta' },
   { key: 'agentes', title: 'Agentes' },
 ];
 
 export function SettingsPanel({ open, accounts, selected, onDataChanged, onConverted, onClose }: Props) {
-  const [openSection, setOpenSection] = useState<SectionKey | null>('cuentas');
+  const [activeSection, setActiveSection] = useState<SectionKey>('cuentas');
   const [convertingCurrency, setConvertingCurrency] = useState(false);
   const showToast = useToast();
   const panelRef = useRef<HTMLElement>(null);
   const closeRef = useRef(onClose);
+  const tabRefs = useRef<Record<SectionKey, HTMLButtonElement | null>>({ cuenta: null, cuentas: null, agentes: null });
 
   useEffect(() => {
     closeRef.current = onClose;
@@ -70,6 +71,11 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onConve
 
   if (!open) return null;
 
+  const availableSections = SECTIONS.filter((section) => section.key !== 'cuenta' || selected);
+  const current = availableSections.some((section) => section.key === activeSection)
+    ? activeSection
+    : availableSections[0]?.key ?? 'cuentas';
+
   async function handleThemeChange(theme: ThemeName) {
     if (!selected) return;
     await updateAccountTheme(selected.id, theme);
@@ -93,6 +99,24 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onConve
       showToast('Error de conexión', 'err');
     } finally {
       setConvertingCurrency(false);
+    }
+  }
+
+  function selectSection(key: SectionKey, focus = false) {
+    setActiveSection(key);
+    if (focus) tabRefs.current[key]?.focus();
+  }
+
+  function onTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    const enabled = availableSections.map((section) => section.key);
+    let next = -1;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % enabled.length;
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + enabled.length) % enabled.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = enabled.length - 1;
+    if (next >= 0) {
+      event.preventDefault();
+      selectSection(enabled[next], true);
     }
   }
 
@@ -124,73 +148,68 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onConve
             </svg>
           </button>
         </header>
+        <div className="settings-tabs" role="tablist" aria-label="Secciones de ajustes">
+          {availableSections.map(({ key, title }, index) => (
+            <button
+              key={key}
+              ref={(node) => { tabRefs.current[key] = node; }}
+              type="button"
+              role="tab"
+              id={`settings-tab-${key}`}
+              aria-selected={current === key}
+              aria-controls={`settings-panel-${key}`}
+              tabIndex={current === key ? 0 : -1}
+              className={`settings-tab ${current === key ? 'is-active' : ''}`}
+              onClick={() => selectSection(key)}
+              onKeyDown={(event) => onTabKeyDown(event, index)}
+            >
+              {title}
+            </button>
+          ))}
+        </div>
         <div className="settings-panel-body">
-          {SECTIONS.filter((section) => section.key !== 'cuenta' || selected).map(({ key, title }) => {
-            const expanded = openSection === key;
-            return (
-              <section key={key} className="settings-section">
-                <h3 className="settings-section-heading">
-                  <button
-                    type="button"
-                    id={`settings-section-${key}`}
-                    className="settings-section-toggle"
-                    aria-expanded={expanded}
-                    aria-controls={`settings-content-${key}`}
-                    onClick={() => setOpenSection(expanded ? null : key)}
-                  >
-                    <span>{title}</span>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="m7 10 5 5 5-5" />
-                    </svg>
-                  </button>
-                </h3>
-                {expanded && (
-                  <div
-                    id={`settings-content-${key}`}
-                    className="settings-section-content"
-                    role="region"
-                    aria-labelledby={`settings-section-${key}`}
-                  >
-                    {key === 'cuenta' && selected && (
-                      <>
-                        <div className="settings-field">
-                          <span className="settings-field-label">Divisa</span>
-                          {selected.currency === 'MIXED' ? 'Mixta EUR/USD' : (
-                            <>
-                              <span>{selected.currency}</span>
-                              <button type="button" className="btn btn-ghost btn-compact"
-                                disabled={convertingCurrency} onClick={convertToMixed}>
-                                Convertir a mixta EUR/USD
-                              </button>
-                            </>
-                          )}
-                        </div>
-                        <div className="settings-field">
-                          <span className="settings-field-label">Tema</span>
-                          <ThemePicker
-                            value={selected.theme ?? DEFAULT_THEME_BY_KIND[selected.kind]}
-                            onChange={handleThemeChange}
-                          />
-                        </div>
-                        <div className="settings-field">
-                          <span className="settings-field-label">Vista</span>
-                          <ViewCustomizer
-                            key={selected.id}
-                            accountId={selected.id}
-                            kind={selected.kind}
-                            visiblePanels={selected.visiblePanels}
-                            onSaved={onDataChanged}
-                          />
-                        </div>
-                      </>
-                    )}
-                    {key === 'cuentas' && <HeaderConsolidatedKpis />}
-                    {key === 'agentes' && <AgentTokensPanel accounts={accounts ?? []} />}
-                  </div>
-                )}
-              </section>
-            );
-          })}
+          <div
+            id={`settings-panel-${current}`}
+            className="settings-panel-content"
+            role="tabpanel"
+            aria-labelledby={`settings-tab-${current}`}
+          >
+            {current === 'cuentas' && <HeaderConsolidatedKpis />}
+            {current === 'cuenta' && selected && (
+              <>
+                <div className="settings-field">
+                  <span className="settings-field-label">Divisa</span>
+                  {selected.currency === 'MIXED' ? 'Mixta EUR/USD' : (
+                    <>
+                      <span>{selected.currency}</span>
+                      <button type="button" className="btn btn-ghost btn-compact"
+                        disabled={convertingCurrency} onClick={convertToMixed}>
+                        Convertir a mixta EUR/USD
+                      </button>
+                    </>
+                  )}
+                </div>
+                <div className="settings-field">
+                  <span className="settings-field-label">Tema</span>
+                  <ThemePicker
+                    value={selected.theme ?? DEFAULT_THEME_BY_KIND[selected.kind]}
+                    onChange={handleThemeChange}
+                  />
+                </div>
+                <div className="settings-field">
+                  <span className="settings-field-label">Vista</span>
+                  <ViewCustomizer
+                    key={selected.id}
+                    accountId={selected.id}
+                    kind={selected.kind}
+                    visiblePanels={selected.visiblePanels}
+                    onSaved={onDataChanged}
+                  />
+                </div>
+              </>
+            )}
+            {current === 'agentes' && <AgentTokensPanel accounts={accounts ?? []} />}
+          </div>
         </div>
       </section>
     </div>

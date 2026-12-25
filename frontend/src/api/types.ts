@@ -7,6 +7,28 @@ export type AccountCurrency = Currency | 'MIXED';
 export type KpiPeriod = 'mes' | 'trimestre' | 'año';
 export type KpiPeriodType = KpiPeriod | 'custom';
 
+export interface ConsolidatedKpiBreakdownRow {
+  accountId: string;
+  name: string;
+  kind: 'CASH' | 'INVESTMENT';
+  currency: 'EUR' | 'USD';
+  rate: number;
+  ingresosCash: number;
+  ingresosPnl: number;
+  gastosBrutos: number;
+  devoluciones: number;
+  gastos: number;
+  balance: number;
+  balanceConvertido: number;
+  conciliacion: {
+    saldoInicial: number;
+    transferenciasEntrantes: number;
+    transferenciasSalientes: number;
+    otros: number;
+    saldoFinal: number;
+  };
+}
+
 export interface ConsolidatedKpis {
   currency: 'EUR' | 'USD';
   ingresos: number;
@@ -17,6 +39,13 @@ export interface ConsolidatedKpis {
   ingresosDelta: Delta;
   gastosDelta: Delta;
   balanceDelta: Delta;
+  gastosBrutos?: number;
+  devoluciones?: number;
+  gastosBrutosDelta?: Delta;
+  devolucionesDelta?: Delta;
+  ingresosCashDelta?: Delta;
+  ingresosPnlDelta?: Delta;
+  desglose?: ConsolidatedKpiBreakdownRow[];
   historicalAverage: {
     periods: number;
     fromYm: string;
@@ -101,6 +130,10 @@ export interface AccountKpis {
   gastosDelta: Delta;
   balance: number;
   balanceDelta: Delta;
+  gastosBrutos?: number;
+  devoluciones?: number;
+  gastosBrutosDelta?: Delta;
+  devolucionesDelta?: Delta;
 }
 
 export interface InvestmentKpis {

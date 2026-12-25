@@ -24,17 +24,18 @@ describe('HeaderConsolidatedKpis', () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => kpi });
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<HeaderConsolidatedKpis />);
+    const { container } = render(<HeaderConsolidatedKpis />);
 
     expect(await screen.findByText('1180,00€')).toBeInTheDocument();
     expect(screen.getByText('150,00€')).toBeInTheDocument();
     expect(screen.getByText('1030,00€')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/api/kpis/consolidated?period=mes&currency=EUR');
-    expect(screen.getAllByText('Anterior')).toHaveLength(3);
-    expect(screen.getAllByText('Media')).toHaveLength(3);
+    const primaryMetrics = container.querySelectorAll('.header-consolidated-metrics')[0]!;
+    expect(within(primaryMetrics as HTMLElement).getAllByText('Anterior')).toHaveLength(3);
+    expect(within(primaryMetrics as HTMLElement).getAllByText('Media')).toHaveLength(3);
     expect(screen.getByText('↑ +50,00€')).toBeInTheDocument();
     expect(screen.getByText('↑ +80,00€')).toBeInTheDocument();
-    const expenses = screen.getByText('Gastos').closest('.header-consolidated-metric')!;
+    const expenses = screen.getByText('Gastos netos').closest('.header-consolidated-metric')!;
     expect(within(expenses as HTMLElement).getByText('150,00€')).toHaveClass('neg');
     expect(within(expenses as HTMLElement).getAllByText('↓ -20,00€').every((node) => node.classList.contains('pos'))).toBe(true);
     expect(within(expenses as HTMLElement).getByText('170,00€')).toBeInTheDocument();
@@ -74,20 +75,21 @@ describe('HeaderConsolidatedKpis', () => {
   it('distingue la ausencia de histórico de una media a cero y conserva signos y colores', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ...kpi, historicalAverage: null }) });
     vi.stubGlobal('fetch', fetchMock);
-    render(<HeaderConsolidatedKpis />);
-    expect(await screen.findAllByText('Sin histórico')).toHaveLength(3);
+    const { container } = render(<HeaderConsolidatedKpis />);
+    await screen.findAllByText('Sin histórico');
+    expect(within(container.querySelectorAll('.header-consolidated-metrics')[0] as HTMLElement).getAllByText('Sin histórico')).toHaveLength(3);
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({
       ...kpi, currency: 'USD', gastos: -10, gastosDelta: { diff: 20 },
       historicalAverage: { ...kpi.historicalAverage, gastos: 0, gastosDelta: { diff: -10 }, balanceDelta: { diff: 0 } },
     }) });
     fireEvent.click(screen.getByRole('button', { name: 'USD' }));
     expect(await screen.findByText('-10,00$')).toHaveClass('neg');
-    const expenses = screen.getByText('Gastos').closest('.header-consolidated-metric')! as HTMLElement;
+    const expenses = screen.getByText('Gastos netos').closest('.header-consolidated-metric')! as HTMLElement;
     expect(within(expenses).getByText('↑ +20,00$')).toHaveClass('neg');
     expect(within(expenses).getByText('↓ -10,00$')).toHaveClass('pos');
     expect(within(expenses).getByText('0,00$')).toBeInTheDocument();
     expect(screen.getByText('= 0,00$')).toHaveClass('neu');
-    expect(screen.queryByText('Sin histórico')).not.toBeInTheDocument();
+    expect(within(container.querySelectorAll('.header-consolidated-metrics')[0] as HTMLElement).queryByText('Sin histórico')).not.toBeInTheDocument();
   });
 
   it('pliega el capital conservando la navegación y los datos de cuentas', () => {
@@ -115,6 +117,125 @@ describe('HeaderConsolidatedKpis', () => {
     fireEvent.click(expand);
     expect(screen.getByRole('button', { name: 'Reducir resumen de todas las cuentas' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('Total EUR')).toBeVisible();
+  });
+
+  it('separa ingresos cash y P&L y muestra gasto bruto, devoluciones y neto con su fórmula', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+      ...kpi,
+      gastosBrutos: 170, devoluciones: 20,
+      gastosBrutosDelta: { diff: -10 }, devolucionesDelta: { diff: 5 },
+      ingresosCashDelta: { diff: 40 }, ingresosPnlDelta: { diff: 10 },
+    }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const { container } = render(<HeaderConsolidatedKpis />);
+    await screen.findByText('1180,00€');
+    expect(container.querySelector('.header-consolidated-formula')?.textContent)
+      .toContain('Balance = Ingresos cash + P&L realizado − (Gasto bruto − Devoluciones)');
+    expect(container.querySelector('.header-consolidated-formula')?.textContent)
+      .toContain('1000,00€ + 180,00€ − (170,00€ − 20,00€) = 1030,00€');
+    const flows = container.querySelector('.header-consolidated-flows-grid')! as HTMLElement;
+    expect(within(flows).getByText('Ingresos ordinarios')).toBeInTheDocument();
+    expect(within(flows).getByText('1000,00€')).toBeInTheDocument();
+    expect(within(flows).getByText('P&L realizado')).toBeInTheDocument();
+    expect(within(flows).getByText('180,00€')).toBeInTheDocument();
+    expect(within(flows).getByText('Gasto bruto')).toBeInTheDocument();
+    expect(within(flows).getByText('170,00€')).toBeInTheDocument();
+    expect(within(flows).getByText('Devoluciones')).toBeInTheDocument();
+    expect(within(flows).getByText('20,00€')).toBeInTheDocument();
+    expect(within(flows).getAllByText('Anterior')).toHaveLength(4);
+    expect(within(flows).queryByText('Media')).not.toBeInTheDocument();
+    const gastos = screen.getByText('Gastos netos').closest('.header-consolidated-metric')! as HTMLElement;
+    expect(within(gastos).queryByText('Gasto bruto')).not.toBeInTheDocument();
+    expect(within(container.querySelectorAll('.header-consolidated-metrics')[0] as HTMLElement).getAllByText('Media')).toHaveLength(3);
+    expect(screen.queryByRole('table', { name: /Desglose/ })).not.toBeInTheDocument();
+  });
+
+  it('muestra el desglose por cuenta y moneda y la conciliación desplegable', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+      ...kpi,
+      desglose: [
+        {
+          accountId: 'cash-eur', name: 'Corriente', kind: 'CASH', currency: 'EUR', rate: 1,
+          ingresosCash: 1000, ingresosPnl: 0, gastosBrutos: 170, devoluciones: 20, gastos: 150,
+          balance: 850, balanceConvertido: 850,
+          conciliacion: { saldoInicial: 500, transferenciasEntrantes: 100, transferenciasSalientes: 50, otros: 0, saldoFinal: 1300 },
+        },
+        {
+          accountId: 'inv-usd', name: 'Cartera USD', kind: 'INVESTMENT', currency: 'USD', rate: 1.08,
+          ingresosCash: 0, ingresosPnl: 180, gastosBrutos: 0, devoluciones: 0, gastos: 0,
+          balance: 180, balanceConvertido: 194.4,
+          conciliacion: { saldoInicial: 1000, transferenciasEntrantes: 200, transferenciasSalientes: 100, otros: -20, saldoFinal: 1260 },
+        },
+      ],
+    }) });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<HeaderConsolidatedKpis />);
+    await screen.findByText('Desglose por cuenta y moneda');
+    expect(screen.getByText('Corriente')).toBeInTheDocument();
+    expect(screen.getByText('Cartera USD')).toBeInTheDocument();
+    expect(screen.getByText('1,0800')).toBeInTheDocument();
+    expect(screen.getByText('194,40€')).toBeInTheDocument();
+    expect(screen.queryByText('Conciliación de saldo')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ver conciliación de Corriente en EUR' }));
+    expect(screen.getByText(/Saldo inicial \+ Balance \+ Entradas − Salidas \+ Otros = Saldo final/)).toBeInTheDocument();
+    expect(screen.getByText('1300,00€')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ocultar conciliación de Corriente en EUR' }));
+    expect(screen.queryByText('1300,00€')).not.toBeInTheDocument();
+  });
+
+  it('expande la conciliación de EUR y USD de la misma cuenta con signos reales', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+      ...kpi,
+      desglose: [
+        {
+          accountId: 'mixta', name: 'Mixta', kind: 'CASH', currency: 'EUR', rate: 1,
+          ingresosCash: 0, ingresosPnl: 0, gastosBrutos: 100, devoluciones: 50, gastos: 50,
+          balance: -50, balanceConvertido: -50,
+          conciliacion: { saldoInicial: -200, transferenciasEntrantes: 100, transferenciasSalientes: 30, otros: -10, saldoFinal: -190 },
+        },
+        {
+          accountId: 'mixta', name: 'Mixta', kind: 'CASH', currency: 'USD', rate: 1.08,
+          ingresosCash: 0, ingresosPnl: 0, gastosBrutos: 0, devoluciones: 0, gastos: 0,
+          balance: 180, balanceConvertido: 194.4,
+          conciliacion: { saldoInicial: 1000, transferenciasEntrantes: 200, transferenciasSalientes: 100, otros: -20, saldoFinal: 1260 },
+        },
+      ],
+    }) });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<HeaderConsolidatedKpis />);
+    await screen.findByText('Desglose por cuenta y moneda');
+    const eurButton = screen.getByRole('button', { name: 'Ver conciliación de Mixta en EUR' });
+    const usdButton = screen.getByRole('button', { name: 'Ver conciliación de Mixta en USD' });
+    expect(eurButton).toHaveAttribute('aria-controls', 'conciliacion-mixta:EUR');
+    expect(usdButton).toHaveAttribute('aria-controls', 'conciliacion-mixta:USD');
+    fireEvent.click(eurButton);
+    expect(document.getElementById('conciliacion-mixta:EUR')).toBeInTheDocument();
+    expect(document.getElementById('conciliacion-mixta:EUR')?.textContent).toContain('− 200,00€');
+    expect(document.getElementById('conciliacion-mixta:EUR')?.textContent).toContain('− 50,00€');
+    expect(document.getElementById('conciliacion-mixta:EUR')?.textContent).toContain('− 190,00€');
+    expect(document.getElementById('conciliacion-mixta:EUR')?.textContent).not.toContain('+ 200,00€');
+    expect(document.getElementById('conciliacion-mixta:USD')).not.toBeInTheDocument();
+    fireEvent.click(usdButton);
+    expect(document.getElementById('conciliacion-mixta:USD')).toBeInTheDocument();
+    expect(document.getElementById('conciliacion-mixta:USD')?.textContent).toContain('+ 1000,00$');
+    expect(document.getElementById('conciliacion-mixta:USD')?.textContent).toContain('1260,00$');
+    fireEvent.click(screen.getByRole('button', { name: 'Ocultar conciliación de Mixta en EUR' }));
+    expect(document.getElementById('conciliacion-mixta:EUR')).not.toBeInTheDocument();
+    expect(document.getElementById('conciliacion-mixta:USD')).toBeInTheDocument();
+  });
+
+  it('pliega los tipos de movimiento y muestra sus ayudas', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => kpi }));
+    render(<HeaderConsolidatedKpis />);
+    await screen.findByText('1180,00€');
+    const toggle = screen.getByRole('button', { name: /Tipos de movimiento/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Nómina')).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Gasto bruto; aumenta el gasto neto y reduce el balance')).toBeInTheDocument();
+    expect(screen.getByText('Enlazada: neutra; salida sin enlace en CASH: cuenta como gasto')).toBeInTheDocument();
+    expect(screen.getByText('No computa en el consolidado; solo el P&L realizado de Inversión_r')).toBeInTheDocument();
   });
 
   it('muestra un guion si el consolidado no está disponible', async () => {
