@@ -89,8 +89,15 @@ def test_transfer_and_opening_protection_and_legacy_transfer_behavior(owner):
     assert add(client, cash, "Transferencia", "Salida histórica", 10, fecha="2030-03-06").status_code == 200
     historical = movements(client, cash)[-1]
     assert not historical["_linkedTransfer"]
+    before = repository.load(cash)[-1]
     assert edit(client, cash, historical, subconcepto="Referencia").status_code == 200
-    assert edit(client, cash, movements(client, cash)[-1], tipo="Gasto").status_code == 400
+    response = edit(client, cash, movements(client, cash)[-1], tipo="Gasto")
+    assert response.json() == {"ok": True, "saldo": 70}
+    reclassified = repository.load(cash)[-1]
+    assert (reclassified.type, reclassified.amount, reclassified.concept, reclassified.subconcept,
+            reclassified.occurred_at, reclassified.id, reclassified.transfer_link_id) == (
+        "Gasto", 10, "Salida histórica", "Referencia", before.occurred_at, before.id, None)
+    assert edit(client, cash, movements(client, cash)[-1], tipo="Transferencia").status_code == 400
     linked = next(row for row in movements(client, cash) if row["_linkedTransfer"])
     assert client.delete(f"/api/movimiento/{cash}/{linked['_idx']}", headers={"If-Match": linked["_etag"]}).status_code == 200
     assert not repository.load(other)

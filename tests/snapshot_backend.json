@@ -231,7 +231,15 @@
       "balanceDelta": {
         "diff": 4205.0
       },
+      "devoluciones": 85.0,
+      "devolucionesDelta": {
+        "diff": 85.0
+      },
       "gastos": 8545.0,
+      "gastosBrutos": 8630.0,
+      "gastosBrutosDelta": {
+        "diff": 8630.0
+      },
       "gastosDelta": {
         "diff": 8545.0
       },
@@ -246,7 +254,15 @@
       "balanceDelta": {
         "diff": 115.0
       },
+      "devoluciones": 0.0,
+      "devolucionesDelta": {
+        "diff": 0.0
+      },
       "gastos": 1135.0,
+      "gastosBrutos": 1135.0,
+      "gastosBrutosDelta": {
+        "diff": -115.0
+      },
       "gastosDelta": {
         "diff": -115.0
       },
@@ -261,7 +277,15 @@
       "balanceDelta": {
         "diff": -1045.0
       },
+      "devoluciones": 0.0,
+      "devolucionesDelta": {
+        "diff": 0.0
+      },
       "gastos": 1135.0,
+      "gastosBrutos": 1135.0,
+      "gastosBrutosDelta": {
+        "diff": -2555.0
+      },
       "gastosDelta": {
         "diff": -2555.0
       },
@@ -277,7 +301,15 @@
     "balanceDelta": {
       "diff": 880.0
     },
+    "devoluciones": 85.0,
+    "devolucionesDelta": {
+      "diff": 85.0
+    },
     "gastos": 3615.0,
+    "gastosBrutos": 3700.0,
+    "gastosBrutosDelta": {
+      "diff": 1155.0
+    },
     "gastosDelta": {
       "diff": 1070.0
     },

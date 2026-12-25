@@ -15,4 +15,4 @@ class GetAccountKPIsUseCase:
         account = self.repository.get_account(account_id)
         currency = resolve_currency(account.currency, currency)
         movements = in_currency(self.repository.load(account_id), currency)
-        return compute_kpis(movements, kpi_type, reference, custom_range)
+        return compute_kpis(movements, kpi_type, reference, custom_range, account.kind)

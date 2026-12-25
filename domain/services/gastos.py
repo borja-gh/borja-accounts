@@ -43,7 +43,7 @@ def compute_gasto_alert(movements: list[Movement], reference: datetime) -> Gasto
     cur = month_key(reference_local, 0)
     cur_total = _gasto_sum_for_month(movements, cur)
     previous_months = [month_key(reference_local, off) for off in (-1, -2, -3)]
-    active_months = {_fecha_str(m)[:7] for m in movements if m.type in ("Gasto", "Devolución")}
+    active_months = {_fecha_str(m)[:7] for m in movements if expense_amount(m) != 0}
     with_data = [_gasto_sum_for_month(movements, month) for month in previous_months if month in active_months]
     if not with_data:
         return None

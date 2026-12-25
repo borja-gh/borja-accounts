@@ -85,9 +85,13 @@ def test_top_ranking_includes_large_refunds_by_magnitude():
 def test_incoming_own_transfer_is_excluded_but_real_income_counts():
     transfer = movement("Ingreso", 500, 10)
     transfer.transfer_link_id = uuid4()
-    items = [transfer, movement("Transferencia", 200, 10), movement("Ingreso", 25, 10),
+    linked_out = movement("Transferencia", 700, 10)
+    linked_out.transfer_link_id = uuid4()
+    items = [transfer, linked_out, movement("Transferencia", 200, 10), movement("Ingreso", 25, 10),
              movement("Nómina", 1000, 10), movement("Devolución", 60, 10)]
-    assert net_flows(items, lambda m: True) == {"ingresos": 1025, "gastos": -60, "balance": 1085}
+    assert net_flows(items, lambda m: True) == {
+        "ingresos": 1025, "gastosBrutos": 200, "devoluciones": 60, "gastos": 140, "balance": 885,
+    }
 
 
 def test_negative_spending_increases_remaining_budget():

@@ -61,6 +61,36 @@ it('reclasifica un ingreso como devolución y vuelve a cargar los paneles sin ca
   expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ idx: 0, tipo: 'Devolución' });
 });
 
+it('ofrece reclasificar una Transferencia sin enlace como Gasto en CASH y mantiene la enlazada bloqueada', async () => {
+  const external: Movement = {
+    Fecha: '2026-05-04 12:37:49', Tipo: 'Transferencia', Concepto: 'Cuenta externa', Subconcepto: null,
+    Total: 42.5, Saldo: -42.5, _idx: 0, _etag: '"external:1"',
+  };
+  const linked: Movement = {
+    ...external, Concepto: 'A destino', _idx: 1, _etag: '"linked:1"', transferLinked: true,
+  };
+  const request = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ saldo: -42.5 }) });
+  vi.stubGlobal('fetch', request);
+  render(
+    <ToastProvider>
+      <MovimientosSection account="cash" kind="CASH" currency="EUR" data={[external, linked]} visiblePanels={[]} onDataChanged={vi.fn()} />
+    </ToastProvider>,
+  );
+  const externalRow = screen.getByText('Cuenta externa').closest('tr')!;
+  fireEvent.click(within(externalRow).getByRole('button', { name: 'Editar' }));
+  const dialog = () => within(screen.getByRole('heading', { name: 'Editar movimiento' }).parentElement!);
+  expect(within(dialog().getByLabelText('Tipo')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Transferencia', 'Gasto']);
+  fireEvent.change(dialog().getByLabelText('Tipo'), { target: { value: 'Gasto' } });
+  fireEvent.click(dialog().getByRole('button', { name: 'Guardar cambios' }));
+  await waitFor(() => expect(request).toHaveBeenCalledOnce());
+  expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ idx: 0, tipo: 'Gasto' });
+
+  const linkedRow = screen.getByText('A destino').closest('tr')!;
+  fireEvent.click(within(linkedRow).getByRole('button', { name: 'Editar' }));
+  expect(dialog().getByLabelText('Tipo')).toBeDisabled();
+  expect(within(dialog().getByLabelText('Tipo')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Transferencia']);
+});
+
 it('envía tipo y divisa con el índice global de la fila mixta y mantiene la pata enlazada bloqueada', async () => {
   const row: Movement = {
     Fecha: '2026-05-04 12:37:49', Tipo: 'Ingreso', Concepto: 'Coche', Subconcepto: 'Seguro',

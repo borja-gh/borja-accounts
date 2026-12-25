@@ -54,9 +54,12 @@ export function EditMovementModal({ row, account, kind, currency, reportCurrency
   if (idx == null || !row || row.Tipo === 'Saldo Inicial' || row.holdingManaged) return null;
 
   const transferLinked = row.transferLinked || row._linkedTransfer;
-  const allowedTypes = transferLinked || row.Tipo === 'Transferencia'
+  const unlinkedTransfer = row.Tipo === 'Transferencia' && !transferLinked;
+  const allowedTypes = transferLinked || (unlinkedTransfer && kind !== 'CASH')
     ? [row.Tipo]
-    : TIPOS_POR_KIND[kind].filter((type) => type !== 'Transferencia');
+    : unlinkedTransfer
+      ? [row.Tipo, 'Gasto']
+      : TIPOS_POR_KIND[kind].filter((type) => type !== 'Transferencia');
 
   const denomination = movementCurrency ?? currency;
   const suggestionsData = reportCurrency ? data.filter((m) => m.Moneda === movementCurrency) : data;

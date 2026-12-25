@@ -36,6 +36,8 @@ El ranking **Media/mes** divide entre los meses de calendario de la ventana, inc
 
 `test_consolidated_kpis.py` protege la media histórica del resumen de todas las cuentas: periodos naturales previos con huecos a cero, primer periodo parcial sin prorrateo, rangos personalizados de igual duración, exclusión del periodo mostrado y de bloques aún no terminados, conversión con un único FX por divisa, PnL realizado, devoluciones y transferencias excluidas de ingresos. Comprueba los deltas previos y el contrato HTTP ampliado, sin modificar el golden master.
 
+El snapshot de KPIs CASH incluye el desglose `gastosBrutos`, `gastosBrutosDelta`, `devoluciones` y `devolucionesDelta` (positivos), con `gastos = gastosBrutos − devoluciones`. `test_cash_flows_v03.py` protege ese desglose, el `desglose` consolidado por cuenta y divisa nativa con su `conciliacion` (incluidas aperturas contadas una sola vez, mes posterior vacío y salidas sin enlace en INVESTMENT como `transferenciasSalientes`), la neutralidad de las transferencias enlazadas, la exclusión de los gastos de inversión del gasto CASH, la reclasificación de una `Transferencia` sin enlace a `Gasto` conservando importe, fecha y saldo, y la propagación a rankings, evolución y presupuestos.
+
 ## Regenerar (solo tras un cambio de comportamiento intencional y revisado)
 
 ```bash

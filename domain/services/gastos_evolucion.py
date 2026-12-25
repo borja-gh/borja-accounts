@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 from domain.entities import Movement
 from domain.services.period_filter import months_between, parse_custom_range, shift_ym
-from domain.services.expenses import expense_amount
+from domain.services.expenses import expense_amount, is_external_outflow
 
 
 def compute_gastos_evolucion(
@@ -24,7 +24,7 @@ def compute_gastos_evolucion(
     totals = [0.0] * len(months)
     concepts = {}
     for movement in movements:
-        if movement.type not in ("Gasto", "Devolución") or movement.amount is None:
+        if (movement.type not in ("Gasto", "Devolución") and not is_external_outflow(movement)) or movement.amount is None:
             continue
         concept = concepts.setdefault(movement.concept, {
             "concepto": movement.concept, "gastos": [0.0] * len(months), "subconceptos": {},

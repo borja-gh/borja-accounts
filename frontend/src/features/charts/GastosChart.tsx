@@ -3,7 +3,7 @@ import type { Data, Layout } from 'plotly.js-dist-min';
 import type { GastosRankingEntry, GastosRankingSection, Movement } from '../../api/types';
 import { PlotlyChart } from '../../components/PlotlyChart';
 import { baseLayout } from './baseLayout';
-import { expenseAmount } from '../../domain/expenses';
+import { expenseAmount, isExternalOutflow } from '../../domain/expenses';
 
 function conceptColor(value: number, maxValue: number) {
   const intensity = Math.abs(value) / maxValue;
@@ -33,7 +33,7 @@ function previousMonth(value: string) {
 }
 
 function comparison(movements: Movement[], concept: string, selectedMonth: string, subconcept?: string | null) {
-  const conceptExpenses = movements.filter((movement) => (movement.Tipo === 'Gasto' || movement.Tipo === 'Devolución') && movement.Concepto === concept);
+  const conceptExpenses = movements.filter((movement) => (movement.Tipo === 'Gasto' || movement.Tipo === 'Devolución' || isExternalOutflow(movement)) && movement.Concepto === concept);
   const expenses = subconcept === undefined
     ? conceptExpenses
     : conceptExpenses.filter((movement) => movement.Subconcepto === subconcept);
@@ -65,7 +65,7 @@ function comparison(movements: Movement[], concept: string, selectedMonth: strin
 
 function monthlySubconcepts(movements: Movement[], concept: string, selectedMonth: string) {
   const subconcepts = [...new Set(movements
-    .filter((movement) => (movement.Tipo === 'Gasto' || movement.Tipo === 'Devolución') && movement.Concepto === concept)
+    .filter((movement) => (movement.Tipo === 'Gasto' || movement.Tipo === 'Devolución' || isExternalOutflow(movement)) && movement.Concepto === concept)
     .map((movement) => movement.Subconcepto))];
   return subconcepts.map((subconcepto) => {
     const metrics = comparison(movements, concept, selectedMonth, subconcepto);
@@ -81,7 +81,7 @@ function monthlySubconcepts(movements: Movement[], concept: string, selectedMont
 function dailyExpenses(movements: Movement[], concept: string) {
   const totals = new Map<string, number>();
   for (const movement of movements) {
-    if (!['Gasto', 'Devolución'].includes(movement.Tipo) || movement.Concepto !== concept) continue;
+    if (!(['Gasto', 'Devolución'].includes(movement.Tipo) || isExternalOutflow(movement)) || movement.Concepto !== concept) continue;
     const day = movement.Fecha.slice(0, 10);
     totals.set(day, (totals.get(day) ?? 0) + expenseAmount(movement));
   }

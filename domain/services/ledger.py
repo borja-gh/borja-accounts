@@ -76,6 +76,9 @@ class LedgerService:
     def validate_edit(self, kind: AccountKind, movements: list[Movement], original: Movement, edited: Movement) -> None:
         if edited.type != original.type and (
             original.transfer_link_id is not None or "Transferencia" in (original.type, edited.type)
+        ) and not (
+            kind == AccountKind.CASH and original.type == "Transferencia"
+            and original.transfer_link_id is None and edited.type == "Gasto"
         ):
             raise InvalidTransferError("Las transferencias no se pueden reclasificar")
 

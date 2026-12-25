@@ -200,7 +200,7 @@ Cuatro tarjetas. El **PeriodSelector** (esquina del hero: **Mes** / **Trimestre*
 
 - **Saldo actual** — último balance del ledger (siempre el saldo real, **sin filtrar** por período)
 - **Ingresos** — `Nómina` + `Ingreso` en el período, **excluyendo** transferencias entrantes (el `Ingreso` lleva `transfer_link_id`). Un ingreso «Desde el trabajo» cuenta como ingreso.
-- **Gastos** — `Gasto` − `Devolución` en el período, conservando valores negativos
+- **Gastos** — `Gasto` − `Devolución` en el período, conservando valores negativos. El desglose añade `gastosBrutos` (positiva) y `devoluciones` (positiva): `gastos = gastosBrutos − devoluciones`. Una `Transferencia` sin enlace en CASH entra en `gastosBrutos` como salida externa; las patas enlazadas son neutras y no se restan de nuevo en la conciliación.
 - **Balance** — ingresos − gastos (ambos ya netos). No es el cambio bruto de saldo: transferencias, apuestas e inversiones no pesan aquí, para que los tres KPIs de flujo cuadren entre sí
 
 (`domain/services/kpi.py`, `net_flows`.)
@@ -287,7 +287,7 @@ KPIs de resumen (lifetime, no afectados por el rango) y dos tablas: posiciones a
 
 #### Tabla de movimientos y buscador
 
-Por defecto se muestran los **últimos 20 movimientos** de la divisa seleccionada. **Editar** conserva los campos omitidos, incluida la precisión de la fecha y del importe. Permite reclasificar un movimiento ordinario y, en una cuenta mixta, reasignar su divisa conservando el número introducido. Los movimientos de lotes se editan desde su cartera. El saldo inicial y las filas sintéticas quedan protegidos.
+Por defecto se muestran los **últimos 20 movimientos** de la divisa seleccionada. **Editar** conserva los campos omitidos, incluida la precisión de la fecha y del importe. Permite reclasificar un movimiento ordinario y, en una cuenta mixta, reasignar su divisa conservando el número introducido. En CASH, una `Transferencia` sin enlace puede reclasificarse a `Gasto` conservando importe, saldo, fecha y divisa salvo edición expresa; las patas enlazadas quedan protegidas. Los movimientos de lotes se editan desde su cartera. El saldo inicial y las filas sintéticas quedan protegidos.
 
 El alta admite salidas independientes de tipo `Transferencia`, que conservan el tipo al editarse. Las patas enlazadas mantienen tipo, concepto, divisa e importe y sincronizan fecha y detalle, incluso si una pata histórica tiene importe cero. Una transferencia nueva entre divisas exige un importe de destino positivo tras el redondeo a céntimos. Borrar una pata enlazada elimina también su contraparte.
 
@@ -297,7 +297,7 @@ Clic en un concepto de la tabla filtra por ese concepto.
 
 #### Total por tipo y concepto
 
-Suma un tipo y concepto de la divisa activa con **Todos**, incluidos los movimientos sin subconcepto. Si hay subconceptos, se puede seleccionar uno o **Sin subconcepto** cuando existan movimientos sin ese dato. Cambiar de tipo o concepto restablece el detalle a **Todos** y conserva el intervalo. El intervalo inicial va de **Siempre** hasta **Hoy** y ambos extremos son inclusivos e independientes. Para `Gasto` se suma el neto con signo (`Gasto` − `Devolución`).
+Suma un tipo y concepto de la divisa activa con **Todos**, incluidos los movimientos sin subconcepto. Si hay subconceptos, se puede seleccionar uno o **Sin subconcepto** cuando existan movimientos sin ese dato. Cambiar de tipo o concepto restablece el detalle a **Todos** y conserva el intervalo. El intervalo inicial va de **Siempre** hasta **Hoy** y ambos extremos son inclusivos e independientes. Para `Gasto` se suma el neto con signo (`Gasto` − `Devolución`), incluyendo las salidas externas sin enlace en CASH.
 
 #### Formulario: Añadir movimiento
 
@@ -429,8 +429,8 @@ La API local se compone en `app/main.py` y traduce excepciones de dominio a JSON
 | PUT | `/api/accounts/{cuenta}` | Cambia el `theme` o convierte a mixta con `{"currency":"MIXED"}` |
 | DELETE | `/api/accounts/{cuenta}` | Borra la cuenta y su histórico |
 | GET | `/api/data/{cuenta}` | Histórico completo con `Moneda` en mixtas y `_idx` global a la cuenta (`null` en sintéticas). `include_identity=true` incluye `_etag` y `_linkedTransfer`, marca las patas enlazadas con `transferLinked` y las filas de lotes con `holdingManaged` |
-| GET | `/api/accounts/{cuenta}/kpis` | KPIs CASH (saldo, ingresos, gastos, balance + deltas). `period=mes\|trimestre\|año\|custom` |
-| GET | `/api/kpis/consolidated` | KPIs entre cuentas en `currency=EUR\|USD`: ingresos = Nómina/Ingreso sin transferencia de cash + PnL realizado de inversión; gastos = Gasto − Devolución solo de cash; balance = ingresos − gastos. `period=mes\|trimestre\|año\|custom` con periodos naturales (trimestre = ene–mar, abr–jun, jul–sep, oct–dic) y `range=YYYY-MM:YYYY-MM`. Convierte cada divisa con un único tipo de cambio al contado. Conserva los deltas frente al anterior y añade `historicalAverage` (o `null` sin histórico), con `periods`, `fromYm`, `toYm` inclusivos, medias `ingresos`, `gastos`, `balance` y sus respectivos deltas `{diff}` calculados como valor del periodo mostrado menos media |
+| GET | `/api/accounts/{cuenta}/kpis` | KPIs CASH (saldo, ingresos, gastos, balance + deltas, más `gastosBrutos`, `gastosBrutosDelta`, `devoluciones` y `devolucionesDelta` positivos). `period=mes\|trimestre\|año\|custom` |
+| GET | `/api/kpis/consolidated` | KPIs entre cuentas en `currency=EUR\|USD`: ingresos = Nómina/Ingreso sin transferencia de cash + PnL realizado de inversión; gastos = Gasto − Devolución solo de cash (las salidas externas sin enlace de CASH entran en `gastosBrutos`); balance = ingresos − gastos. `period=mes\|trimestre\|año\|custom` con periodos naturales (trimestre = ene–mar, abr–jun, jul–sep, oct–dic) y `range=YYYY-MM:YYYY-MM`. Convierte cada divisa con un único tipo de cambio al contado. Conserva los deltas frente al anterior y añade `historicalAverage` (o `null` sin histórico), con `periods`, `fromYm`, `toYm` inclusivos, medias `ingresos`, `gastos`, `balance` y sus respectivos deltas `{diff}` calculados como valor del periodo mostrado menos media. Añade `ingresosCashDelta`, `ingresosPnlDelta`, `gastosBrutos`, `gastosBrutosDelta`, `devoluciones` y `devolucionesDelta`, y `desglose`: una fila por cuenta y divisa nativa con `rate`, `balanceConvertido` y `conciliacion` (`saldoInicial + balance + transferenciasEntrantes − transferenciasSalientes + otros = saldoFinal`; en CASH las salidas sin enlace no se repiten en salientes, en INVESTMENT sí, y `otros` recoge aperturas, apuestas, ingresos/gastos de inversión y efectos no cubiertos por el resto) |
 | GET | `/api/fx` | Tipo de cambio al contado `base`→`quote` (EUR/USD, yfinance). El usuario confirma |
 | GET | `/api/accounts/{cuenta}/investment-kpis` | KPIs INVESTMENT (saldo, **saldoPreventa**, **caja**, aportado, en carteras, PnL + deltas) |
 | GET | `/api/accounts/{cuenta}/saldo-evolucion` | Serie temporal de saldo |

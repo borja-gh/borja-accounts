@@ -285,7 +285,11 @@ def get_consolidated_kpis(period: str = "mes", range: str | None = None, currenc
         "currency": result.currency,
         "ingresos": result.ingresos, "ingresosCash": result.ingresos_cash, "ingresosPnl": result.ingresos_pnl,
         "ingresosDelta": {"diff": result.ingresos_delta},
+        "ingresosCashDelta": {"diff": result.ingresos_cash_delta},
+        "ingresosPnlDelta": {"diff": result.ingresos_pnl_delta},
         "gastos": result.gastos, "gastosDelta": {"diff": result.gastos_delta},
+        "gastosBrutos": result.gastos_brutos, "gastosBrutosDelta": {"diff": result.gastos_brutos_delta},
+        "devoluciones": result.devoluciones, "devolucionesDelta": {"diff": result.devoluciones_delta},
         "balance": result.balance, "balanceDelta": {"diff": result.balance_delta},
         "historicalAverage": {
             "periods": average.periods, "fromYm": average.from_ym, "toYm": average.to_ym,
@@ -293,6 +297,20 @@ def get_consolidated_kpis(period: str = "mes", range: str | None = None, currenc
             "ingresosDelta": {"diff": average.ingresos_delta},
             "gastosDelta": {"diff": average.gastos_delta}, "balanceDelta": {"diff": average.balance_delta},
         } if average else None,
+        "desglose": [
+            {
+                "accountId": row.account_id, "name": row.name, "kind": row.kind.value, "currency": row.currency,
+                "rate": row.rate, "ingresosCash": row.ingresos_cash, "ingresosPnl": row.ingresos_pnl,
+                "gastosBrutos": row.gastos_brutos, "devoluciones": row.devoluciones, "gastos": row.gastos,
+                "balance": row.balance, "balanceConvertido": row.balance_convertido,
+                "conciliacion": {
+                    "saldoInicial": row.conciliacion.saldo_inicial,
+                    "transferenciasEntrantes": row.conciliacion.transferencias_entrantes,
+                    "transferenciasSalientes": row.conciliacion.transferencias_salientes,
+                    "otros": row.conciliacion.otros, "saldoFinal": row.conciliacion.saldo_final,
+                },
+            } for row in result.desglose
+        ],
     }
 
 
@@ -307,6 +325,8 @@ def get_account_kpis(cuenta: str, period: str = "mes", year: str | None = None, 
         "saldo": kpi.saldo,
         "ingresos": kpi.ingresos, "ingresosDelta": {"diff": kpi.ingresos_delta.diff},
         "gastos": kpi.gastos, "gastosDelta": {"diff": kpi.gastos_delta.diff},
+        "gastosBrutos": kpi.gastos_brutos, "gastosBrutosDelta": {"diff": kpi.gastos_brutos_delta.diff},
+        "devoluciones": kpi.devoluciones, "devolucionesDelta": {"diff": kpi.devoluciones_delta.diff},
         "balance": kpi.balance, "balanceDelta": {"diff": kpi.balance_delta.diff},
     }
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AccountId, AccountKind, Movement } from '../../api/types';
-import { expenseAmount } from '../../domain/expenses';
+import { expenseAmount, isExternalOutflow } from '../../domain/expenses';
 import { TIPOS_POR_KIND, displayTipo } from '../../domain/tipos';
 import { money } from '../../lib/format';
 import { ConceptAutocomplete } from './ConceptAutocomplete';
@@ -44,8 +44,9 @@ export function MovementTotalPanel({ account, kind, currency, data }: Props) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState(localToday);
   const typeRows = useMemo(() => data.filter((row) =>
-    row.Tipo === type || (type === 'Gasto' && row.Tipo === 'Devolución'),
-  ), [data, type]);
+    row.Tipo === type || (type === 'Gasto' && kind === 'CASH'
+      && (row.Tipo === 'Devolución' || isExternalOutflow(row))),
+  ), [data, kind, type]);
   const conceptRows = useMemo(() => typeRows.filter((row) => row.Concepto === concept.trim()), [typeRows, concept]);
   const subconcepts = [...new Set(conceptRows.map((row) => row.Subconcepto || null))];
   const showSubconcepts = subconcepts.some((item) => item !== null);
@@ -63,7 +64,7 @@ export function MovementTotalPanel({ account, kind, currency, data }: Props) {
     .filter((row) => detail === undefined || (row.Subconcepto || null) === detail)
     .filter((row) => !from || row.Fecha.slice(0, 10) >= from)
     .filter((row) => !to || row.Fecha.slice(0, 10) <= to)
-    .reduce((sum, row) => sum + (type === 'Gasto' ? expenseAmount(row) : row.Total), 0);
+    .reduce((sum, row) => sum + (type === 'Gasto' ? expenseAmount(row, kind) : row.Total), 0);
 
   const action = ACTION_BY_TYPE[type] ?? displayTipo(type).toLocaleLowerCase('es');
   const hasResult = Boolean(type && concept.trim());
