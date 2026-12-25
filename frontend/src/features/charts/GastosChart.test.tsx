@@ -28,7 +28,12 @@ describe('GastosChart', () => {
       'Gasto grande', 'Gasto pequeño', 'Compensado', 'Devolución parcial', 'Devolución dominante',
     ]);
     expect(entries[0].concepto).toBe('Devolución dominante');
-    expect(screen.getByText('Escala de raíz cuadrada')).toBeInTheDocument();
+    const scaleHint = screen.getByText('Escala de raíz cuadrada');
+    expect(scaleHint).toBeInTheDocument();
+    expect(scaleHint.tagName).toBe('BUTTON');
+    expect(scaleHint).toHaveAttribute('aria-describedby', 'gastos-scale-explanation');
+    expect(scaleHint).toHaveAttribute('data-tooltip');
+    expect(screen.getByText(/un importe cuatro veces mayor dibuja el doble de longitud/)).toBeInTheDocument();
     const bars = rows.map((row) => row.querySelector<HTMLElement>('.gastos-ranking-track span')!);
     expect(bars[0]).toHaveStyle({ left: '50%', width: '25%' });
     expect(bars[1]).toHaveStyle({ left: '50%' });

@@ -244,7 +244,17 @@ export function GastosChart({
 
   return (
     <div className={`gastos-ranking ${showMonthlyMetrics ? 'is-average' : 'is-total'}`}>
-      <p className="gastos-ranking-scale">Escala de raíz cuadrada</p>
+      <button
+        type="button"
+        className="gastos-ranking-scale"
+        aria-describedby="gastos-scale-explanation"
+        data-tooltip="La longitud de la barra es proporcional a la raíz cuadrada del importe: un importe cuatro veces mayor dibuja el doble de longitud, no cuatro veces más."
+      >
+        Escala de raíz cuadrada
+      </button>
+      <p id="gastos-scale-explanation" className="sr-only">
+        La longitud de la barra es proporcional a la raíz cuadrada del importe: un importe cuatro veces mayor dibuja el doble de longitud, no cuatro veces más.
+      </p>
       <div
         className={`gastos-ranking-head ${showMonthlyMetrics ? 'is-average' : showMonthComparison ? 'is-current-month' : 'is-total'}`}
         aria-hidden="true"

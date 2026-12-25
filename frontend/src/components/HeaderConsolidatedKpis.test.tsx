@@ -117,6 +117,69 @@ describe('HeaderConsolidatedKpis', () => {
     expect(screen.getByText('Total EUR')).toBeVisible();
   });
 
+  it('separa ingresos cash y P&L y muestra gasto bruto, devoluciones y neto con su fórmula', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+      ...kpi,
+      gastosBrutos: 170, devoluciones: 20,
+      gastosBrutosDelta: { diff: -10 }, devolucionesDelta: { diff: 5 },
+      ingresosCashDelta: { diff: 40 }, ingresosPnlDelta: { diff: 10 },
+    }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const { container } = render(<HeaderConsolidatedKpis />);
+    await screen.findByText('1180,00€');
+    expect(container.querySelector('.header-consolidated-formula')?.textContent)
+      .toContain('Balance = Ingresos cash + P&L realizado − (Gasto bruto − Devoluciones)');
+    expect(container.querySelector('.header-consolidated-formula')?.textContent)
+      .toContain('1000,00€ + 180,00€ − (170,00€ − 20,00€) = 1030,00€');
+    const ingresos = screen.getByText('Ingresos').closest('.header-consolidated-metric')! as HTMLElement;
+    expect(within(ingresos).getByText('Ingresos cash')).toBeInTheDocument();
+    expect(within(ingresos).getByText('1000,00€')).toBeInTheDocument();
+    expect(within(ingresos).getByText('P&L realizado')).toBeInTheDocument();
+    expect(within(ingresos).getByText('180,00€')).toBeInTheDocument();
+    const gastos = screen.getByText('Gastos').closest('.header-consolidated-metric')! as HTMLElement;
+    expect(within(gastos).getByText('Gasto bruto')).toBeInTheDocument();
+    expect(within(gastos).getAllByText('170,00€')).toHaveLength(2);
+    expect(within(gastos).getByText('Devoluciones')).toBeInTheDocument();
+    expect(within(gastos).getByText('20,00€')).toBeInTheDocument();
+    expect(gastos.textContent).toContain('170,00€ − 20,00€ = Gasto neto 150,00€');
+    expect(screen.getAllByText('Anterior')).toHaveLength(3);
+    expect(screen.getAllByText('Media')).toHaveLength(3);
+    expect(screen.queryByRole('table', { name: /Desglose/ })).not.toBeInTheDocument();
+  });
+
+  it('muestra el desglose por cuenta y moneda y la conciliación desplegable', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+      ...kpi,
+      desglose: [
+        {
+          accountId: 'cash-eur', name: 'Corriente', kind: 'CASH', currency: 'EUR', rate: 1,
+          ingresosCash: 1000, ingresosPnl: 0, gastosBrutos: 170, devoluciones: 20, gastos: 150,
+          balance: 850, balanceConvertido: 850,
+          conciliacion: { saldoInicial: 500, transferenciasEntrantes: 100, transferenciasSalientes: 50, otros: 0, saldoFinal: 1300 },
+        },
+        {
+          accountId: 'inv-usd', name: 'Cartera USD', kind: 'INVESTMENT', currency: 'USD', rate: 1.08,
+          ingresosCash: 0, ingresosPnl: 180, gastosBrutos: 0, devoluciones: 0, gastos: 0,
+          balance: 180, balanceConvertido: 194.4,
+          conciliacion: { saldoInicial: 1000, transferenciasEntrantes: 200, transferenciasSalientes: 100, otros: -20, saldoFinal: 1260 },
+        },
+      ],
+    }) });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<HeaderConsolidatedKpis />);
+    await screen.findByText('Desglose por cuenta y moneda');
+    expect(screen.getByText('Corriente')).toBeInTheDocument();
+    expect(screen.getByText('Cartera USD')).toBeInTheDocument();
+    expect(screen.getByText('1,0800')).toBeInTheDocument();
+    expect(screen.getByText('194,40€')).toBeInTheDocument();
+    expect(screen.queryByText('Conciliación de saldo')).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Ver conciliación' })[0]);
+    expect(screen.getByText(/Saldo inicial \+ Balance \+ Entradas − Salidas \+ Otros = Saldo final/)).toBeInTheDocument();
+    expect(screen.getByText('1300,00€')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Ocultar conciliación' })[0]);
+    expect(screen.queryByText('1300,00€')).not.toBeInTheDocument();
+  });
+
   it('muestra un guion si el consolidado no está disponible', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, json: async () => ({ error: 'sin tipo de cambio' }) }));
 
