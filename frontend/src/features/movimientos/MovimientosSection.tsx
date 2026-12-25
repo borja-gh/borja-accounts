@@ -116,7 +116,7 @@ export function MovimientosSection({ account, kind, currency, data, allData, rep
               <div className="section-head">
                 <span className="section-title">Añadir movimiento</span>
               </div>
-              <AddMovementForm ref={formRef} account={account} kind={kind} currency={currency} reportCurrency={reportCurrency} data={data} onSaved={afterMutation} />
+              <AddMovementForm ref={formRef} account={account} kind={kind} currency={currency} reportCurrency={reportCurrency} data={data} allData={allData} onSaved={afterMutation} />
             </div>
           )}
           {canShowMovementTotal && (

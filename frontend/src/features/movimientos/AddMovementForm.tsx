@@ -22,11 +22,12 @@ interface Props {
   currency: string;
   reportCurrency?: Currency;
   data: Movement[];
+  allData?: Movement[];
   onSaved: () => void;
 }
 
 export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function AddMovementForm(
-  { account, kind, currency, reportCurrency, data, onSaved },
+  { account, kind, currency, reportCurrency, data, allData, onSaved },
   ref,
 ) {
   const tipos = TIPOS_POR_KIND[kind];
@@ -60,7 +61,7 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
         setTipo(row.Tipo);
         setConcepto(row.Concepto);
         setSubconcepto(row.Subconcepto ?? '');
-        setTotal(Number(row.Total).toFixed(2));
+        setTotal(String(row.Total));
         setFormCurrency(row.Moneda ?? reportCurrency);
         setFecha(localISODateTime());
         conceptoRef.current?.focus();
@@ -107,14 +108,19 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
     }
   }
 
+  function suggestionData(): Movement[] {
+    if (!reportCurrency) return data;
+    return (allData ?? data).filter((row) => row.Moneda === (formCurrency ?? reportCurrency));
+  }
+
   function conceptSuggestions(query: string) {
-    return rankConcepts(candidatesForTipo(data, tipo, null), query);
+    return rankConcepts(candidatesForTipo(suggestionData(), tipo, null), query);
   }
 
   function subconceptSuggestions(query: string) {
-    const ranked = rankConcepts(candidatesForSubconcept(data, trimmedConcepto, null, tipo), query);
+    const ranked = rankConcepts(candidatesForSubconcept(suggestionData(), trimmedConcepto, null, tipo), query);
     if (tipo === 'Apuestas' && !query.trim()) {
-      const next = suggestNextApuestaSubconcept(data, trimmedConcepto);
+      const next = suggestNextApuestaSubconcept(suggestionData(), trimmedConcepto);
       if (next && !ranked.some((r) => r.concepto === next.concepto)) return [next, ...ranked];
     }
     return ranked;
@@ -161,6 +167,16 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
           placeholder="Busca un subconcepto…"
         />
       </div>
+      {reportCurrency && (
+        <div className="fg">
+          <label htmlFor="add-movement-currency">Divisa</label>
+          <select id="add-movement-currency" value={formCurrency ?? reportCurrency}
+            onChange={(e) => setFormCurrency(e.target.value as Currency)}>
+            <option value="EUR">EUR</option>
+            <option value="USD">USD</option>
+          </select>
+        </div>
+      )}
       <div className="fg full">
         <label>Total ({formCurrency ?? currency})</label>
         <input type="text" inputMode="decimal" placeholder="0.00" value={total} onChange={(e) => setTotal(e.target.value)} />

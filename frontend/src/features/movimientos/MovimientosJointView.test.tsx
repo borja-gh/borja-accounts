@@ -17,6 +17,10 @@ const usdRow: Movement = {
   Fecha: '2026-05-05 12:00:00', Tipo: 'Ingreso', Concepto: 'Dividendo', Subconcepto: null,
   Total: 30, Saldo: 130, Moneda: 'USD', _idx: 3, _etag: '"usd:1"',
 };
+const usdPreciseRow: Movement = {
+  Fecha: '2026-05-09 12:00:00', Tipo: 'Gasto', Concepto: 'Preciso USD', Subconcepto: null,
+  Total: 18.451, Saldo: 121.55, Moneda: 'USD', _idx: 9, _etag: '"precise:1"',
+};
 const linkedRow: Movement = {
   ...usdRow, Fecha: '2026-05-06 12:00:00', Concepto: 'Transferencia entrante',
   Total: 10, Saldo: 140, _idx: 5, _etag: '"linked:1"', transferLinked: true,
@@ -37,7 +41,7 @@ function renderJoint(fetchMock?: ReturnType<typeof vi.fn>) {
     <ToastProvider>
       <MovimientosSection
         account="mixed" kind="CASH" currency="EUR" reportCurrency="EUR"
-        data={[eurRow]} allData={[eurRow, usdRow, linkedRow, holdingRow, syntheticRow]}
+        data={[eurRow]} allData={[eurRow, usdRow, linkedRow, holdingRow, syntheticRow, usdPreciseRow]}
         visiblePanels={['add_movement']} onDataChanged={vi.fn()}
       />
     </ToastProvider>,
@@ -52,7 +56,7 @@ describe('vista conjunta de cuentas mixtas', () => {
     const header = screen.getAllByRole('columnheader').map((th) => th.textContent);
     expect(header).toEqual(['Fecha', 'Tipo', 'Concepto', 'Subconcepto', 'Divisa', 'Importe', 'Saldo', '']);
     const rowTexts = screen.getAllByRole('row').slice(1).map((row) => row.textContent ?? '');
-    expect(rowTexts[0]).toContain('Cartera');
+    expect(rowTexts.some((text) => text.includes('Cartera'))).toBe(true);
     const eurCell = within(screen.getByText('Supermercado').closest('tr')!).getAllByText('EUR');
     expect(eurCell).toHaveLength(1);
     const usdCell = within(screen.getByText('Dividendo').closest('tr')!).getAllByText('USD');
@@ -118,6 +122,18 @@ describe('vista conjunta de cuentas mixtas', () => {
     await waitFor(() => expect(request).toHaveBeenCalledOnce());
     const body = JSON.parse(request.mock.calls[0][1].body);
     expect(body).toEqual(expect.objectContaining({ tipo: 'Ingreso', concepto: 'Dividendo', currency: 'USD' }));
+  });
+
+  it('duplica conservando la precisión del importe y la moneda de origen', async () => {
+    const request = renderJoint();
+    fireEvent.click(within(screen.getByText('Preciso USD').closest('tr')!).getByRole('button', { name: 'Duplicar' }));
+    await screen.findByDisplayValue('18.451');
+    expect(screen.getByText(/Total \(USD\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(request).toHaveBeenCalledOnce());
+    expect(JSON.parse(request.mock.calls[0][1].body)).toEqual(expect.objectContaining({
+      tipo: 'Gasto', concepto: 'Preciso USD', total: 18.451, currency: 'USD',
+    }));
   });
 
   it('protege filas enlazadas, gestionadas por holdings y sintéticas', () => {

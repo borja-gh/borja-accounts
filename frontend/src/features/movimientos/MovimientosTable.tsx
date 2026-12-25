@@ -45,7 +45,7 @@ export function MovimientosTable({ rows, currency, showCurrency = false, onFilte
         </tr>
       </thead>
       <tbody>
-        {rows.map((r) => {
+        {rows.map((r, rowIndex) => {
           const denomination = r.Moneda ?? currency;
           const symbol = CURRENCY_SUFFIX[denomination] ?? denomination;
           const canAct = r.Tipo !== 'Saldo Inicial' && r._idx != null;
@@ -54,7 +54,7 @@ export function MovimientosTable({ rows, currency, showCurrency = false, onFilte
           const isNeutral = r.Tipo === 'Inversión';
           const isNeg = !isNeutral && TIPOS_NEGATIVOS.has(r.Tipo);
           return (
-            <tr key={r._idx ?? `${r.Fecha}-${r.Concepto}`}>
+            <tr key={r._idx ?? `synthetic-${rowIndex}-${r.Fecha}-${r.Concepto}-${r.Moneda ?? ''}-${r.Total}`}>
               <td className="nowrap date-cell">
                 {fdt(r.Fecha)}
               </td>
