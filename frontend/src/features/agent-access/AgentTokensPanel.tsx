@@ -9,8 +9,19 @@ const labels: Record<Permission, string> = {
   'movements:read': 'Leer movimientos',
   'movements:create': 'Añadir movimientos',
   'movements:update': 'Editar movimientos',
+  'movements:delete': 'Borrar movimientos',
   'balances:read': 'Consultar saldo',
   'expenses:read': 'Consultar gastos',
+  'budgets:read': 'Leer presupuestos',
+  'budgets:write': 'Editar presupuestos',
+  'budgets:delete': 'Borrar presupuestos',
+  'transfers:read': 'Leer transferencias',
+  'transfers:write': 'Gestionar transferencias',
+  'holdings:read': 'Leer carteras y lotes',
+  'holdings:write': 'Gestionar carteras y lotes',
+  'kpis:read': 'Consultar KPIs',
+  'consolidated:read': 'Consultar consolidado',
+  'monthly:read': 'Leer informe mensual',
 };
 
 interface Props {

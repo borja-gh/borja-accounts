@@ -256,7 +256,7 @@ def test_investment_balance_kind_rules_and_no_synthetic_writes(api):
     assert (sale["amount"], sale["editable"]) == (481.77, False)
     assert "saleCommission" not in sale
     assert client.patch(base + "/movements/" + sale["id"], json={"amount": 2}).status_code == 409
-    assert client.get(base + "/portfolio-holdings/closed").status_code == 404
+    assert client.get(base + "/holdings/closed").status_code == 200
 
 
 def test_finite_input_cannot_overflow_ledger(api):
@@ -305,7 +305,7 @@ def test_initial_linked_and_synthetic_protection(api):
             assert row["concept"] is None and row["subconcept"] is None
             assert "Hidden" not in json.dumps(row)
     assert client.patch("/api/v1/accounts/cash/movements/" + str(uuid4()), json={"amount": 2}).status_code == 404
-    assert client.delete("/api/v1/accounts/cash/movements/" + str(uuid4())).status_code == 405
+    assert client.delete("/api/v1/accounts/cash/movements/" + str(uuid4())).status_code == 404
 
 
 def test_revocation_expiry_and_slug_recreation(api):
@@ -540,7 +540,7 @@ assert all('/agent-tokens' not in path and '/assistant' not in path for path in 
 catalog = schema['paths']['/accounts/{account_id}/concepts']['get']
 assert catalog['operationId'] == 'listMovementConcepts'
 assert catalog['security'] == [{'AgentBearer': []}]
-assert len({operation['operationId'] for path in schema['paths'].values() for operation in path.values()}) == 8
+assert len({operation['operationId'] for path in schema['paths'].values() for operation in path.values()}) == 32
 """
     result = subprocess.run([sys.executable, "-c", code], env={**os.environ, "BORJA_ACCOUNTS_DB": str(tmp_path / "server.db")},
                             capture_output=True, text=True)

@@ -1,5 +1,47 @@
-from .agent_schema import AGENT_SCHEMA, MOVEMENT_VERSION_UPDATE_TRIGGER
+from .agent_schema import (
+    AGENT_AUDIT_SCHEMA, AGENT_GRANTS_SCHEMA, AGENT_SCHEMA, MOVEMENT_VERSION_UPDATE_TRIGGER,
+)
 from .expense_exports import EXPENSE_EXPORT_SCHEMA, migrate_expense_exports
+
+
+def _table_sql(conn, name):
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone()
+    return row[0] if row else ""
+
+
+def _migrate_agent_grants(conn):
+    # El CHECK de bases creadas antes de v0.4.0 no admite los permisos nuevos.
+    if "consolidated:read" in _table_sql(conn, "agent_grants"):
+        return
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.execute("ALTER TABLE agent_grants RENAME TO agent_grants_legacy")
+        conn.executescript(AGENT_GRANTS_SCHEMA)
+        conn.execute(
+            "INSERT INTO agent_grants (token_id, account_id, permission) "
+            "SELECT token_id, account_id, permission FROM agent_grants_legacy"
+        )
+        conn.execute("DROP TABLE agent_grants_legacy")
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _migrate_agent_audit(conn):
+    if "resource_type" in _table_sql(conn, "agent_audit"):
+        return
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.execute("ALTER TABLE agent_audit RENAME TO agent_audit_legacy")
+        conn.executescript(AGENT_AUDIT_SCHEMA)
+        conn.execute(
+            "INSERT INTO agent_audit (id, token_id, account_id, resource_type, resource_id, movement_id, "
+            "operation, occurred_at, changed_fields_json) "
+            "SELECT id, token_id, account_id, 'movement', movement_id, movement_id, operation, "
+            "occurred_at, changed_fields_json FROM agent_audit_legacy"
+        )
+        conn.execute("DROP TABLE agent_audit_legacy")
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
 
 CASH_BUDGETS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS cash_budgets (
@@ -133,5 +175,7 @@ def ensure_schema(conn):
         )
         conn.execute("DROP TABLE cash_budgets_legacy")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_cash_budgets_account ON cash_budgets(account_id)")
+    _migrate_agent_grants(conn)
+    _migrate_agent_audit(conn)
     migrate_expense_exports(conn)
     conn.commit()

@@ -20,7 +20,8 @@ class GetConsolidatedKPIsUseCase:
         self.repository = repository
         self.market_data = market_data
 
-    def execute(self, currency: str, kpi_type: str, reference: datetime, custom_range: str | None = None):
+    def execute(self, currency: str, kpi_type: str, reference: datetime, custom_range: str | None = None,
+                account_ids=None):
         target = (currency or "").upper()
         if target not in CURRENCIES:
             raise InvalidAmountError("Solo se consolida en EUR o USD")
@@ -29,7 +30,9 @@ class GetConsolidatedKPIsUseCase:
         curr_in, prev_in = period_predicates(kpi_type, reference_local, custom_range)
         bounds = period_bounds(kpi_type, reference_local, custom_range)
         with self.repository.transaction(write=False):
-            accounts = [(account, list(self.repository.load(account.id))) for account in self.repository.list_accounts()]
+            accounts = [(account, list(self.repository.load(account.id)))
+                        for account in self.repository.list_accounts()
+                        if account_ids is None or account.id in account_ids]
         first_ym = min((m.occurred_at.strftime("%Y-%m") for _, movements in accounts for m in movements), default=None)
         window = historical_window(kpi_type, reference_local, first_ym, custom_range)
         rates: dict[str, float] = {}

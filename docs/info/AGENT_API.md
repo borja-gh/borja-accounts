@@ -30,13 +30,29 @@ clave foránea; recrear el mismo slug no recupera acceso. La revocación y
 caducidad se validan en cada petición, dentro de la misma transacción que
 la operación.
 
+Los permisos de v0.4.0 son opt-in: emitir un token nuevo no concede nada
+por defecto y ningún token emitido antes conserva más permisos de los que
+se le dieron. Los nuevos permisos amplían el catálogo; no hay migración
+de grants.
+
 | Permiso | Superficie |
 | --- | --- |
 | `movements:read` | Listado y consulta de movimientos persistidos y de sus conceptos y subconceptos |
 | `movements:create` | Alta de movimientos ordinarios |
 | `movements:update` | Edición parcial de un movimiento ordinario |
-| `balances:read` | Saldo de una cuenta |
+| `movements:delete` | Borrado de un movimiento ordinario |
+| `balances:read` | Saldo de una cuenta, también a una fecha `at` |
 | `expenses:read` | Gasto neto por concepto de una cuenta |
+| `budgets:read` | Presupuestos CASH y su estado |
+| `budgets:write` | Alta/sustitución y edición del importe de presupuestos |
+| `budgets:delete` | Borrado de presupuestos |
+| `transfers:read` | Informe de transferencias enlazadas de la cuenta |
+| `transfers:write` | Alta, edición de fecha/subconcepto y borrado de transferencias (ambas cuentas) |
+| `holdings:read` | Lotes abiertos y cerrados, informe de carteras |
+| `holdings:write` | Alta y edición de lotes, cierres de lote, ticker y cartera, renombrado |
+| `kpis:read` | KPIs de la cuenta según su tipo |
+| `consolidated:read` | Consolidado de las cuentas con este permiso |
+| `monthly:read` | Datos del informe mensual de gastos (CASH), sin rutas de ficheros |
 
 `GET /api/v1/accounts` devuelve exclusivamente las cuentas concedidas,
 con `id`, `name`, `kind`, `currency` y sus permisos efectivos. No contiene
@@ -48,14 +64,25 @@ y abarcan ambas monedas.
 
 ## Lecturas
 
-| Método | Ruta bajo `/api/v1` | Resultado |
-| --- | --- | --- |
-| GET | `/accounts` | Cuentas concedidas y permisos |
-| GET | `/accounts/{account_id}/movements` | `items`, `total`, `offset`, `limit` |
-| GET | `/accounts/{account_id}/movements/{uuid}` | Movimiento y cabecera `ETag` |
-| GET | `/accounts/{account_id}/concepts` | Conceptos y subconceptos únicos agrupados por tipo |
-| GET | `/accounts/{account_id}/balance` | `account_id`, `currency`, `balance` |
-| GET | `/accounts/{account_id}/expenses` | Gasto neto total y por concepto |
+| Método | Ruta bajo `/api/v1` | Permiso | Resultado |
+| --- | --- | --- | --- |
+| GET | `/accounts` | — (token vigente) | Cuentas concedidas y permisos |
+| GET | `/accounts/{account_id}/movements` | `movements:read` | `items`, `total`, `offset`, `limit` |
+| GET | `/accounts/{account_id}/movements/{uuid}` | `movements:read` | Movimiento y cabecera `ETag` |
+| GET | `/accounts/{account_id}/concepts` | `movements:read` | Conceptos y subconceptos únicos agrupados por tipo |
+| GET | `/accounts/{account_id}/balance` | `balances:read` | `account_id`, `currency`, `balance` (`at` opcional) |
+| GET | `/accounts/{account_id}/expenses` | `expenses:read` | Gasto neto total y por concepto |
+| GET | `/accounts/{account_id}/budgets` | `budgets:read` | Presupuestos con `version` |
+| GET | `/accounts/{account_id}/budgets/{id}` | `budgets:read` | Presupuesto y cabecera `ETag` |
+| GET | `/accounts/{account_id}/budgets/status` | `budgets:read` | Gastado, restante y porcentaje del periodo |
+| GET | `/accounts/{account_id}/transfers` | `transfers:read` | Totales de por vida y movimientos, sin contrapartes |
+| GET | `/accounts/{account_id}/holdings` | `holdings:read` | Lotes abiertos, comisiones separadas |
+| GET | `/accounts/{account_id}/holdings/closed` | `holdings:read` | Lotes cerrados, comisiones separadas y PnL |
+| GET | `/accounts/{account_id}/holdings/{id}` | `holdings:read` | Lote y cabecera `ETag` |
+| GET | `/accounts/{account_id}/portfolio` | `holdings:read` | Abiertas por cartera y cerradas con PnL |
+| GET | `/accounts/{account_id}/kpis` | `kpis:read` | KPIs CASH o de inversión |
+| GET | `/consolidated/kpis` | `consolidated:read` | Consolidado de cuentas autorizadas, FX explícito |
+| GET | `/accounts/{account_id}/monthly/{AAAA-MM}` | `monthly:read` | Datos del informe mensual, sin rutas de ficheros |
 
 El listado admite `offset >= 0`, `limit` entre 1 y 200 (default 50),
 `date_from`, `date_to`, `type`, `concept` y `currency`. Los filtros de tipo y concepto
@@ -96,6 +123,20 @@ del lote. `balances:read` refleja la diferencia entre ambos importes al
 cerrar. Los movimientos históricos conservan el importe guardado. La
 integración expone esos movimientos y el saldo con sus permisos vigentes.
 
+El informe de transferencias no incluye etiquetas ni conceptos: solo
+fecha, dirección, importe y totales. El informe mensual oculta el
+concepto y el subconcepto de las patas enlazadas, así como los enlaces y
+los tipos de cambio. Reutiliza `monthly_expense_section`; cuando ese
+servicio cambie de forma (v0.3.0), la sanación se mantiene en la capa de
+integración y la ruta debe revalidarse. No existe ninguna ruta de
+archivos ni de ficheros PDF por la API de agentes.
+
+El consolidado solo agrega cuentas con `consolidated:read` y exige
+`fx_rates` explícito para cada divisa distinta de la destino, como
+`{"USD": 1.08}` (tasa de la divisa origen a la destino). Sin tasa
+explícita devuelve `422`; no se consulta ningún mercado. `kpi_type`
+acepta `mes`, `trimestre`, `año` o `custom` (con `custom_range`).
+
 Cada lectura usa una instantánea SQLite con `PRAGMA query_only = ON`.
 El backfill histórico de enlaces se ejecuta al abrir el repositorio y en
 las escrituras del propietario; las lecturas y escrituras de agentes no
@@ -119,14 +160,14 @@ lo ejecutan. Todas las respuestas de integración llevan
 Los tipos permitidos son `Gasto`, `Devolución`, `Ingreso` y `Nómina`,
 limitados además por el tipo de cuenta mediante `LedgerService`. El importe
 debe ser finito y mayor que cero. Las cuentas mixtas requieren añadir
-`"currency": "EUR"` o `"currency": "USD"` al cuerpo del alta. Una devolución se
+`"currency": "EUR"` o `"USD"` al cuerpo del alta. Una devolución se
 registra en su propia moneda, fecha, concepto y subconcepto, aunque el gasto
 de origen quede fuera del historial de la cuenta.
 
-La clave idempotente se aísla por token y cuenta. Repetirla con el mismo
-cuerpo normalizado devuelve el recibo original, sin otra escritura ni
-auditoría; reutilizarla con otro cuerpo devuelve `409`. No representa la
-versión actual del movimiento tras escrituras posteriores.
+La clave idempotente se aísla por token y cuenta (en transferencias, por la
+cuenta de origen). Repetirla con el mismo cuerpo normalizado devuelve el recibo original,
+sin otra escritura ni auditoría; reutilizarla con otro cuerpo devuelve `409`.
+No representa la versión actual del movimiento tras escrituras posteriores.
 
 `PATCH /accounts/{account_id}/movements/{uuid}` exige `If-Match` con el
 ETag fuerte exacto obtenido al consultar el movimiento, incluidas las
@@ -137,11 +178,67 @@ conserva la moneda del movimiento. `subconcept: null` lo elimina;
 otros campos no aceptan `null`. No admite `recurrent`: el campo fue retirado
 del producto y cualquier clave extra devuelve `422`.
 
-El resultado de ambas escrituras es `{id, version}` con cabecera `ETag`.
-No devuelve saldo ni propiedades del movimiento que requieran lectura.
-Los saldos iniciales, movimientos enlazados, posiciones y filas
-sintéticas no pueden editarse mediante esta API. No hay borrados,
-transferencias, gestión de cuentas, carteras, reconciliación ni SQL.
+`DELETE /accounts/{account_id}/movements/{uuid}` exige `movements:delete`
+e `If-Match` y borra un movimiento ordinario. Aperturas, patas de
+transferencia y movimientos ligados a lotes devuelven `409`.
+
+El resultado de las escrituras de movimientos es `{id, version}` con cabecera
+`ETag`. No devuelve saldo ni propiedades del movimiento que requieran lectura.
+
+### Presupuestos
+
+`GET /budgets`, `GET /budgets/{id}` y `GET /budgets/status` requieren
+`budgets:read`. `POST /budgets` (upsert por periodo y divisa) requiere
+`budgets:write` e `Idempotency-Key`; `PATCH /budgets/{id}` cambia solo
+`amount` y exige `budgets:write` e `If-Match`; `DELETE /budgets/{id}`
+exige `budgets:delete` e `If-Match`. La versión es un hash del presupuesto
+almacenado, no una fila de versiones.
+
+### Transferencias
+
+`POST /accounts/{origen}/transfers` crea ambas patas en una transacción y
+exige `transfers:write` en origen y destino e `Idempotency-Key`. El cuerpo
+lleva `destination_account_id`, `amount`, `occurred_at` y, opcionalmente,
+`origin_currency`, `destination_currency`, `exchange_rate` y `subconcept`.
+Si las divisas difieren, `exchange_rate` es obligatorio y explícito: no se
+consulta ningún mercado. La respuesta identifica cada pata con su versión.
+
+`PATCH /accounts/{cuenta}/transfers/{uuid}` edita fecha o subconcepto de
+ambas patas y exige `transfers:write` en ambas cuentas e `If-Match`.
+`DELETE` borra ambas patas y exige lo mismo. El importe, la divisa y el
+tipo no se pueden cambiar: hay que borrar y recrear la transferencia.
+
+### Cartera y lotes
+
+`POST /accounts/{cuenta}/holdings` exige `holdings:write` e
+`Idempotency-Key`. Basta con dos de títulos, precio e invertido; el tercero
+se deriva. La compra se registra a coste y no mueve el saldo.
+
+`PATCH /accounts/{cuenta}/holdings/{id}` exige `holdings:write` e
+`If-Match` y admite una sola operación: edición de la compra
+(títulos, precio, invertido, ticker, empresa, comisión de compra, fecha)
+o edición de la venta (precio de cierre, comisión de venta, precio actual,
+nota). Mezclar ambas devuelve `422`.
+
+`POST /accounts/{cuenta}/holdings/{id}/close` vende el lote entero con
+`close_price`, `sale_commission` y `occurred_at` explícitos, con
+`holdings:write` e `If-Match`.
+
+`POST /accounts/{cuenta}/portfolio/close` cierra todos los lotes abiertos
+de una cartera, con precio de cierre y comisión por lote.
+`POST /accounts/{cuenta}/portfolio/close-position` cierra todos los lotes
+abiertos de un ticker de una cartera, con un único precio y comisión
+repartida por importe bruto. Son operaciones distintas. Ambas exigen
+`holdings:write` e `Idempotency-Key`. `POST /accounts/{cuenta}/portfolio/rename`
+renombra la cartera y sus conceptos persistidos con los mismos requisitos.
+
+No hay venta parcial de un lote por la API: cerrar un lote vende todas sus
+fracciones. La propuesta para repartir coste y comisiones al vender una
+fracción queda documentada en el directorio de entrega de v0.4.0 y no
+está implementada.
+
+La gestión de tokens sigue siendo local y no existe por la API de agentes.
+No hay borrado de cuentas ni persistencia de conciliaciones.
 
 ## Atomicidad y versiones
 
@@ -161,22 +258,23 @@ invalidar las versiones de todos los movimientos de la cuenta aunque
 sus campos individuales no cambien. Un cliente debe releer tras un
 conflicto; no debe reintentar un PATCH ciegamente.
 
-`agent_audit` identifica token, cuenta, UUID, operación, instante UTC y
-campos enviados de cada escritura confirmada. No almacena el secreto.
-Un fallo de auditoría revierte también el movimiento y la idempotencia.
-Las tablas y triggers se añaden al migrar una base antigua bajo un bloqueo
-de escritura; las aperturas simultáneas serializan esa migración.
+`agent_audit` identifica token, cuenta, tipo y id de recurso, operación,
+instante UTC y campos enviados de cada escritura confirmada. No almacena
+el secreto. Un fallo de auditoría revierte también el movimiento y la
+idempotencia. Las tablas y triggers se añaden al migrar una base antigua
+bajo un bloqueo de escritura; las aperturas simultáneas serializan esa
+migración.
 
 | Estado | Código | Acción |
 | --- | --- | --- |
 | 400 | `business_rule` | Corregir la regla financiera indicada |
 | 401 | `invalid_token` | Pedir un token vigente al propietario |
 | 403 | `permission_denied` | Pedir permiso para la operación y cuenta |
-| 404 | `movement_not_found` | Verificar UUID y cuenta |
-| 409 | `protected_movement` | Gestionar el movimiento desde la UI local |
+| 404 | `movement_not_found` / `budget_not_found` / `holding_not_found` | Verificar el identificador y la cuenta |
+| 409 | `protected_movement` | Gestionar el recurso desde su ruta propia o desde la UI local |
 | 409 | `idempotency_conflict` | Usar una nueva clave para un cuerpo distinto |
 | 412 | `stale_version` | Releer y reaplicar con el nuevo ETag |
-| 422 | `validation_error` / `amount_overflow` | Corregir cuerpo, fechas o cantidades |
+| 422 | `validation_error` / `amount_overflow` / `explicit_fx_required` | Corregir cuerpo, fechas, cantidades o tasas |
 | 428 | `version_required` | Enviar `If-Match` |
 
 El cuerpo de error tiene forma `{error: {code, message}}`.
