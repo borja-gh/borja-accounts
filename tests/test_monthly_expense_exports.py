@@ -75,7 +75,7 @@ def test_last_closed_month_backlog_gaps_history_and_integration_isolation(owner,
     status = generated.json()
     assert status["pending"] == ["2026-10"]
     november = Path(status["history"][0]["path"])
-    assert "Total neto 0,00 0,00 0,00" in pdf_text(november)
+    assert "Sin apuntes en este mes." in pdf_text(november)
 
     environment.setenv("BORJA_ACCOUNTS_REFERENCE_NOW", "2027-02-01T10:00:00+00:00")
     moved = tmp_path / "Carpeta nueva"
@@ -119,11 +119,16 @@ def test_pdf_signed_monthly_comparison_with_native_currency_and_subconcepts(owne
     path = Path(response.json()["history"][0]["path"])
     contents = pdf_text(path)
     assert f"¿Coche & café? · 2026-10 {currency}" in contents
-    assert "2026-10 2026-09 Diferencia Total neto -165,00 110,00 -275,00" in contents
-    assert "Taller -160,00 100,00 -260,00" in contents
-    assert "Sin subconcepto -5,00 0,00 -5,00" in contents
-    assert "Solo anterior 0,00 10,00 -10,00" in contents
-    assert not any(label in contents for label in ["Media", "Muy antiguo", "Fuera del cierre", "Excluido"])
+    assert "Resumen económico" in contents and "Extracto de apuntes" in contents
+    assert "Ingreso +40,00 0,00 +40,00" in contents
+    assert "Gasto 0,00 -110,00 +110,00" in contents
+    assert "Taller +160,00 0,00 +160,00" in contents
+    assert "Taller 0,00 -100,00 +100,00" in contents
+    assert "Sin subconcepto +5,00 0,00 +5,00" in contents
+    assert "Solo anterior 0,00 -10,00 +10,00" in contents
+    assert "2026-10-31 23:59:59.999999 Devolución Coche Sin subconcepto +5,00 -904,00" in contents
+    assert "Evolución de 6 meses" not in contents
+    assert not any(label in contents for label in ["Media", "Muy antiguo", "Fuera del cierre"])
     assert path.parent == tmp_path.resolve()
 
 
@@ -148,13 +153,13 @@ def test_mixed_pdf_partitions_both_months_and_persists_one_export(owner, tmp_pat
     assert october["pending"] == ["2026-11"]
     assert len(october["history"]) == 1
     assert october["history"][0]["path"] == str(october_file)
-    eur, usd = pdf_text(october_file).split(" USD · Desglose ")
-    assert "EUR · Desglose Concepto / subconcepto 2026-10 2026-09 Diferencia Total neto 100,00 40,00 +60,00" in eur
-    assert "Taller EUR 100,00 40,00 +60,00" in eur
-    assert "2026-10 2026-09 Diferencia Total neto 0,00 25,00 -25,00" in usd
-    assert "Taller USD 0,00 25,00 -25,00" in usd
+    eur, usd = pdf_text(october_file).split(" USD Resumen económico", 1)
+    assert "Gasto -110,00 -40,00 -70,00" in eur
+    assert "Taller EUR -110,00 -40,00 -70,00" in eur
+    assert "Ingreso +300,00 0,00 +300,00" in usd
+    assert "Gasto 0,00 -25,00 +25,00" in usd
+    assert "Taller USD 0,00 -25,00 +25,00" in usd
     assert "Taller USD" not in eur and "Taller EUR" not in usd
-    assert "Fuera del informe" not in usd
     original_bytes = october_file.read_bytes()
 
     with TestClient(runpy.run_path(str(APP_PATH))["app"]) as restarted:
@@ -167,10 +172,10 @@ def test_mixed_pdf_partitions_both_months_and_persists_one_export(owner, tmp_pat
     assert len(november["history"]) == 2
     november_file = Path(november["history"][0]["path"])
     assert set(tmp_path.glob("*.pdf")) == {october_file, november_file}
-    eur, usd = pdf_text(november_file).split(" USD · Desglose ")
-    assert "EUR · Desglose Concepto / subconcepto 2026-11 2026-10 Diferencia Total neto 0,00 100,00 -100,00" in eur
-    assert "2026-11 2026-10 Diferencia Total neto -7,00 0,00 -7,00" in usd
-    assert "Seguro USD -7,00 0,00 -7,00" in usd
+    eur, usd = pdf_text(november_file).split(" USD Resumen económico", 1)
+    assert "Gasto 0,00 -110,00 +110,00" in eur
+    assert "Devolución +7,00 0,00 +7,00" in usd
+    assert "Seguro USD +7,00 0,00 +7,00" in usd
 
 
 def test_converting_to_mixed_preserves_fixed_pdf_history(owner, tmp_path):
@@ -190,8 +195,9 @@ def test_converting_to_mixed_preserves_fixed_pdf_history(owner, tmp_path):
     mixed = export(client, account, "2026-11").json()
     assert mixed["history"][1] == fixed["history"][0]
     contents = pdf_text(mixed["history"][0]["path"])
-    assert "EUR · Desglose Concepto / subconcepto 2026-11 2026-10 Diferencia Total neto 0,00 0,00 0,00" in contents
-    assert "USD · Desglose Concepto / subconcepto 2026-11 2026-10 Diferencia Total neto 0,00 25,00 -25,00" in contents
+    assert "EUR Resumen económico 2026-11 2026-10 Diferencia Ingresos ordinarios 0,00 0,00 0,00" in contents
+    assert "USD Resumen económico 2026-11 2026-10 Diferencia Ingresos ordinarios 0,00 0,00 0,00" in contents
+    assert "Gasto 0,00 -25,00 +25,00" in contents
 
 
 def test_collision_concurrent_retries_and_paused_commit_keep_one_pdf(owner, tmp_path, monkeypatch):
@@ -256,14 +262,14 @@ def test_pdf_write_error_keeps_month_pending_and_retry_uses_latest_expenses(owne
     assert add(client, cash, "Gasto", "Registro tardío", 12, fecha="2026-10-10").status_code == 200
     response = export(client, cash, "2026-10")
     assert response.status_code == 200, response.text
-    assert "Registro tardío 12,00 0,00 +12,00" in pdf_text(response.json()["history"][0]["path"])
+    assert "Registro tardío -12,00 0,00 -12,00" in pdf_text(response.json()["history"][0]["path"])
 
 
 def regenerate(client, account, month):
     return client.post(export_path(account), json={"month": month, "regenerate": True})
 
 
-def test_executive_page_summary_evolution_and_reconciliation(owner, tmp_path):
+def test_extract_summary_by_type_and_balances(owner, tmp_path):
     client, _ = owner
     account = create_account(client, "Informe sintético")
     assert add(client, account, "Ingreso", "Apertura", 1000, fecha="2026-09-01").status_code == 200
@@ -277,16 +283,22 @@ def test_executive_page_summary_evolution_and_reconciliation(owner, tmp_path):
     path = Path(response.json()["history"][0]["path"])
     text = pdf_text(path)
     assert response.json()["history"][0]["version"] == 1
-    assert "Resumen ejecutivo" in text and "Evolución de 6 meses" in text
+    assert "Resumen económico" in text and "Extracto de apuntes" in text
+    assert "Evolución de 6 meses" not in text and "Ranking de conceptos" not in text
     assert "Ingresos ordinarios 2.000,00 1.050,00 +950,00" in text
     assert "Gastos brutos 120,00 0,00 +120,00" in text
     assert "Devoluciones 170,00 0,00 +170,00" in text
     assert "Gastos netos -50,00 0,00 -50,00" in text
     assert "Balance 2.050,00 1.050,00 +1.000,00" in text
-    assert "Saldo inicial 1.050,00" in text and "Resultado +2.050,00" in text
+    assert "Nómina +2.000,00 0,00 +2.000,00" in text
+    assert "Gasto -120,00 0,00 -120,00" in text
+    assert "Devolución +170,00 0,00 +170,00" in text
+    assert "Saldo inicial 1.050,00" in text and "Resultado económico +2.050,00" in text
     assert "Saldo final 3.100,00" in text
-    assert "2026-05 2026-06 2026-07 2026-08 2026-09 2026-10" in text
-    assert len(PdfReader(path).pages) >= 2
+    assert "Variación de saldo +2.050,00" in text
+    assert "Comprobación (extracto − variación) 0,00" in text
+    assert "2026-10-07 00:00:00.000000 Devolución Coche Taller +170,00 3.100,00" in text
+    assert len(PdfReader(path).pages) >= 1
 
 
 def test_regenerate_preserves_previous_pdf_and_lists_versions(owner, tmp_path):
@@ -304,7 +316,7 @@ def test_regenerate_preserves_previous_pdf_and_lists_versions(owner, tmp_path):
     assert [item["version"] for item in second["history"]] == [2, 1]
     second_pdf = Path(second["history"][0]["path"])
     assert second_pdf.name.endswith("-2026-10-v2.pdf")
-    assert first_pdf.read_bytes() == first_bytes and "Coche 15,00 0,00 +15,00" in pdf_text(second_pdf)
+    assert first_pdf.read_bytes() == first_bytes and "Coche -15,00 0,00 -15,00" in pdf_text(second_pdf)
     assert len(list(tmp_path.glob("*.pdf"))) == 2
 
 
@@ -319,7 +331,7 @@ def test_long_labels_paginate_detail_without_truncating_values(owner, tmp_path):
     assert response.status_code == 200, response.text
     path = Path(response.json()["history"][0]["path"])
     assert len(PdfReader(path).pages) > 2
-    assert "Total neto 465,00 0,00 +465,00" in pdf_text(path)
+    assert "Gasto -465,00 0,00 -465,00" in pdf_text(path)
 
 
 def test_empty_month_keeps_prior_balance_in_reconciliation(owner, tmp_path):
@@ -342,14 +354,14 @@ def test_mixed_inactive_currency_keeps_zero_reconciliation(owner, tmp_path):
     response = export(client, account, "2026-10")
     assert response.status_code == 200, response.text
     text = pdf_text(Path(response.json()["history"][0]["path"]))
-    usd = text.split("USD Resumen ejecutivo", 1)[1]
+    usd = text.split("USD Resumen económico", 1)[1]
     assert "Saldo inicial 0,00" in usd and "Saldo final 0,00" in usd
     assert "Otros movimientos 0,00" in usd
 
 
-def test_ranking_selects_by_magnitude_and_transfer_out_subtracts(owner, tmp_path):
+def test_extract_by_type_includes_refund_and_transfer_out_subtracts(owner, tmp_path):
     client, _ = owner
-    account = create_account(client, "Ranking sintético")
+    account = create_account(client, "Extracto sintético")
     other = create_account(client, "Destino sintético")
     assert add(client, account, "Ingreso", "Apertura", 1000, fecha="2026-09-01").status_code == 200
     assert add(client, account, "Gasto", "Solo anterior", 99, fecha="2026-09-10").status_code == 200
@@ -366,17 +378,17 @@ def test_ranking_selects_by_magnitude_and_transfer_out_subtracts(owner, tmp_path
     assert configure(client, account, tmp_path).status_code == 200
     response = export(client, account, "2026-10")
     assert response.status_code == 200, response.text
-    reader = PdfReader(Path(response.json()["history"][0]["path"]))
-    assert len(reader.pages) == 3
-    first = " ".join(reader.pages[0].extract_text().split())
-    detail = " ".join(" ".join(page.extract_text().split()) for page in reader.pages[1:])
-    assert "Ranking de conceptos" in first and "Saldo final 3.586,00" in first
-    assert "Devolución de la compra de material" in first
-    assert "Concepto 12" in first and "Concepto 01" not in first
-    assert "Solo anterior" not in first and "Solo anterior" in detail
-    assert "Transferencias salientes -40,00" in first
-    assert "Otros movimientos 0,00" in first
-    assert "Gastos netos 275,00" in first
+    text = pdf_text(Path(response.json()["history"][0]["path"]))
+    assert len(PdfReader(Path(response.json()["history"][0]["path"])).pages) >= 2
+    assert "Devolución +505,00 0,00 +505,00" in text
+    assert "Concepto 12 -120,00 0,00 -120,00" in text
+    assert long_refund in text
+    assert "Solo anterior 0,00 -99,00 +99,00" in text
+    assert "Transferencia saliente -40,00 0,00 -40,00" in text
+    assert "Transferencias salientes -40,00" in text
+    assert "Otros movimientos 0,00" in text and "Saldo final 3.586,00" in text
+    assert "Gastos netos 275,00" in text
+    assert "Ranking de conceptos" not in text and "Evolución de 6 meses" not in text
 
 
 def test_report_matches_kpis_with_unlinked_outflow_partial_refund_and_linked_transfer(owner, tmp_path):
@@ -405,15 +417,212 @@ def test_report_matches_kpis_with_unlinked_outflow_partial_refund_and_linked_tra
     assert "Balance 1.902,76 1.000,00 +902,76" in text
     assert "Saldo inicial 1.000,00" in text and "Saldo final 2.842,76" in text
     assert "Transferencias salientes -60,00" in text and "Otros movimientos 0,00" in text
-    assert "Coche 59,90 0,00 +59,90" in text and "Salida sin enlace 25,00 0,00 +25,00" in text
-    usd = text.split("USD · Desglose", 1)[1]
-    assert "Total neto 0,00 0,00 0,00" in usd
+    assert "Taller -100,10 0,00 -100,10" in text and "Taller +40,20 0,00 +40,20" in text
+    assert "Salida sin enlace -25,00 0,00 -25,00" in text
+    assert "Gasto -137,44 0,00 -137,44" in text
+    usd = text.split("USD Resumen económico", 1)[1]
+    assert "Sin apuntes en este mes." in usd
     environment.setenv("BORJA_ACCOUNTS_REFERENCE_NOW", "2026-10-15T12:00:00+00:00")
     kpis = client.get(f"/api/accounts/{account}/kpis?period=mes&currency=EUR").json()
     assert kpis["saldo"] == 2842.76
     assert kpis["ingresos"] == 2000.0 and kpis["gastosBrutos"] == 137.44
     assert kpis["devoluciones"] == 40.2 and kpis["gastos"] == 97.24
     assert kpis["balance"] == 1902.76
+
+
+def test_extract_includes_aperture_bets_and_linked_incoming_once(owner, tmp_path):
+    client, _ = owner
+    account = create_account(client, "Completo")
+    other = create_account(client, "Origen")
+    assert add(client, account, "Ingreso", "Sueldo", 1000, fecha="2026-10-01").status_code == 200
+    assert add(client, account, "Apuestas", "Liga", 100, fecha="2026-10-05").status_code == 200
+    assert add(client, account, "Apuestas_r", "Liga", 130, fecha="2026-10-20").status_code == 200
+    assert add(client, account, "Transferencia", "A cuenta externa", 20, fecha="2026-10-11").status_code == 200
+    transfer = client.post("/api/transferencia", json={
+        "origen": other, "destino": account, "total": 40, "fecha": "2026-10-10T12:00:00",
+    })
+    assert transfer.status_code == 200, transfer.text
+    assert configure(client, account, tmp_path).status_code == 200
+    response = export(client, account, "2026-10")
+    assert response.status_code == 200, response.text
+    text = pdf_text(Path(response.json()["history"][0]["path"]))
+    assert "Apuesta -100,00 0,00 -100,00" in text
+    assert "Liquidación de apuesta +130,00 0,00 +130,00" in text
+    assert "Transferencia entrante +40,00 0,00 +40,00" in text
+    assert "A cuenta externa -20,00 0,00 -20,00" in text
+    assert "Resultado económico +980,00" in text
+    assert "Otros movimientos +30,00" in text
+    assert "Saldo final 1.050,00" in text
+    assert "Comprobación (extracto − variación) 0,00" in text
+    assert "Vínculo " in text
+
+
+def test_extract_shows_link_and_fx_for_cross_currency_transfer(owner, tmp_path):
+    client, _ = owner
+    mixed = create_account(client, "FX sintética", currency="MIXED")
+    fixed = create_account(client, "Origen FX", currency="EUR")
+    transfer = client.post("/api/transferencia", json={
+        "origen": fixed, "destino": mixed, "destinationCurrency": "USD", "total": 12,
+        "exchangeRate": 1.25, "fecha": "2026-10-06",
+    })
+    assert transfer.status_code == 200, transfer.text
+    assert configure(client, mixed, tmp_path).status_code == 200
+    response = export(client, mixed, "2026-10")
+    assert response.status_code == 200, response.text
+    text = pdf_text(Path(response.json()["history"][0]["path"]))
+    usd = text.split("USD Resumen económico", 1)[1]
+    assert "Transferencia entrante +15,00 0,00 +15,00" in usd
+    assert "FX 1,2500" in usd and "Vínculo " in usd
+    assert "Saldo final 15,00" in usd
+
+
+def test_section_includes_apertura_inside_month_once():
+    from datetime import datetime
+    from domain.entities import Movement
+    from domain.services.monthly_expenses import monthly_expense_section
+
+    movements = [
+        Movement(account_id="cash", occurred_at=datetime(2026, 10, 3), type="Saldo Inicial",
+                 concept="Apertura de cuenta", amount=500, balance=500, currency="EUR"),
+        Movement(account_id="cash", occurred_at=datetime(2026, 10, 4), type="Ingreso",
+                 concept="Sueldo", amount=1000, balance=1500, currency="EUR"),
+    ]
+    from decimal import Decimal
+    section = monthly_expense_section("EUR", movements, "2026-10")
+    assert section["byType"][0] == {
+        "label": "Apertura", "current": Decimal("500.00"), "previous": Decimal("0.00"),
+        "currentRaw": Decimal("500"), "previousRaw": Decimal("0"),
+        "difference": Decimal("500.00"),
+        "conceptos": [{"concepto": "Apertura de cuenta", "current": Decimal("500.00"),
+                       "previous": Decimal("0.00"), "difference": Decimal("500.00"),
+                       "details": [{"concepto": "Apertura de cuenta", "subconcepto": None,
+                                    "current": Decimal("500.00"), "previous": Decimal("0.00"),
+                                    "difference": Decimal("500.00")}]}],
+    }
+    assert [entry["tipo"] for entry in section["entries"]] == ["Apertura", "Ingreso"]
+    assert section["check"]["variacion"] == Decimal("1500.00")
+    assert section["check"]["extracto"] == Decimal("1500")
+    assert section["check"]["diferencia"] == Decimal("0")
+    assert section["check"]["estado"] == "exacto"
+    assert section["check"]["discrepancias"] == []
+    assert section["reconciliation"]["otros"] == Decimal("500.00")
+
+
+def test_fractional_amounts_keep_full_precision_in_check():
+    from datetime import datetime
+    from decimal import Decimal
+    from domain.entities import Movement
+    from domain.services.ledger import LedgerService
+    from domain.services.monthly_expenses import monthly_expense_section
+
+    movements = LedgerService().recalculate_balances([
+        Movement("demo", datetime(2026, 10, 1, 0, 0, 0, i), "Ingreso", "Demo", 1.004, currency="EUR")
+        for i in (1, 2, 3)
+    ])
+    section = monthly_expense_section("EUR", movements, "2026-10")
+    assert [entry["importe"] for entry in section["entries"]] == [Decimal("1.004")] * 3
+    assert section["check"]["variacion"] == Decimal("3.01")
+    assert section["check"]["extracto"] == Decimal("3.012")
+    assert section["check"]["diferencia"] == Decimal("0.002")
+    assert section["check"]["estado"] == "exacto"
+    assert section["check"]["discrepancias"] == []
+    assert section["byType"][0]["current"] == Decimal("3.01")
+
+
+def test_wrong_balance_still_marks_discrepancy():
+    from datetime import datetime
+    from decimal import Decimal
+    from domain.entities import Movement
+    from domain.services.ledger import LedgerService
+    from domain.services.monthly_expenses import monthly_expense_section
+
+    movements = LedgerService().recalculate_balances([
+        Movement("demo", datetime(2026, 10, 1, 0, 0, 0, i), "Ingreso", "Demo", 1.004, currency="EUR")
+        for i in (1, 2, 3)
+    ])
+    movements[-1].balance = round(movements[-1].balance + 1.0, 2)
+    section = monthly_expense_section("EUR", movements, "2026-10")
+    assert section["check"]["diferencia"] == Decimal("-0.998")
+    assert section["check"]["estado"] == "discrepancia"
+    assert len(section["check"]["discrepancias"]) == 1
+    assert section["check"]["discrepancias"][0]["esperado"] == Decimal("3.01")
+
+
+def test_real_cent_difference_is_discrepancy_not_rounding():
+    from datetime import datetime
+    from decimal import Decimal
+    from domain.entities import Movement
+    from domain.services.monthly_expenses import monthly_expense_section
+    from infrastructure.expense_export_pdf import render_expense_pdf
+    from pypdf import PdfReader
+    from io import BytesIO
+
+    movement = Movement("demo", datetime(2026, 10, 1), "Ingreso", "Demo", 10, balance=9.99, currency="EUR")
+    section = monthly_expense_section("EUR", [movement], "2026-10")
+    assert section["check"]["diferencia"] == Decimal("0.01")
+    assert section["check"]["estado"] == "discrepancia"
+    assert len(section["check"]["discrepancias"]) == 1
+    assert section["check"]["discrepancias"][0]["esperado"] == Decimal("10.00")
+    text = " ".join(" ".join(page.extract_text().split()) for page in PdfReader(BytesIO(render_expense_pdf("Demo", "2026-10", "2026-09", [section], "test"))).pages)
+    assert "Discrepancia en el mes actual (2026-10)" in text
+    assert "ledger" not in text.lower()
+
+
+def test_fractional_carry_from_previous_month_is_exact():
+    from datetime import datetime
+    from decimal import Decimal
+    from domain.entities import Movement
+    from domain.services.ledger import LedgerService
+    from domain.services.monthly_expenses import monthly_expense_section
+
+    movements = LedgerService().recalculate_balances([
+        Movement("demo", datetime(2026, 9, 15), "Ingreso", "Septiembre", 1.004, currency="EUR"),
+        Movement("demo", datetime(2026, 10, 1), "Ingreso", "Octubre", 1.004, currency="EUR"),
+    ])
+    section = monthly_expense_section("EUR", movements, "2026-10")
+    assert section["check"]["estado"] == "exacto"
+    assert section["check"]["diferencia"] == Decimal("-0.006")
+    assert section["previousCheck"]["estado"] == "exacto"
+
+
+def test_intermediate_wrong_balance_detected_even_if_final_matches():
+    from datetime import datetime
+    from decimal import Decimal
+    from domain.entities import Movement
+    from domain.services.ledger import LedgerService
+    from domain.services.monthly_expenses import monthly_expense_section
+
+    movements = LedgerService().recalculate_balances([
+        Movement("demo", datetime(2026, 10, 1), "Ingreso", "Uno", 10, currency="EUR"),
+        Movement("demo", datetime(2026, 10, 2), "Ingreso", "Dos", 10, currency="EUR"),
+        Movement("demo", datetime(2026, 10, 3), "Ingreso", "Tres", 10, currency="EUR"),
+    ])
+    movements[1].balance = 21.0
+    section = monthly_expense_section("EUR", movements, "2026-10")
+    assert section["check"]["diferencia"] == Decimal("0")
+    assert section["check"]["estado"] == "discrepancia"
+    assert [item["concepto"] for item in section["check"]["discrepancias"]] == ["Dos"]
+
+
+def test_by_type_total_uses_raw_amounts_between_types():
+    from datetime import datetime
+    from decimal import Decimal
+    from domain.entities import Movement
+    from domain.services.ledger import LedgerService
+    from domain.services.monthly_expenses import monthly_expense_section
+    from infrastructure.expense_export_pdf import render_expense_pdf
+    from pypdf import PdfReader
+    from io import BytesIO
+
+    movements = LedgerService().recalculate_balances([
+        Movement("demo", datetime(2026, 10, 1), "Nómina", "Sueldo", 1.004, currency="EUR"),
+        Movement("demo", datetime(2026, 10, 2), "Ingreso", "Extra", 1.004, currency="EUR"),
+    ])
+    section = monthly_expense_section("EUR", movements, "2026-10")
+    assert [entry["currentRaw"] for entry in section["byType"]] == [Decimal("1.004"), Decimal("1.004")]
+    text = " ".join(" ".join(page.extract_text().split()) for page in PdfReader(BytesIO(render_expense_pdf("Demo", "2026-10", "2026-09", [section], "test"))).pages)
+    assert "Total +2,01 0,00 +2,01" in text
+    assert "Total +2,00" not in text
 
 
 def test_migration_preserves_existing_export_rows(tmp_path):

@@ -66,7 +66,7 @@ export function MonthlyExpenseExports({ account }: { account: string }) {
 
   return (
     <section className="chart-card full expense-exports" aria-labelledby={titleId}>
-      <h3 className="chart-label" id={titleId}>Exportación mensual de gastos</h3>
+      <h3 className="chart-label" id={titleId}>Extracto mensual</h3>
       {status && (
         <>
           <form onSubmit={(event) => {
