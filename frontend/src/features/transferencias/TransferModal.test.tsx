@@ -30,11 +30,31 @@ describe('TransferModal', () => {
     fireEvent.change(container.querySelector('input[type="date"]')!, { target: { value: '2026-11-02' } });
     fireEvent.change(screen.getByRole('combobox', { name: 'Hora (24 horas)' }), { target: { value: selectedHour } });
     expect(container.querySelector('input[type="datetime-local"]')).not.toBeInTheDocument();
-    expect(screen.getByText('100,25€ → 109,02$')).toBeInTheDocument();
+    expect(screen.getByText('100,25€ → 109,02$ (1 EUR = 1.0875 USD, tipo confirmado por ti)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Transferir' }));
     await vi.waitFor(() => expect(submitTransfer).toHaveBeenCalledWith(expect.objectContaining({
       total: 100.25, exchangeRate: 1.0875, fecha: `2026-11-02T${selectedHour}:00`,
     })));
+  });
+
+  it('abre prellenada como transferencia interna con divisas opuestas y descarta el FX al cambiar el par', async () => {
+    vi.mocked(submitTransfer).mockClear();
+    render(
+      <ToastProvider>
+        <TransferModal open accounts={[
+          { id: 'mixta', name: 'Mixta', kind: 'CASH', currency: 'MIXED', balances: { EUR: 50, USD: 0 } },
+        ]} onClose={vi.fn()} onSaved={vi.fn()}
+          initial={{ origen: 'mixta', destino: 'mixta', originCurrency: 'EUR', destinationCurrency: 'USD' }} />
+      </ToastProvider>,
+    );
+    expect(screen.getByLabelText('Divisa de origen')).toHaveValue('EUR');
+    expect(screen.getByLabelText('Divisa de destino')).toHaveValue('USD');
+    fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '20' } });
+    fireEvent.change(screen.getByPlaceholderText('1.000000'), { target: { value: '1.25' } });
+    expect(screen.getByText('20,00€ → 25,00$ (1 EUR = 1.25 USD, tipo confirmado por ti)')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Divisa de destino'), { target: { value: 'EUR' } });
+    expect(screen.queryByText(/20,00€ →/)).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('1.000000')).not.toBeInTheDocument();
   });
 
   it('permite cambiar divisa dentro de una única cuenta mixta con FX confirmado', async () => {
@@ -53,7 +73,7 @@ describe('TransferModal', () => {
     fireEvent.change(screen.getByLabelText('Divisa de origen'), { target: { value: 'EUR' } });
     fireEvent.change(screen.getByLabelText('Divisa de destino'), { target: { value: 'USD' } });
     fireEvent.change(screen.getByPlaceholderText('1.000000'), { target: { value: '1.25' } });
-    expect(screen.getByText('20,00€ → 25,00$')).toBeInTheDocument();
+    expect(screen.getByText('20,00€ → 25,00$ (1 EUR = 1.25 USD, tipo confirmado por ti)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Transferir' }));
     await vi.waitFor(() => expect(submitTransfer).toHaveBeenCalledWith(expect.objectContaining({
       origen: 'mixta', destino: 'mixta', originCurrency: 'EUR', destinationCurrency: 'USD', exchangeRate: 1.25,

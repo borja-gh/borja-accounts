@@ -1688,3 +1688,16 @@
   justify-content: flex-end;
   margin-bottom: 12px;
 }
+.account-currency-selector-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.settings-currency-balances { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.settings-currency-balance { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); font-size: 12px; }
+.settings-currency-balance strong { font-family: var(--font-mono); font-size: 16px; font-weight: 500; }
+.settings-currency-balance small { color: var(--muted); }
+.settings-currency-preview { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); font-size: 13px; }
+.settings-currency-preview h4 { margin: 0; font-size: 13px; }
+.settings-currency-preview dl { display: grid; gap: 4px; margin: 0; }
+.settings-currency-preview dl > div { display: flex; justify-content: space-between; gap: 16px; }
+.settings-currency-preview dl dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.settings-currency-preview p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.settings-currency-preview-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.settings-currency-blocked { margin: 0; color: var(--red-bright); font-size: 12px; line-height: 1.5; }

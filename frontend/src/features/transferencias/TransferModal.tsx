@@ -12,9 +12,15 @@ interface Props {
   accounts: AccountSummary[];
   onClose: () => void;
   onSaved: () => void;
+  initial?: {
+    origen: AccountId;
+    destino: AccountId;
+    originCurrency?: Currency;
+    destinationCurrency?: Currency;
+  };
 }
 
-export function TransferModal({ open, accounts, onClose, onSaved }: Props) {
+export function TransferModal({ open, accounts, onClose, onSaved, initial }: Props) {
   const [origen, setOrigen] = useState<AccountId>('');
   const [destino, setDestino] = useState<AccountId>('');
   const [originCurrency, setOriginCurrency] = useState<Currency | ''>('');
@@ -27,10 +33,10 @@ export function TransferModal({ open, accounts, onClose, onSaved }: Props) {
 
   useEffect(() => {
     if (open) {
-      setOrigen(accounts[0]?.id ?? '');
-      setDestino(accounts[1]?.id ?? accounts[0]?.id ?? '');
-      setOriginCurrency('');
-      setDestinationCurrency('');
+      setOrigen(initial?.origen ?? accounts[0]?.id ?? '');
+      setDestino(initial?.destino ?? accounts[1]?.id ?? accounts[0]?.id ?? '');
+      setOriginCurrency(initial?.originCurrency ?? '');
+      setDestinationCurrency(initial?.destinationCurrency ?? '');
       setTotal('');
       setSubconcepto('');
       setExchangeRate('');
@@ -194,6 +200,7 @@ export function TransferModal({ open, accounts, onClose, onSaved }: Props) {
             {showPreview && (
               <span className="hint-total">
                 {money(totalNum, from)} → {money(totalNum * rateNum, to)}
+                {' '}(1 {from} = {rateNum} {to}, tipo confirmado por ti)
               </span>
             )}
           </>

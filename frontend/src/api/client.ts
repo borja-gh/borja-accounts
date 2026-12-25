@@ -31,6 +31,7 @@ import type {
   UpdatePortfolioHoldingResult,
   ClosedPortfolioHolding,
   ConsolidatedKpis,
+  CurrencyOptions,
   EditPortfolioHoldingRequest,
   EditPortfolioHoldingResult,
   RenamePortfolioRequest,
@@ -85,7 +86,7 @@ export function updateAccountTheme(cuenta: string, theme: ThemeName): Promise<Up
   return updateAccount(cuenta, { theme });
 }
 
-export async function updateAccount(cuenta: string, settings: { theme?: ThemeName; currency?: 'MIXED' }): Promise<UpdateAccountThemeResult> {
+export async function updateAccount(cuenta: string, settings: { theme?: ThemeName; currency?: 'EUR' | 'USD' | 'MIXED' }): Promise<UpdateAccountThemeResult> {
   const res = await fetch(`/api/accounts/${cuenta}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -93,6 +94,12 @@ export async function updateAccount(cuenta: string, settings: { theme?: ThemeNam
   });
   const json = await res.json();
   return { ok: res.ok, ...json };
+}
+
+export async function fetchCurrencyOptions(cuenta: string): Promise<CurrencyOptions | null> {
+  const res = await fetch(`/api/accounts/${cuenta}/currency-options`);
+  if (!res.ok) return null;
+  return res.json();
 }
 
 export async function updateAccountView(cuenta: string, visiblePanels: string[]): Promise<UpdateAccountViewResult> {

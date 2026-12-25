@@ -20,6 +20,7 @@ function App() {
   const [account, setAccount] = useState<AccountId | null>(null);
   const [accountCurrencies, setAccountCurrencies] = useState<Record<AccountId, Currency>>({});
   const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [transferInitial, setTransferInitial] = useState<{ origen: AccountId; destino: AccountId; originCurrency: Currency; destinationCurrency: Currency } | null>(null);
   const [createAccountModalOpen, setCreateAccountModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const viewRef = useRef<AccountViewHandle>(null);
@@ -99,7 +100,20 @@ function App() {
         )}
         {selected?.currency === 'MIXED' && selectedCurrency && (
           <div className="account-currency-selector">
-            <AccountCurrencySelector account={selected} currency={selectedCurrency} onChange={changeCurrency} />
+            <AccountCurrencySelector
+              account={selected}
+              currency={selectedCurrency}
+              onChange={changeCurrency}
+              onConvertCurrency={() => {
+                setTransferInitial({
+                  origen: selected.id,
+                  destino: selected.id,
+                  originCurrency: selectedCurrency,
+                  destinationCurrency: selectedCurrency === 'EUR' ? 'USD' : 'EUR',
+                });
+                setTransferModalOpen(true);
+              }}
+            />
           </div>
         )}
         {selected &&
@@ -134,6 +148,7 @@ function App() {
         accounts={accounts ?? []}
         onClose={() => setTransferModalOpen(false)}
         onSaved={() => viewRef.current?.refreshAll()}
+        initial={transferInitial ?? undefined}
       />
       <CreateAccountModal
         open={createAccountModalOpen}

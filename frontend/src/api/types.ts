@@ -106,6 +106,19 @@ export interface UpdateAccountThemeResult {
   error?: string;
 }
 
+export interface CurrencyOptionsByCurrency {
+  movementCount: number;
+  holdingCount: number;
+  balance: number;
+}
+
+export interface CurrencyOptions {
+  currency: 'EUR' | 'USD' | 'MIXED';
+  revertTo: 'EUR' | 'USD' | null;
+  blockedReason: string | null;
+  byCurrency: Record<'EUR' | 'USD', CurrencyOptionsByCurrency>;
+}
+
 export interface UpdateAccountViewResult {
   ok: boolean;
   id?: string;

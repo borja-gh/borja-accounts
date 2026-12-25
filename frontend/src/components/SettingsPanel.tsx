@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { updateAccount, updateAccountTheme } from '../api/client';
-import type { AccountSummary, Currency } from '../api/types';
+import { fetchCurrencyOptions, fetchInvestmentKpis, updateAccount, updateAccountTheme } from '../api/client';
+import type { AccountCurrency, AccountSummary, Currency, CurrencyOptions, InvestmentKpis } from '../api/types';
+import { money } from '../lib/format';
 import { DEFAULT_THEME_BY_KIND, type ThemeName } from '../styles/themes';
 import { ThemePicker } from '../features/accounts/ThemePicker';
 import { ViewCustomizer } from '../features/accounts/ViewCustomizer';
@@ -30,6 +31,9 @@ const SECTIONS: { key: SectionKey; title: string }[] = [
 export function SettingsPanel({ open, accounts, selected, onDataChanged, onConverted, onClose }: Props) {
   const [activeSection, setActiveSection] = useState<SectionKey>('cuentas');
   const [convertingCurrency, setConvertingCurrency] = useState(false);
+  const [currencyOptions, setCurrencyOptions] = useState<CurrencyOptions | null>(null);
+  const [pendingCurrency, setPendingCurrency] = useState<AccountCurrency | null>(null);
+  const [investmentByCurrency, setInvestmentByCurrency] = useState<Record<Currency, InvestmentKpis | null> | null>(null);
   const showToast = useToast();
   const panelRef = useRef<HTMLElement>(null);
   const closeRef = useRef(onClose);
@@ -69,12 +73,36 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onConve
     };
   }, [open]);
 
-  if (!open) return null;
-
   const availableSections = SECTIONS.filter((section) => section.key !== 'cuenta' || selected);
   const current = availableSections.some((section) => section.key === activeSection)
     ? activeSection
     : availableSections[0]?.key ?? 'cuentas';
+
+  useEffect(() => {
+    if (!open || current !== 'cuenta' || !selected) return;
+    let active = true;
+    setCurrencyOptions(null);
+    setPendingCurrency(null);
+    fetchCurrencyOptions(selected.id)
+      .then((result) => { if (active) setCurrencyOptions(result); })
+      .catch(() => { if (active) setCurrencyOptions(null); });
+    return () => { active = false; };
+  }, [open, current, selected?.id]);
+
+  useEffect(() => {
+    if (!open || current !== 'cuenta' || !selected || selected.currency !== 'MIXED' || selected.kind !== 'INVESTMENT') return;
+    let active = true;
+    Promise.all(
+      (['EUR', 'USD'] as const).map((currency) =>
+        fetchInvestmentKpis(selected.id, 'mes', currency).then((kpi) => [currency, kpi] as const).catch(() => [currency, null] as const),
+      ),
+    ).then((entries) => {
+      if (active) setInvestmentByCurrency(Object.fromEntries(entries) as Record<Currency, InvestmentKpis | null>);
+    });
+    return () => { active = false; };
+  }, [open, current, selected?.id, selected?.currency, selected?.kind]);
+
+  if (!open) return null;
 
   async function handleThemeChange(theme: ThemeName) {
     if (!selected) return;
@@ -82,19 +110,21 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onConve
     onDataChanged();
   }
 
-  async function convertToMixed() {
-    if (!selected || selected.currency === 'MIXED') return;
-    if (!window.confirm(`¿Convertir «${selected.name}» a mixta EUR/USD? Los importes existentes seguirán en ${selected.currency}. El cambio es permanente.`)) return;
+  async function applyCurrency(target: AccountCurrency) {
+    if (!selected) return;
+    const previous = selected.currency;
     setConvertingCurrency(true);
     try {
-      const result = await updateAccount(selected.id, { currency: 'MIXED' });
+      const result = await updateAccount(selected.id, { currency: target });
       if (!result.ok) {
-        showToast(result.error || 'No se pudo convertir la cuenta', 'err');
+        showToast(result.error || 'No se pudo cambiar la divisa de la cuenta', 'err');
         return;
       }
-      onConverted(selected.currency);
+      setPendingCurrency(null);
+      if (target === 'MIXED' && previous !== 'MIXED') onConverted(previous);
+      else if (target !== 'MIXED') onConverted(target);
       onDataChanged();
-      showToast('Cuenta convertida a mixta EUR/USD', 'ok');
+      showToast(target === 'MIXED' ? 'Cuenta convertida a mixta EUR/USD' : `Cuenta revertida a ${target}`, 'ok');
     } catch {
       showToast('Error de conexión', 'err');
     } finally {
@@ -179,14 +209,75 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onConve
               <>
                 <div className="settings-field">
                   <span className="settings-field-label">Divisa</span>
-                  {selected.currency === 'MIXED' ? 'Mixta EUR/USD' : (
+                  {selected.currency === 'MIXED' ? (
+                    <>
+                      <span>Mixta EUR/USD</span>
+                      <div className="settings-currency-balances">
+                        {(['EUR', 'USD'] as const).map((value) => (
+                          <div key={value} className="settings-currency-balance">
+                            <span>{value}</span>
+                            <strong>{money(selected.balances[value], value)}</strong>
+                            {selected.kind === 'INVESTMENT' && investmentByCurrency?.[value] && (
+                              <small>
+                                Caja {money(investmentByCurrency[value]!.caja, value)} · En carteras {money(investmentByCurrency[value]!.enCarteras, value)}
+                              </small>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      {currencyOptions?.revertTo ? (
+                        <button type="button" className="btn btn-ghost btn-compact"
+                          disabled={convertingCurrency} onClick={() => setPendingCurrency(currencyOptions.revertTo!)}>
+                          Revertir a {currencyOptions.revertTo}
+                        </button>
+                      ) : currencyOptions ? (
+                        <p className="settings-currency-blocked">
+                          Reversión no disponible{currencyOptions.blockedReason ? `: ${currencyOptions.blockedReason}` : '.'}
+                        </p>
+                      ) : (
+                        <p className="settings-currency-blocked">Cargando opciones de divisa…</p>
+                      )}
+                    </>
+                  ) : (
                     <>
                       <span>{selected.currency}</span>
                       <button type="button" className="btn btn-ghost btn-compact"
-                        disabled={convertingCurrency} onClick={convertToMixed}>
+                        disabled={convertingCurrency || !currencyOptions} onClick={() => setPendingCurrency('MIXED')}>
                         Convertir a mixta EUR/USD
                       </button>
                     </>
+                  )}
+                  {pendingCurrency && currencyOptions && (
+                    <div className="settings-currency-preview">
+                      <h4>{pendingCurrency === 'MIXED' ? 'Convertir a mixta EUR/USD' : `Revertir a ${pendingCurrency}`}</h4>
+                      <dl>
+                        {(['EUR', 'USD'] as const).map((value) => (
+                          <div key={value}>
+                            <dt>{value}</dt>
+                            <dd>
+                              {money(currencyOptions.byCurrency[value].balance, value)}
+                              {' '}· {currencyOptions.byCurrency[value].movementCount} movimientos
+                              {' '}· {currencyOptions.byCurrency[value].holdingCount} lotes
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                      <p>La moneda de los apuntes no cambia: los importes existentes conservan su divisa; solo se habilita la segunda divisa.</p>
+                      {currencyOptions.blockedReason && (
+                        <p className="settings-currency-blocked" role="alert">Motivo de bloqueo: {currencyOptions.blockedReason}</p>
+                      )}
+                      <div className="settings-currency-preview-actions">
+                        <button type="button" className="btn btn-primary btn-compact"
+                          disabled={convertingCurrency || Boolean(currencyOptions.blockedReason)}
+                          onClick={() => applyCurrency(pendingCurrency)}>
+                          Confirmar
+                        </button>
+                        <button type="button" className="btn btn-ghost btn-compact"
+                          disabled={convertingCurrency} onClick={() => setPendingCurrency(null)}>
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
                   )}
                 </div>
                 <div className="settings-field">
