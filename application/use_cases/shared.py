@@ -35,24 +35,21 @@ def clean_text(raw) -> str:
 
 
 def optional_positive_number(raw, message: str, decimals: int) -> float | None:
-    if raw is None or raw == "":
-        return None
-    try:
-        value = float(raw)
-    except (TypeError, ValueError):
+    value = optional_non_negative_number(raw, message, decimals)
+    if value == 0:
         raise InvalidAmountError(message)
-    if not math.isfinite(value) or value <= 0:
-        raise InvalidAmountError(message)
-    return round(value, decimals)
+    return value
 
 
-def optional_non_negative_number(raw, message: str) -> float | None:
+def optional_non_negative_number(raw, message: str, decimals: int = 2) -> float | None:
     if raw is None or raw == "":
         return None
+    if isinstance(raw, bool):
+        raise InvalidAmountError(message)
     try:
         value = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise InvalidAmountError(message)
     if not math.isfinite(value) or value < 0:
         raise InvalidAmountError(message)
-    return round(value, 2)
+    return round(value, decimals)

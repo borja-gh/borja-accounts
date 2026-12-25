@@ -25,6 +25,7 @@ from app.agent_api import create_agent_api
 from application.use_cases.add_movement import AddMovementUseCase
 from application.use_cases.create_portfolio_holding import CreatePortfolioHoldingUseCase
 from application.use_cases.transfer_between_accounts import TransferBetweenAccountsUseCase
+from application.use_cases.update_portfolio_holding import UpdatePortfolioHoldingUseCase
 from domain.entities import Account, Movement
 from domain.services.ledger import LedgerService
 from domain.value_objects import AccountKind
@@ -224,7 +225,8 @@ def test_investment_balance_kind_rules_and_no_synthetic_writes(api):
     repository.create_account(Account("investment", "Synthetic investment", AccountKind.INVESTMENT),
                               Movement("investment", datetime(2025, 1, 1), "Saldo Inicial", "Opening", 1000, 1000))
     holding = CreatePortfolioHoldingUseCase(repository, LedgerService()).execute("investment", {
-        "portfolio": "Synthetic portfolio", "ticker": "SYN", "shares": 4, "price": 100, "fecha": "2025-01-02",
+        "portfolio": "Synthetic portfolio", "ticker": "SYN", "shares": 4, "price": 100,
+        "buyCommission": 1.50, "fecha": "2025-01-02",
     })
     token = AgentTokenRepository(repository).issue(
         "Investment", {"investment": sorted(PERMISSIONS)}, datetime.now(timezone.utc) + timedelta(days=1),
@@ -237,6 +239,7 @@ def test_investment_balance_kind_rules_and_no_synthetic_writes(api):
     assert len(rows) == before
     assert not any(row["concept"] == "Synthetic portfolio" for row in rows)
     persisted = next(row for row in rows if row["type"] == "Inversión")
+    assert persisted["amount"] == 401.50
     assert client.patch(base + "/movements/" + persisted["id"], json={"amount": 2}).status_code == 409
     for kind in ["Devolución", "Nómina"]:
         response = client.post(base + "/movements", headers={"Idempotency-Key": str(uuid4())}, json={
@@ -245,6 +248,15 @@ def test_investment_balance_kind_rules_and_no_synthetic_writes(api):
         assert response.status_code == 400
     assert len(repository.load("investment")) == before
     assert repository.list_portfolio_holdings("investment")[0].id == holding["id"]
+    UpdatePortfolioHoldingUseCase(repository, LedgerService()).execute("investment", holding["id"], {
+        "closePrice": 121.005, "saleCommission": 2.25, "fecha": "2025-01-04",
+    })
+    assert client.get(base + "/balance").json()["balance"] == 1080.27
+    sale = next(row for row in client.get(base + "/movements").json()["items"] if row["type"] == "Inversión_r")
+    assert (sale["amount"], sale["editable"]) == (481.77, False)
+    assert "saleCommission" not in sale
+    assert client.patch(base + "/movements/" + sale["id"], json={"amount": 2}).status_code == 409
+    assert client.get(base + "/portfolio-holdings/closed").status_code == 404
 
 
 def test_finite_input_cannot_overflow_ledger(api):

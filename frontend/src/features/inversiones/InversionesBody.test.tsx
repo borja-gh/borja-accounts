@@ -113,6 +113,7 @@ describe('InversionesBody', () => {
     expect(container.querySelector('input[type="datetime-local"]')).not.toBeInTheDocument();
     const closeInput = screen.getByLabelText('Precio de cierre AAPL');
     fireEvent.change(closeInput, { target: { value: '150,25' } });
+    fireEvent.change(screen.getByLabelText('Comisión de venta AAPL #1'), { target: { value: '1,05' } });
     fireEvent.click(screen.getByText('Confirmar cierre'));
 
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -123,7 +124,7 @@ describe('InversionesBody', () => {
         body: JSON.stringify({
           portfolio: 'Cartera Prueba',
           fecha: '2026-06-15T23:00',
-          prices: [{ holdingId: 1, closePrice: 150.25 }],
+          prices: [{ holdingId: 1, closePrice: 150.25, saleCommission: 1.05 }],
         }),
       }),
     );
@@ -158,6 +159,7 @@ describe('InversionesBody', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Hora (24 horas)' }), { target: { value: '00' } });
     expect(container.querySelector('input[type="datetime-local"]')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Precio de venta AAPL'), { target: { value: '155,25' } });
+    fireEvent.change(screen.getByLabelText('Comisión total de venta (USD)'), { target: { value: '2,50' } });
     fireEvent.click(screen.getByText('Confirmar venta'));
 
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -165,11 +167,35 @@ describe('InversionesBody', () => {
       '/api/accounts/investment1/portfolio-holdings/close-position',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ portfolio: 'Cartera Prueba', ticker: 'AAPL', closePrice: 155.25, fecha: '2026-10-02T00:00' }),
+        body: JSON.stringify({ portfolio: 'Cartera Prueba', ticker: 'AAPL', closePrice: 155.25, fecha: '2026-10-02T00:00', saleCommission: 2.5 }),
       }),
     );
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(await screen.findByText('Posición AAPL cerrada')).toBeInTheDocument();
+  });
+
+  it('vende un solo lote con su comisión', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const report = backendFixture.investment1_carteras_report_3m;
+    const onSaved = vi.fn();
+    const { container } = renderBody({ account: 'investment1', report, currency: 'USD', onSaved });
+    fireEvent.click(container.querySelector('details.portfolio-holding-details summary')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Vender lote' }));
+    fireEvent.change(screen.getByLabelText('Precio de venta bruto (USD)'), { target: { value: '170,1234' } });
+    fireEvent.change(screen.getByLabelText('Comisión de venta (USD)'), { target: { value: '1,25' } });
+    fireEvent.change(container.querySelector('.overlay input[type="date"]')!, { target: { value: '2026-06-15' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Hora (24 horas)' }), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar venta' }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/accounts/investment1/portfolio-holdings/1',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ closePrice: 170.1234, saleCommission: 1.25, fecha: '2026-06-15T10:00' }),
+      }),
+    );
   });
 
   it('el precio de mercado se muestra a 2 decimales, sin la basura IEEE de yfinance', () => {
@@ -234,14 +260,18 @@ describe('InversionesBody', () => {
   it('al desplegar una cartera cerrada muestra solo los lotes vendidos de su ticker', async () => {
     const lots = [
       { id: 2, portfolio: 'Cartera Prueba', ticker: 'MSFT', company: 'Microsoft Corp.', shares: 5, avgPrice: 200, capital: 1000,
-        closePrice: 180, proceeds: 900, pnl: -100, pnlPct: -10, contributedAt: '2026-05-01' },
+        closePrice: 180.00012345, proceeds: 898.75, pnl: -101.25, pnlPct: -10.125, contributedAt: '2026-05-01',
+        saleCommission: 1.25012345, buyCommission: 0, closedAt: '2026-06-01T10:00:00' },
       { id: 1, portfolio: 'Cartera Prueba', ticker: 'AAPL', company: 'Apple Inc.', shares: 10, avgPrice: 100, capital: 1000,
         closePrice: 150, proceeds: 1500, pnl: 500, pnlPct: 50, contributedAt: '2026-05-01' },
     ];
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => lots });
+    const fetchMock = vi.fn().mockImplementation((_url, init) => Promise.resolve({
+      ok: true, json: async () => init?.method === 'PUT' ? { ok: true } : lots,
+    }));
     vi.stubGlobal('fetch', fetchMock);
     const report = backendFixture.investment1_carteras_report_3m;
-    const { container } = renderBody({ account: 'investment1', report, currency: 'USD', onSaved: () => {} });
+    const onSaved = vi.fn();
+    const { container } = renderBody({ account: 'investment1', report, currency: 'USD', onSaved });
 
     const history = container.querySelector('.investment-portfolio-history') as HTMLElement;
     const details = within(history).getByText('Cartera Prueba · MSFT').closest('details') as HTMLDetailsElement;
@@ -251,5 +281,16 @@ describe('InversionesBody', () => {
     expect(await within(details).findByText('Microsoft Corp.')).toBeInTheDocument();
     expect(within(details).queryByText('Apple Inc.')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/api/accounts/investment1/portfolio-holdings/closed');
+    fireEvent.click(within(details).getByRole('button', { name: 'Editar venta' }));
+    const saleCommission = screen.getByLabelText('Comisión de venta (USD)');
+    expect(screen.getByLabelText('Precio de venta bruto (USD)')).toHaveValue('180.00012345');
+    expect(saleCommission).toHaveValue('1.25012345');
+    fireEvent.change(saleCommission, { target: { value: '2,10012345' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar venta' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(fetchMock).toHaveBeenCalledWith('/api/accounts/investment1/portfolio-holdings/2', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ saleCommission: 2.10012345 }),
+    }));
+    expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/closed')).length).toBeGreaterThanOrEqual(2);
   });
 });

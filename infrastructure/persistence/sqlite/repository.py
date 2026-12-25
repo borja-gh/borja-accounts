@@ -117,20 +117,6 @@ class SQLiteMovementRepository:
             self._replace_movements(conn, account_id, movements)
             self._backfill_transfer_links(conn)
 
-    def save_portfolio_closure(self, account_id: str, holding_prices: dict[int, float],
-                               movements: list[Movement]) -> None:
-        with self.transaction() as conn:
-            for holding_id, close_price in holding_prices.items():
-                updated = conn.execute(
-                    "UPDATE portfolio_holdings SET close_price_usd = ? "
-                    "WHERE id = ? AND account_id = ? AND close_price_usd IS NULL",
-                    (close_price, holding_id, account_id),
-                )
-                if updated.rowcount != 1:
-                    raise PortfolioHoldingNotFoundError(f"La posición {holding_id} ya no está abierta")
-            self._replace_movements(conn, account_id, movements)
-            self._backfill_transfer_links(conn)
-
     @staticmethod
     def _replace_movements(conn, account_id: str, movements: list[Movement]) -> None:
         currency = conn.execute("SELECT currency FROM accounts WHERE id = ?", (account_id,)).fetchone()[0]
@@ -179,7 +165,8 @@ class SQLiteMovementRepository:
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT id, account_id, portfolio, ticker, company, shares, price_usd, "
-                "capital_usd, fee_usd, contributed_at, source_file, close_price_usd, note, current_price_usd, currency "
+                "capital_usd, fee_usd, contributed_at, source_file, close_price_usd, note, current_price_usd, currency, "
+                "buy_commission, sale_commission "
                 "FROM portfolio_holdings WHERE account_id = ? ORDER BY contributed_at, id",
                 (account_id,),
             ).fetchall()
@@ -188,7 +175,7 @@ class SQLiteMovementRepository:
                 id=r[0], account_id=r[1], portfolio=r[2], ticker=r[3], company=r[4],
                 shares=r[5], price_usd=r[6], capital_usd=r[7], fee_usd=r[8],
                 contributed_at=r[9], source_file=r[10], close_price_usd=r[11], note=r[12],
-                current_price_usd=r[13], currency=r[14],
+                current_price_usd=r[13], currency=r[14], buy_commission=r[15], sale_commission=r[16],
             )
             for r in rows
         ]
@@ -202,7 +189,7 @@ class SQLiteMovementRepository:
         with self.transaction() as conn:
             currency = self.get_account(account_id).currency
             existing = conn.execute(
-                "SELECT portfolio, ticker, contributed_at, currency, close_price_usd, note, current_price_usd "
+                "SELECT portfolio, ticker, contributed_at, currency, close_price_usd, note, current_price_usd, buy_commission, sale_commission "
                 "FROM portfolio_holdings WHERE account_id = ?",
                 (account_id,),
             ).fetchall()
@@ -211,17 +198,21 @@ class SQLiteMovementRepository:
             conn.executemany(
                 "INSERT INTO portfolio_holdings "
                 "(account_id, portfolio, ticker, company, shares, price_usd, capital_usd, fee_usd, "
-                "contributed_at, source_file, close_price_usd, note, current_price_usd, currency) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "contributed_at, source_file, close_price_usd, note, current_price_usd, currency, buy_commission, sale_commission) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     (
                         h.account_id, h.portfolio, h.ticker, h.company, h.shares,
                         h.price_usd, h.capital_usd, h.fee_usd, h.contributed_at, h.source_file,
                         *preserved.get(
                             (h.portfolio, h.ticker, h.contributed_at, resolve_currency(currency, h.currency)),
-                            (h.close_price_usd, h.note, h.current_price_usd),
-                        ),
+                            (h.close_price_usd, h.note, h.current_price_usd, h.buy_commission, h.sale_commission),
+                        )[:3],
                         resolve_currency(currency, h.currency),
+                        *preserved.get(
+                            (h.portfolio, h.ticker, h.contributed_at, resolve_currency(currency, h.currency)),
+                            (h.close_price_usd, h.note, h.current_price_usd, h.buy_commission, h.sale_commission),
+                        )[3:],
                     )
                     for h in holdings
                 ],
@@ -234,23 +225,23 @@ class SQLiteMovementRepository:
             cur = conn.execute(
                 "INSERT INTO portfolio_holdings "
                 "(account_id, portfolio, ticker, company, shares, price_usd, capital_usd, fee_usd, "
-                "contributed_at, source_file, close_price_usd, note, current_price_usd, currency) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "contributed_at, source_file, close_price_usd, note, current_price_usd, currency, buy_commission, sale_commission) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     holding.account_id, holding.portfolio, holding.ticker, holding.company,
                     holding.shares, holding.price_usd, holding.capital_usd, holding.fee_usd,
                     holding.contributed_at, holding.source_file, holding.close_price_usd,
                     holding.note, holding.current_price_usd, currency,
+                    holding.buy_commission, holding.sale_commission,
                 ),
             )
             return int(cur.lastrowid)
 
-    def update_portfolio_holding(self, holding_id: int, close_price_usd: float | None, note: str | None,
-                                  current_price_usd: float | None) -> None:
+    def update_portfolio_holding(self, holding: PortfolioHolding) -> None:
         with self._connect() as conn:
             conn.execute(
-                "UPDATE portfolio_holdings SET close_price_usd = ?, note = ?, current_price_usd = ? WHERE id = ?",
-                (close_price_usd, note, current_price_usd, holding_id),
+                "UPDATE portfolio_holdings SET note = ?, current_price_usd = ? WHERE id = ? AND account_id = ?",
+                (holding.note, holding.current_price_usd, holding.id, holding.account_id),
             )
 
     def save_holdings_and_movements(self, account_id: str, holdings: list[PortfolioHolding],
@@ -259,10 +250,12 @@ class SQLiteMovementRepository:
             for h in holdings:
                 updated = conn.execute(
                     "UPDATE portfolio_holdings SET portfolio = ?, ticker = ?, company = ?, shares = ?, "
-                    "price_usd = ?, capital_usd = ?, fee_usd = ?, contributed_at = ?, current_price_usd = ? "
+                    "price_usd = ?, capital_usd = ?, fee_usd = ?, contributed_at = ?, current_price_usd = ?, "
+                    "buy_commission = ?, sale_commission = ?, close_price_usd = ?, note = ? "
                     "WHERE id = ? AND account_id = ?",
                     (h.portfolio, h.ticker, h.company, h.shares, h.price_usd, h.capital_usd,
-                     h.fee_usd, h.contributed_at, h.current_price_usd, h.id, account_id),
+                     h.fee_usd, h.contributed_at, h.current_price_usd, h.buy_commission, h.sale_commission,
+                     h.close_price_usd, h.note, h.id, account_id),
                 )
                 if updated.rowcount != 1:
                     raise PortfolioHoldingNotFoundError(f"Holding {h.id} no encontrada en '{account_id}'")

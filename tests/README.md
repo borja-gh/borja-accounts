@@ -36,6 +36,8 @@ El ranking **Media/mes** divide entre los meses de calendario de la ventana, inc
 
 `test_consolidated_kpis.py` protege la media histórica del resumen de todas las cuentas: periodos naturales previos con huecos a cero, primer periodo parcial sin prorrateo, rangos personalizados de igual duración, exclusión del periodo mostrado y de bloques aún no terminados, conversión con un único FX por divisa, PnL realizado, devoluciones y transferencias excluidas de ingresos. Comprueba los deltas previos y el contrato HTTP ampliado, sin modificar el golden master.
 
+`test_holding_commissions.py` verifica el redondeo del efectivo al liquidar, la precisión de precios y comisiones al editar notas y fechas, el reparto agrupado, su atomicidad, la liquidación en la divisa nativa de cada lote en cuentas fijas y mixtas y la migración repetible en SQLite temporal. El golden master comprueba los valores cero de `buyCommission` y `saleCommission` en los lotes del escenario sin comisiones; su única diferencia respecto al snapshot previo es la aparición de esos dos campos con valor `0.0`.
+
 ## Regenerar (solo tras un cambio de comportamiento intencional y revisado)
 
 ```bash

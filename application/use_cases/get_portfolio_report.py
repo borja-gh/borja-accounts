@@ -45,6 +45,7 @@ class GetPortfolioReportUseCase:
                     {
                         "id": h.id, "ticker": h.ticker, "company": h.company,
                         "shares": h.shares, "avgPrice": h.avg_price_usd, "capital": h.capital_usd,
+                        "buyCommission": h.buy_commission, "saleCommission": h.sale_commission,
                         "closePrice": h.close_price_usd, "currentPrice": h.current_price_usd,
                         "pnl": h.pnl_usd, "pnlPct": h.pnl_pct,
                         "note": h.note,

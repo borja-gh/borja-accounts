@@ -8,14 +8,14 @@ import { parseDecimal } from '../../lib/math';
 interface Props {
   account: AccountId;
   currency: string;
-  holding: PortfolioHoldingDetail;
+  holding: Pick<PortfolioHoldingDetail, 'id' | 'ticker' | 'company' | 'shares' | 'avgPrice' | 'capital' | 'closePrice' | 'buyCommission'>;
   onClose: () => void;
   onSaved: () => void;
 }
 
 const AMOUNT_FIELDS = [
   { key: 'shares', label: 'Títulos', message: 'Número de títulos inválido' },
-  { key: 'price', label: 'Precio medio', message: 'Precio medio inválido' },
+  { key: 'price', label: 'Precio de compra bruto', message: 'Precio de compra inválido' },
   { key: 'capital', label: 'Invertido', message: 'Invertido inválido' },
 ] as const;
 
@@ -31,7 +31,8 @@ export function EditHoldingModal({ account, currency, holding, onClose, onSaved 
   const [ticker, setTicker] = useState(initial.ticker);
   const [company, setCompany] = useState(initial.company);
   const [amounts, setAmounts] = useState({ shares: initial.shares, price: initial.price, capital: initial.capital });
-  const [fee, setFee] = useState('');
+  const initialCommission = holding.buyCommission ?? 0;
+  const [buyCommission, setBuyCommission] = useState(String(initialCommission));
   const [contributedAt, setContributedAt] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const showToast = useToast();
@@ -64,14 +65,12 @@ export function EditHoldingModal({ account, currency, holding, onClose, onSaved 
       body[field.key] = value;
     }
 
-    if (fee.trim() !== '') {
-      const value = parseDecimal(fee);
-      if (!(value >= 0)) {
-        showToast('Comisión inválida', 'err');
-        return;
-      }
-      body.fee = value;
+    const commission = parseDecimal(buyCommission.trim() || '0');
+    if (!Number.isFinite(commission) || commission < 0) {
+      showToast('Comisión de compra inválida', 'err');
+      return;
     }
+    if (commission !== initialCommission) body.buyCommission = commission;
     if (contributedAt) body.contributedAt = contributedAt;
 
     if (Object.keys(body).length === 0) {
@@ -102,7 +101,7 @@ export function EditHoldingModal({ account, currency, holding, onClose, onSaved 
         <h3>{`Editar lote ${holding.ticker}`}</h3>
         {closed && (
           <p className="hint-total" style={{ minHeight: 0, marginBottom: 12 }}>
-            Lote cerrado: solo se pueden cambiar el ticker, la empresa y la comisión.
+            En un lote cerrado puedes corregir el ticker, la empresa y la comisión de compra.
           </p>
         )}
         <div className="fg">
@@ -124,7 +123,7 @@ export function EditHoldingModal({ account, currency, holding, onClose, onSaved 
           />
         </div>
         <div className="fg">
-          <label>{`Precio medio (${currency})`}</label>
+          <label>{`Precio de compra bruto (${currency})`}</label>
           <input
             type="text"
             inputMode="decimal"
@@ -134,7 +133,7 @@ export function EditHoldingModal({ account, currency, holding, onClose, onSaved 
           />
         </div>
         <div className="fg">
-          <label>{`Invertido (${currency})`}</label>
+          <label>{`Invertido con comisión (${currency})`}</label>
           <input
             type="text"
             inputMode="decimal"
@@ -144,13 +143,13 @@ export function EditHoldingModal({ account, currency, holding, onClose, onSaved 
           />
         </div>
         <div className="fg">
-          <label>{`Comisión (${currency})`}</label>
+          <label htmlFor="edit-buy-commission">{`Comisión de compra (${currency})`}</label>
           <input
+            id="edit-buy-commission"
             type="text"
             inputMode="decimal"
-            placeholder="sin cambios"
-            value={fee}
-            onChange={(e) => setFee(e.target.value)}
+            value={buyCommission}
+            onChange={(e) => setBuyCommission(e.target.value)}
           />
         </div>
         {!closed && (
@@ -159,9 +158,11 @@ export function EditHoldingModal({ account, currency, holding, onClose, onSaved 
             <DateTimeField value={contributedAt} onChange={setContributedAt} />
           </div>
         )}
-        <p className="hint-total" style={{ minHeight: 0, marginBottom: 12 }}>
-          Títulos × precio medio = invertido. Si cambias títulos o invertido se recalcula el precio medio; si cambias el precio medio, se recalcula el invertido.
-        </p>
+        {!closed && (
+          <p className="hint-total" style={{ minHeight: 0, marginBottom: 12 }}>
+            Invertido = títulos × precio bruto + comisión de compra.
+          </p>
+        )}
         <div className="modal-actions">
           <button className="btn btn-ghost" onClick={onClose}>
             Cancelar

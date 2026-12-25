@@ -211,6 +211,8 @@ export interface PortfolioHoldingDetail {
   shares: number;
   avgPrice: number;
   capital: number;
+  buyCommission: number;
+  saleCommission: number;
   closePrice: number | null;
   currentPrice: number | null;
   pnl: number | null;
@@ -274,6 +276,7 @@ export interface UpdatePortfolioHoldingRequest {
   currentPrice?: number | null;
   note?: string | null;
   fecha?: string;
+  saleCommission?: number;
 }
 
 export interface CreateHoldingRequest {
@@ -285,6 +288,7 @@ export interface CreateHoldingRequest {
   price: number;
   capital?: number;
   fee?: number;
+  buyCommission?: number;
   fecha?: string;
 }
 
@@ -294,6 +298,7 @@ export interface CreateHoldingResult {
   portfolio?: string;
   ticker?: string;
   capital?: number;
+  buyCommission?: number;
   caja?: number;
   error?: string;
 }
@@ -311,6 +316,8 @@ export interface UpdatePortfolioHoldingResult {
   closePrice: number | null;
   currentPrice: number | null;
   note: string | null;
+  saleCommission?: number;
+  proceeds?: number;
   error?: string;
 }
 
@@ -321,12 +328,15 @@ export interface EditPortfolioHoldingRequest {
   price?: number;
   capital?: number;
   fee?: number;
+  buyCommission?: number;
   contributedAt?: string;
 }
 
 export interface EditPortfolioHoldingResult {
   ok: boolean;
   id?: number;
+  capital?: number;
+  buyCommission?: number;
   error?: string;
 }
 
@@ -338,11 +348,15 @@ export interface ClosedPortfolioHolding {
   shares: number;
   avgPrice: number;
   capital: number;
+  buyCommission: number;
+  saleCommission: number;
   closePrice: number;
   proceeds: number;
   pnl: number;
   pnlPct: number | null;
   contributedAt: string;
+  closedAt: string | null;
+  currency?: Currency;
 }
 
 export interface RenamePortfolioRequest {
@@ -370,7 +384,7 @@ export interface ClosePortfolioRequest {
   currency?: Currency;
   portfolio: string;
   fecha: string;
-  prices: Array<{ holdingId: number; closePrice: number }>;
+  prices: Array<{ holdingId: number; closePrice: number; saleCommission?: number }>;
 }
 
 export interface ClosePortfolioResult {
@@ -386,6 +400,7 @@ export interface ClosePortfolioPositionRequest {
   ticker: string;
   closePrice: number;
   fecha: string;
+  saleCommission?: number;
 }
 
 export interface ClosePortfolioPositionResult {

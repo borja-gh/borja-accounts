@@ -85,6 +85,13 @@ movimiento ordinario sin enlace. No se exponen filas sintéticas de
 holdings como movimientos persistidos. El saldo de inversión reutiliza
 `build_investment_ledger`.
 
+En cuentas INVESTMENT, `movements:read` devuelve `Inversión` por el coste
+con comisión de compra e `Inversión_r` por el cobro neto de la comisión de
+venta. Los importes de lotes se liquidan a céntimos en la divisa nativa
+del lote. `balances:read` refleja la diferencia entre ambos importes al
+cerrar. Los movimientos históricos conservan el importe guardado. La
+integración expone esos movimientos y el saldo con sus permisos vigentes.
+
 Cada lectura usa una instantánea SQLite con `PRAGMA query_only = ON`.
 El backfill histórico de enlaces se ejecuta al abrir el repositorio y en
 las escrituras del propietario; las lecturas y escrituras de agentes no
