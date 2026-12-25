@@ -24,6 +24,7 @@ consultados con `GET /api/accounts/{cuenta}/investment-kpis?period=mes&currency=
 El selector de divisa de una cuenta mixta muestra ambos saldos nativos y un botón
 **Cambiar divisa** que abre la transferencia con origen y destino en la misma cuenta y
 divisas opuestas. El modal muestra el importe de destino con el tipo introducido o
-consultado por el usuario («tipo confirmado por ti») y descarta el tipo de cambio al
-cambiar el par de divisas, para no reutilizar un FX obsoleto. Las transferencias entre
-cuentas distintas siguen el flujo habitual del modal.
+consultado. Al pulsar **Transferir** se confirma ese tipo. Cambiar el par de divisas
+descarta la cotización anterior. Una respuesta pendiente conserva el tipo que el usuario
+haya introducido mientras esperaba. Las transferencias entre cuentas distintas se
+inician desde la cabecera.

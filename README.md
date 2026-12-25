@@ -293,7 +293,7 @@ Por defecto se muestran los **últimos 20 movimientos**. En las cuentas mixtas e
 
 El alta admite salidas independientes de tipo `Transferencia`, que conservan el tipo al editarse. Las patas enlazadas mantienen tipo, concepto, divisa e importe y sincronizan fecha y detalle, incluso si una pata histórica tiene importe cero. Una transferencia nueva entre divisas exige un importe de destino positivo tras el redondeo a céntimos. Borrar una pata enlazada elimina también su contraparte.
 
-Encima hay un **buscador** (tipo / concepto / subconcepto / importe exacto / fecha) sobre el histórico de la divisa activa. El filtro por subconcepto aparece cuando se define un concepto existente y sus sugerencias se limitan a ese concepto. El importe exacto acepta coma o punto decimal y se combina con los demás filtros. Con búsqueda activa se muestran hasta 500 resultados; **Limpiar** vuelve a los últimos 20.
+Encima hay un **buscador** (tipo / concepto / subconcepto / importe exacto / fecha) sobre las divisas seleccionadas en la tabla. El filtro por subconcepto aparece cuando se define un concepto existente y sus sugerencias se limitan a ese concepto. El importe exacto acepta coma o punto decimal y se combina con los demás filtros. Con búsqueda activa se muestran hasta 500 resultados; **Limpiar** vuelve a los últimos 20.
 
 Clic en un concepto de la tabla filtra por ese concepto.
 
