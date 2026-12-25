@@ -5,13 +5,37 @@ import { extractVisibleText } from '../../test/extractVisibleText';
 import { KpiCards } from './KpiCards';
 import type { AccountKpis, KpiPeriod } from '../../api/types';
 
+function fmtEur(value: number): string {
+  return value.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '€';
+}
+
+function deltaText(diff: number): string {
+  if (diff === 0) return '= igual al período anterior';
+  return `${diff > 0 ? '↑ +' : '↓ '}${fmtEur(diff)} vs ant.`;
+}
+
 describe('KpiCards (CASH)', () => {
   it.each(['mes', 'trimestre', 'año'] satisfies KpiPeriod[])(
     'coincide con el golden master para period=%s',
     (period) => {
       const kpi = backendFixture.cash1_kpis_by_period[period];
+      expect(kpi.gastosBrutos).toBeDefined();
+      expect(kpi.devoluciones).toBeDefined();
+      expect(kpi.gastosBrutosDelta).toBeDefined();
+      expect(kpi.devolucionesDelta).toBeDefined();
+      expect(kpi.gastosBrutos! - kpi.devoluciones!).toBe(kpi.gastos);
+      const expected = [...expectedValues.cash1_kpis[period]];
+      expected.splice(8, 0,
+        'Gasto bruto',
+        fmtEur(kpi.gastosBrutos!),
+        deltaText(kpi.gastosBrutosDelta!.diff),
+        'Devoluciones',
+        fmtEur(kpi.devoluciones!),
+        deltaText(kpi.devolucionesDelta!.diff),
+        'Gasto bruto − Devoluciones = Gasto neto',
+      );
       const { container } = render(<KpiCards kpi={kpi} period={period} currency="EUR" />);
-      expect(extractVisibleText(container)).toEqual(expectedValues.cash1_kpis[period]);
+      expect(extractVisibleText(container)).toEqual(expected);
     },
   );
 
