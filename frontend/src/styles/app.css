@@ -1403,7 +1403,6 @@
     .kpi-subdetail-row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
     .kpi-subdetail-row strong { font-family: var(--font-mono); font-weight: 500; font-variant-numeric: tabular-nums; }
     .kpi-subdetail .kpi-delta { margin-top: 0; }
-    .kpi-subdetail-formula { margin: 4px 0 0; font-size: 11px; color: var(--muted); }
     .portfolio-holding-summary { cursor: pointer; list-style: none; font-size: 13px; }
     .portfolio-holding-summary::-webkit-details-marker { display: none; }
     .portfolio-holding-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }

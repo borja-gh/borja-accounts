@@ -24,13 +24,14 @@ describe('KpiCards (CASH)', () => {
       expect(kpi.gastosBrutosDelta).toBeDefined();
       expect(kpi.devolucionesDelta).toBeDefined();
       expect(kpi.gastosBrutos! - kpi.devoluciones!).toBe(kpi.gastos);
-      if (kpi.entradas !== undefined) {
-        expect(kpi.entradas).toBe(kpi.ingresos + kpi.devoluciones);
-      }
+      expect(kpi.entradas).toBeDefined();
+      expect(kpi.entradasDelta).toBeDefined();
+      expect(kpi.entradas).toBe(kpi.ingresos + kpi.devoluciones);
+      expect(kpi.entradasDelta.diff).toBe(kpi.ingresosDelta.diff + kpi.devolucionesDelta!.diff);
       const historical = [...expectedValues.cash1_kpis[period]];
       historical[2] = `Ingresos y devoluciones · ${historical[2].split(' · ')[1]}`;
-      historical[3] = fmtEur(kpi.entradas ?? kpi.ingresos);
-      historical[4] = deltaText((kpi.entradasDelta ?? kpi.ingresosDelta).diff);
+      historical[3] = fmtEur(kpi.entradas!);
+      historical[4] = deltaText(kpi.entradasDelta!.diff);
       historical[5] = `Gastos (brutos) · ${historical[5].split(' · ')[1]}`;
       historical[6] = fmtEur(kpi.gastosBrutos ?? kpi.gastos);
       historical[7] = deltaText((kpi.gastosBrutosDelta ?? kpi.gastosDelta).diff);
@@ -62,12 +63,17 @@ describe('KpiCards (CASH)', () => {
     expect(screen.getByText(fmtEur(1020))).toBeInTheDocument();
     expect(screen.getByText('170,00€')).toBeInTheDocument();
     expect(document.querySelector('.kpi-expandable')).not.toHaveClass('is-open');
-    fireEvent.click(screen.getByRole('button', { name: 'Ver desglose' }));
+    const toggle = screen.getByRole('button', { name: 'Ver desglose' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-controls', 'kpi-ingresos-detalle');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(document.querySelector('.kpi-expandable')).toHaveClass('is-open');
+    expect(document.getElementById('kpi-ingresos-detalle')).toBeInTheDocument();
     expect(screen.getByText('Devoluciones')).toBeInTheDocument();
     expect(screen.getByText('20,00€')).toBeInTheDocument();
     expect(screen.getByText('↑ +10,00€ vs ant.')).toHaveClass('pos');
-    expect(screen.getByText('Ingresos + Devoluciones = Entradas')).toBeInTheDocument();
+    expect(screen.queryByText('Ingresos + Devoluciones = Entradas')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Ocultar desglose' }));
     expect(document.querySelector('.kpi-expandable')).not.toHaveClass('is-open');
   });

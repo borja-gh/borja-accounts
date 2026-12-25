@@ -55,11 +55,6 @@ export function KpiCards({ kpi, period, currency }: Props) {
                   )}
                 </>
               )}
-              {kpi.entradas !== undefined && kpi.devoluciones !== undefined && (
-                <p className="kpi-subdetail-formula">
-                  Ingresos + Devoluciones = Entradas
-                </p>
-              )}
             </div>
           </div>
         </div>
