@@ -61,7 +61,7 @@ function App() {
     <ToastProvider>
       <Header
         accounts={accounts}
-        onOpenTransfer={() => setTransferModalOpen(true)}
+        onOpenTransfer={() => { setTransferInitial(null); setTransferModalOpen(true); }}
         onOpenSettings={() => setSettingsOpen(true)}
       />
       {accounts && (
@@ -146,8 +146,8 @@ function App() {
       <TransferModal
         open={transferModalOpen}
         accounts={accounts ?? []}
-        onClose={() => setTransferModalOpen(false)}
-        onSaved={() => viewRef.current?.refreshAll()}
+        onClose={() => { setTransferModalOpen(false); setTransferInitial(null); }}
+        onSaved={() => { setTransferModalOpen(false); setTransferInitial(null); viewRef.current?.refreshAll(); }}
         initial={transferInitial ?? undefined}
       />
       <CreateAccountModal
