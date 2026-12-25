@@ -160,6 +160,73 @@ describe('SettingsPanel', () => {
     ));
   });
 
+  it('reconsulta currency-options tras convertir y muestra la reversión sin salir de la pestaña', async () => {
+    let converted = false;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('currency-options')) {
+        return { ok: true, json: async () => converted ? {
+          currency: 'MIXED', revertTo: 'EUR', blockedReason: null,
+          byCurrency: {
+            EUR: { movementCount: 3, holdingCount: 0, balance: 100 },
+            USD: { movementCount: 0, holdingCount: 0, balance: 0 },
+          },
+        } : {
+          currency: 'EUR', revertTo: null, blockedReason: null,
+          byCurrency: {
+            EUR: { movementCount: 3, holdingCount: 0, balance: 100 },
+            USD: { movementCount: 0, holdingCount: 0, balance: 0 },
+          },
+        } };
+      }
+      if (init?.method === 'PUT') { converted = true; return { ok: true, json: async () => ({ ok: true, id: 'cash' }) }; }
+      return { ok: true, json: async () => consolidatedKpi };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const utils = render(
+      <ToastProvider>
+        <SettingsPanel open accounts={accounts} selected={accounts[0]} onDataChanged={vi.fn()} onConverted={vi.fn()} onClose={vi.fn()} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Cuenta' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Convertir a mixta EUR/USD' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+    const mixed: AccountSummary = { id: 'cash', name: 'Cash demo', kind: 'CASH', currency: 'MIXED', balances: { EUR: 100, USD: 0 } };
+    utils.rerender(
+      <ToastProvider>
+        <SettingsPanel open accounts={[mixed]} selected={mixed} onDataChanged={vi.fn()} onConverted={vi.fn()} onClose={vi.fn()} />
+      </ToastProvider>,
+    );
+    expect(await screen.findByRole('button', { name: 'Revertir a EUR' })).toBeInTheDocument();
+  });
+
+  it('muestra error reintentable si currency-options falla y recupera al reintentar', async () => {
+    let calls = 0;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).includes('currency-options')) {
+        calls += 1;
+        if (calls === 1) return { ok: false, json: async () => ({ error: 'fallo' }) };
+        return { ok: true, json: async () => ({
+          currency: 'EUR', revertTo: null, blockedReason: null,
+          byCurrency: {
+            EUR: { movementCount: 1, holdingCount: 0, balance: 10 },
+            USD: { movementCount: 0, holdingCount: 0, balance: 0 },
+          },
+        }) };
+      }
+      return { ok: true, json: async () => consolidatedKpi };
+    }));
+    render(
+      <ToastProvider>
+        <SettingsPanel open accounts={accounts} selected={accounts[0]} onDataChanged={vi.fn()} onConverted={vi.fn()} onClose={vi.fn()} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Cuenta' }));
+    expect(await screen.findByText(/No se pudieron cargar las opciones de divisa/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Convertir a mixta EUR/USD' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Convertir a mixta EUR/USD' })).not.toBeDisabled());
+  });
+
   it('no renderiza cuando está cerrado', () => {
     vi.stubGlobal('fetch', vi.fn());
     const { container } = render(

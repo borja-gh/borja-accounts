@@ -32,6 +32,8 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onConve
   const [activeSection, setActiveSection] = useState<SectionKey>('cuentas');
   const [convertingCurrency, setConvertingCurrency] = useState(false);
   const [currencyOptions, setCurrencyOptions] = useState<CurrencyOptions | null>(null);
+  const [currencyOptionsError, setCurrencyOptionsError] = useState(false);
+  const [optionsRetry, setOptionsRetry] = useState(0);
   const [pendingCurrency, setPendingCurrency] = useState<AccountCurrency | null>(null);
   const [investmentByCurrency, setInvestmentByCurrency] = useState<Record<Currency, InvestmentKpis | null> | null>(null);
   const showToast = useToast();
@@ -82,12 +84,18 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onConve
     if (!open || current !== 'cuenta' || !selected) return;
     let active = true;
     setCurrencyOptions(null);
+    setCurrencyOptionsError(false);
     setPendingCurrency(null);
+    setInvestmentByCurrency(null);
     fetchCurrencyOptions(selected.id)
-      .then((result) => { if (active) setCurrencyOptions(result); })
-      .catch(() => { if (active) setCurrencyOptions(null); });
+      .then((result) => {
+        if (!active) return;
+        if (result) setCurrencyOptions(result);
+        else setCurrencyOptionsError(true);
+      })
+      .catch(() => { if (active) setCurrencyOptionsError(true); });
     return () => { active = false; };
-  }, [open, current, selected?.id]);
+  }, [open, current, selected?.id, selected?.currency, optionsRetry]);
 
   useEffect(() => {
     if (!open || current !== 'cuenta' || !selected || selected.currency !== 'MIXED' || selected.kind !== 'INVESTMENT') return;
@@ -234,6 +242,13 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onConve
                         <p className="settings-currency-blocked">
                           Reversión no disponible{currencyOptions.blockedReason ? `: ${currencyOptions.blockedReason}` : '.'}
                         </p>
+                      ) : currencyOptionsError ? (
+                        <p className="settings-currency-blocked" role="alert">
+                          No se pudieron cargar las opciones de divisa.{' '}
+                          <button type="button" className="btn btn-ghost btn-compact" onClick={() => setOptionsRetry((value) => value + 1)}>
+                            Reintentar
+                          </button>
+                        </p>
                       ) : (
                         <p className="settings-currency-blocked">Cargando opciones de divisa…</p>
                       )}
@@ -241,6 +256,14 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onConve
                   ) : (
                     <>
                       <span>{selected.currency}</span>
+                      {currencyOptionsError && (
+                        <p className="settings-currency-blocked" role="alert">
+                          No se pudieron cargar las opciones de divisa.{' '}
+                          <button type="button" className="btn btn-ghost btn-compact" onClick={() => setOptionsRetry((value) => value + 1)}>
+                            Reintentar
+                          </button>
+                        </p>
+                      )}
                       <button type="button" className="btn btn-ghost btn-compact"
                         disabled={convertingCurrency || !currencyOptions} onClick={() => setPendingCurrency('MIXED')}>
                         Convertir a mixta EUR/USD
@@ -262,7 +285,11 @@ export function SettingsPanel({ open, accounts, selected, onDataChanged, onConve
                           </div>
                         ))}
                       </dl>
-                      <p>La moneda de los apuntes no cambia: los importes existentes conservan su divisa; solo se habilita la segunda divisa.</p>
+                      {pendingCurrency === 'MIXED' ? (
+                        <p>La moneda de los apuntes no cambia: los importes existentes conservan su divisa; solo se habilita la segunda divisa.</p>
+                      ) : (
+                        <p>Reversión: se retira la segunda divisa y la cuenta vuelve a {pendingCurrency}. La moneda de los apuntes no cambia: los importes existentes conservan su divisa.</p>
+                      )}
                       {currencyOptions.blockedReason && (
                         <p className="settings-currency-blocked" role="alert">Motivo de bloqueo: {currencyOptions.blockedReason}</p>
                       )}

@@ -40,6 +40,27 @@ describe('ExchangeRateField', () => {
     expect(await screen.findByText('Tipo EUR→USD: 1.0875')).toBeInTheDocument();
   });
 
+  it('conserva la entrada manual si llega una cotización pendiente', async () => {
+    const pending = deferredResponse();
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending.promise));
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <ToastProvider>
+        <ExchangeRateField from="EUR" to="USD" value="1.5" onChange={onChange} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByText('Consultar ahora'));
+    onChange.mockClear();
+    rerender(
+      <ToastProvider>
+        <ExchangeRateField from="EUR" to="USD" value="2.0" onChange={onChange} />
+      </ToastProvider>,
+    );
+    await act(async () => { pending.resolve(quoteResponse('EUR', 'USD', 1.25)); });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByText('Tipo EUR→USD: 1.25')).not.toBeInTheDocument();
+  });
+
   it('ignora la respuesta del par anterior aunque la nueva consulta siga pendiente', async () => {
     const previous = deferredResponse();
     const current = deferredResponse();

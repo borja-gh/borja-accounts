@@ -200,7 +200,7 @@ export function TransferModal({ open, accounts, onClose, onSaved, initial }: Pro
             {showPreview && (
               <span className="hint-total">
                 {money(totalNum, from)} → {money(totalNum * rateNum, to)}
-                {' '}(1 {from} = {rateNum} {to}, tipo confirmado por ti)
+                {' '}(1 {from} = {rateNum} {to}; se confirmará al pulsar Transferir)
               </span>
             )}
           </>

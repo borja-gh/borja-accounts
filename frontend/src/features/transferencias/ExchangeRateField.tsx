@@ -17,12 +17,15 @@ export function ExchangeRateField(props: Props) {
 function ExchangeRateInput({ from, to, value, onChange }: Props) {
   const [loading, setLoading] = useState(false);
   const activeRequest = useRef<symbol | null>(null);
+  const valueRef = useRef(value);
   const showToast = useToast();
 
   useLayoutEffect(() => () => { activeRequest.current = null; }, []);
+  useLayoutEffect(() => { valueRef.current = value; }, [value]);
 
   async function consult() {
     const request = Symbol();
+    const manualAtStart = value;
     activeRequest.current = request;
     setLoading(true);
     try {
@@ -30,6 +33,10 @@ function ExchangeRateInput({ from, to, value, onChange }: Props) {
       if (activeRequest.current !== request) return;
       if (!body.ok || body.rate == null) {
         showToast(body.error || `No se pudo consultar ${from}→${to}`, 'err');
+        return;
+      }
+      if (valueRef.current !== manualAtStart) {
+        showToast('Se ha conservado tu tipo introducido', 'ok');
         return;
       }
       onChange(String(body.rate));
