@@ -41,7 +41,7 @@ Requisitos: [uv](https://docs.astral.sh/uv/), Bash 3.2 o posterior y Node.js 24.
 
 La matriz de CI es Ubuntu 24.04 x86_64 y macOS 15 arm64; ejecuta pruebas backend con Python 3.11 y 3.13, pruebas y build del frontend con Node.js 24.15.0, y un smoke HTTP del launcher con reinicio y recuperación de SQLite. El launcher usa Python 3.13, instalado por `uv`; la matriz backend no selecciona ni cambia la versión del launcher. La CI usa runners sin escritorio y no sustituye la validación visual de un escritorio Linux ni acredita otras versiones o arquitecturas.
 
-Descarga el archivo `borja-accounts-0.2.0.tar.gz` de la [release](https://github.com/borja-gh/borja-accounts/releases/tag/v0.2.0), comprueba su suma con `SHA256SUMS` y descomprímelo:
+Para instalar una [versión publicada](https://github.com/borja-gh/borja-accounts/releases), descarga el archivo de fuentes y `SHA256SUMS`. Sustituye la versión del ejemplo por la que has descargado. Si ya tienes un checkout, ejecuta `./run.sh` en la raíz.
 
 ```bash
 shasum -a 256 -c SHA256SUMS
@@ -289,7 +289,7 @@ KPIs de resumen (lifetime, no afectados por el rango) y dos tablas: posiciones a
 
 #### Tabla de movimientos y buscador
 
-Por defecto se muestran los **últimos 20 movimientos** de la divisa seleccionada. **Editar** conserva los campos omitidos, incluida la precisión de la fecha y del importe. Permite reclasificar un movimiento ordinario y, en una cuenta mixta, reasignar su divisa conservando el número introducido. En CASH, una `Transferencia` sin enlace puede reclasificarse a `Gasto` conservando importe, saldo, fecha y divisa salvo edición expresa; las patas enlazadas quedan protegidas. Los movimientos de lotes se editan desde su cartera. El saldo inicial y las filas sintéticas quedan protegidos.
+Por defecto se muestran los **últimos 20 movimientos**. En las cuentas mixtas el histórico conjunto identifica la divisa y el saldo nativo de cada fila. Su filtro **Todas / EUR / USD** es independiente de la divisa de los indicadores y del panel de totales. Al añadir un movimiento se puede elegir su moneda. Al duplicar se conserva la de origen. **Editar** conserva los campos omitidos, incluida la precisión de la fecha y del importe. Permite reclasificar un movimiento ordinario y, en una cuenta mixta, reasignar su divisa conservando el número introducido. En CASH, una `Transferencia` sin enlace puede reclasificarse a `Gasto` conservando importe, saldo, fecha y divisa salvo edición expresa; las patas enlazadas quedan protegidas. Los movimientos de lotes se editan desde su cartera. El saldo inicial y las filas sintéticas quedan protegidos.
 
 El alta admite salidas independientes de tipo `Transferencia`, que conservan el tipo al editarse. Las patas enlazadas mantienen tipo, concepto, divisa e importe y sincronizan fecha y detalle, incluso si una pata histórica tiene importe cero. Una transferencia nueva entre divisas exige un importe de destino positivo tras el redondeo a céntimos. Borrar una pata enlazada elimina también su contraparte.
 
