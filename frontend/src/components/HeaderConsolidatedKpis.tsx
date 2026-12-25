@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ConsolidatedKpiBreakdownRow, Delta, KpiPeriodFilter } from '../api/types';
 import { PeriodSelector } from '../features/kpis/PeriodSelector';
 import { useConsolidatedKpis } from '../features/kpis/useConsolidatedKpis';
 import { money } from '../lib/format';
+import { Tooltip } from './Tooltip';
+import { displayTipo } from '../domain/tipos';
 
 type Currency = 'EUR' | 'USD';
 
@@ -12,19 +14,20 @@ function signedMoney(value: number, currency: string) {
   return money(0, currency);
 }
 
-function Comparison({ label, delta, currency, inverse, average, title }: {
+function Comparison({ label, delta, currency, inverse, average, info }: {
   label: string;
   delta: Delta | null;
   currency: string;
   inverse?: boolean;
   average?: number;
-  title?: string;
+  info?: ReactNode;
 }) {
   const diff = delta?.diff;
   const color = diff === undefined || diff === 0 ? 'neu' : (inverse ? diff < 0 : diff > 0) ? 'pos' : 'neg';
   return (
-    <div className="header-consolidated-comparison" title={title}>
+    <div className="header-consolidated-comparison">
       <span>{label}{average !== undefined && <small>{money(average, currency)}</small>}</span>
+      {info}
       <span className={`kpi-delta ${color}`}>
         {diff === undefined ? 'Sin histórico'
           : `${diff === 0 ? '=' : diff > 0 ? '↑' : '↓'} ${diff > 0 ? '+' : ''}${money(diff, currency)}`}
@@ -33,26 +36,31 @@ function Comparison({ label, delta, currency, inverse, average, title }: {
   );
 }
 
-function Metric({ label, value, delta, averageDelta, average, historyTitle, currency, inverse, className }: {
+function Metric({ label, value, delta, averageDelta, average, historyInfo, currency, inverse, className, tooltipLabel, tooltipContent }: {
   label: string;
   value: number;
   delta: Delta;
   averageDelta: Delta | null;
   average?: number;
-  historyTitle?: string;
+  historyInfo: ReactNode;
   currency: string;
   inverse?: boolean;
   className?: string;
+  tooltipLabel?: string;
+  tooltipContent?: ReactNode;
 }) {
   return (
     <div className="header-consolidated-metric">
       <div className="header-consolidated-metric-head">
         <span className="header-consolidated-label">{label}</span>
+        {tooltipLabel && tooltipContent && (
+          <Tooltip label={tooltipLabel} content={tooltipContent} />
+        )}
         <span className={`header-consolidated-value ${className ?? ''}`}>{money(value, currency)}</span>
       </div>
       <div className="header-consolidated-comparisons">
         <Comparison label="Anterior" delta={delta} currency={currency} inverse={inverse} />
-        <Comparison label="Media" delta={averageDelta} average={average} title={historyTitle} currency={currency} inverse={inverse} />
+        <Comparison label="Media" delta={averageDelta} average={average} info={historyInfo} currency={currency} inverse={inverse} />
       </div>
     </div>
   );
@@ -111,20 +119,22 @@ function Reconciliation({ row }: { row: ConsolidatedKpiBreakdownRow }) {
 const TIPOS_CASH: { tipo: string; saldo: string; kpis: string }[] = [
   { tipo: 'Ingreso', saldo: 'Suma', kpis: 'Ingresos cash (sin transferencias entrantes)' },
   { tipo: 'Nómina', saldo: 'Suma', kpis: 'Ingresos cash' },
-  { tipo: 'Gasto', saldo: 'Resta', kpis: 'Gasto bruto; aumenta el gasto neto y reduce el balance' },
-  { tipo: 'Devolución', saldo: 'Suma', kpis: 'Devoluciones; resta del gasto bruto y del gasto neto' },
-  { tipo: 'Apuestas', saldo: 'Resta', kpis: 'No entra en ingresos, gastos ni balance' },
-  { tipo: 'Apuestas_r', saldo: 'Suma', kpis: 'No entra en ingresos, gastos ni balance' },
-  { tipo: 'Transferencia', saldo: 'Resta / suma según la pata', kpis: 'Enlazada: neutra; salida sin enlace en CASH: cuenta como gasto' },
+  { tipo: 'Gasto', saldo: 'Resta', kpis: 'Gasto bruto; una salida a una cuenta no registrada cuenta como gasto' },
+  { tipo: 'Devolución', saldo: 'Suma', kpis: 'Reduce el gasto neto sin alterar el gasto bruto' },
+  { tipo: displayTipo('Apuestas'), saldo: 'Resta', kpis: 'No entra en ingresos, gastos ni balance' },
+  { tipo: displayTipo('Apuestas_r'), saldo: 'Suma', kpis: 'No entra en ingresos, gastos ni balance' },
+  { tipo: 'Transferencia saliente', saldo: 'Resta', kpis: 'Neutro: no entra en ingresos, gastos ni balance' },
+  { tipo: 'Transferencia entrante', saldo: 'Suma', kpis: 'Neutro: no entra en ingresos, gastos ni balance' },
   { tipo: 'Saldo Inicial', saldo: 'Suma', kpis: 'Saldo inicial en la conciliación (apertura dentro del periodo: Otros)' },
 ];
 
 const TIPOS_INVESTMENT: { tipo: string; saldo: string; kpis: string }[] = [
   { tipo: 'Ingreso', saldo: 'Suma', kpis: 'Ingresos de la cuenta de inversión' },
   { tipo: 'Gasto', saldo: 'Resta', kpis: 'Gasto de la cuenta de inversión' },
-  { tipo: 'Inversión', saldo: 'No mueve el saldo', kpis: 'No computa en el consolidado; solo el P&L realizado de Inversión_r' },
-  { tipo: 'Inversión_r', saldo: 'Mueve el neto', kpis: 'P&L realizado: único efecto de la inversión en el consolidado' },
-  { tipo: 'Transferencia', saldo: 'Resta / suma según la pata', kpis: 'No entra en ingresos ni balance de flujo' },
+  { tipo: displayTipo('Inversión'), saldo: 'No mueve el saldo', kpis: 'No computa en el consolidado; solo el P&L realizado de la liquidación' },
+  { tipo: displayTipo('Inversión_r'), saldo: 'Mueve el neto', kpis: 'P&L realizado: único efecto de la inversión en el consolidado' },
+  { tipo: 'Transferencia saliente', saldo: 'Resta', kpis: 'Neutro: no entra en ingresos ni balance de flujo' },
+  { tipo: 'Transferencia entrante', saldo: 'Suma', kpis: 'Neutro: no entra en ingresos ni balance de flujo' },
 ];
 
 const breakdownKey = (row: ConsolidatedKpiBreakdownRow) => `${row.accountId}:${row.currency}`;
@@ -138,9 +148,14 @@ export function HeaderConsolidatedKpis() {
   const average = kpi?.historicalAverage;
   const periodName = period.type === 'trimestre' ? 'trimestres' : period.type === 'año' ? 'años'
     : period.type === 'custom' ? 'bloques de igual duración' : 'meses';
-  const historyTitle = average
-    ? `Media de ${average.periods} ${periodName} (${average.fromYm} a ${average.toYm}). Incluye periodos vacíos y el primer periodo registrado sin prorrateo; excluye el periodo mostrado y los aún no terminados.`
-    : 'No hay periodos históricos anteriores disponibles.';
+  const historyInfo = (
+    <Tooltip
+      label="Ventana de la media histórica"
+      content={average
+        ? `Media de ${average.periods} ${periodName} completos (${average.fromYm} a ${average.toYm}). Se excluyen el periodo mostrado y el primer periodo registrado si está incompleto; los periodos completos sin movimientos cuentan como cero. Misma magnitud y mismo tipo de cambio que el periodo mostrado.`
+        : 'No hay periodos históricos anteriores disponibles.'}
+    />
+  );
 
   function toggleReconciliation(key: string) {
     setOpenReconciliations((current) => {
@@ -177,16 +192,6 @@ export function HeaderConsolidatedKpis() {
       </div>
       {kpi ? (
         <>
-          <p className="header-consolidated-formula">
-            Balance = Ingresos cash + P&L realizado − (Gasto bruto − Devoluciones)
-            {kpi.gastosBrutos !== undefined && kpi.devoluciones !== undefined && (
-              <>
-                {' '}= {money(kpi.ingresosCash, kpi.currency)} + {money(kpi.ingresosPnl, kpi.currency)}
-                {' '}− ({money(kpi.gastosBrutos, kpi.currency)} − {money(kpi.devoluciones, kpi.currency)})
-                {' '}= {money(kpi.balance, kpi.currency)}
-              </>
-            )}
-          </p>
           <div className="header-consolidated-metrics">
             <Metric
               label="Ingresos"
@@ -194,9 +199,15 @@ export function HeaderConsolidatedKpis() {
               delta={kpi.ingresosDelta}
               averageDelta={average?.ingresosDelta ?? null}
               average={average?.ingresos}
-              historyTitle={historyTitle}
+              historyInfo={historyInfo}
               currency={kpi.currency}
               className="pos"
+              tooltipLabel="Componentes de ingresos"
+              tooltipContent={
+                <>
+                  Ingresos cash {money(kpi.ingresosCash, kpi.currency)} + P&L realizado {money(kpi.ingresosPnl, kpi.currency)} = Ingresos {money(kpi.ingresos, kpi.currency)}
+                </>
+              }
             />
             <Metric
               label="Gastos netos"
@@ -204,10 +215,14 @@ export function HeaderConsolidatedKpis() {
               delta={kpi.gastosDelta}
               averageDelta={average?.gastosDelta ?? null}
               average={average?.gastos}
-              historyTitle={historyTitle}
+              historyInfo={historyInfo}
               currency={kpi.currency}
               inverse
               className="neg"
+              tooltipLabel="Componentes de gastos netos"
+              tooltipContent={kpi.gastosBrutos !== undefined && kpi.devoluciones !== undefined ? (
+                <>Gasto bruto {money(kpi.gastosBrutos, kpi.currency)} − Devoluciones {money(kpi.devoluciones, kpi.currency)} = Gasto neto {money(kpi.gastos, kpi.currency)}</>
+              ) : undefined}
             />
             <Metric
               label="Balance"
@@ -215,9 +230,13 @@ export function HeaderConsolidatedKpis() {
               delta={kpi.balanceDelta}
               averageDelta={average?.balanceDelta ?? null}
               average={average?.balance}
-              historyTitle={historyTitle}
+              historyInfo={historyInfo}
               currency={kpi.currency}
               className={kpi.balance >= 0 ? 'pos' : 'neg'}
+              tooltipLabel="Componentes del balance"
+              tooltipContent={
+                <>Ingresos {money(kpi.ingresos, kpi.currency)} − Gasto neto {money(kpi.gastos, kpi.currency)} = Balance {money(kpi.balance, kpi.currency)}</>
+              }
             />
           </div>
           <div className="header-consolidated-flows">

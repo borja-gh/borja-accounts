@@ -1,5 +1,6 @@
 import { forwardRef, useImperativeHandle, useState } from 'react';
 import { AccountMark } from '../../components/AccountMark';
+import { Tooltip } from '../../components/Tooltip';
 import { SectionHeading } from '../../components/SectionHeading';
 import { fetchSaldoEvolucion, fetchMensualEvolucion, fetchGastosRanking } from '../../api/client';
 import { DeleteAccountModal } from '../accounts/DeleteAccountModal';
@@ -142,7 +143,13 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
             {visiblePanels.has('expenses') && gastosRanking && (
               <div className="chart-card full">
                 <div className="chart-head">
-                  <div className="chart-label">Gastos por concepto</div>
+                  <div className="chart-label">
+                    Gastos por concepto
+                    <Tooltip
+                      label="Cómo se calculan los gastos por concepto"
+                      content="Gasto neto por concepto: Gasto menos Devolución, en la fecha de cada movimiento. Las salidas a cuentas no registradas cuentan como gasto bruto y las transferencias entre tus cuentas no cuentan. Las barras usan escala de raíz cuadrada: un importe cuatro veces mayor dibuja el doble de longitud, no cuatro veces más."
+                    />
+                  </div>
                   <div className="chart-head-controls">
                     {data && <RangeFilterBar
                       data={data}

@@ -4,6 +4,7 @@ import { HeaderConsolidatedKpis } from './HeaderConsolidatedKpis';
 import { Header } from './Header';
 import { Tabs } from './Tabs';
 import type { AccountSummary } from '../api/types';
+import { displayTipo } from '../domain/tipos';
 
 const kpi = {
   currency: 'EUR', ingresos: 1180, ingresosCash: 1000, ingresosPnl: 180, gastos: 150, balance: 1030,
@@ -39,7 +40,10 @@ describe('HeaderConsolidatedKpis', () => {
     expect(within(expenses as HTMLElement).getByText('150,00€')).toHaveClass('neg');
     expect(within(expenses as HTMLElement).getAllByText('↓ -20,00€').every((node) => node.classList.contains('pos'))).toBe(true);
     expect(within(expenses as HTMLElement).getByText('170,00€')).toBeInTheDocument();
-    expect(screen.getAllByTitle(/Media de 6 meses/)).toHaveLength(3);
+    expect(container.querySelector('.header-consolidated-formula')).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Ventana de la media histórica' })[0]);
+    expect(screen.getAllByText(/Media de 6 meses completos \(2026-01 a 2026-06\)/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Se excluyen el periodo mostrado y el primer periodo registrado si está incompleto/).length).toBeGreaterThan(0);
   });
 
   it('pide el periodo y la divisa elegidos; el personalizado envía el rango', async () => {
@@ -129,10 +133,13 @@ describe('HeaderConsolidatedKpis', () => {
     vi.stubGlobal('fetch', fetchMock);
     const { container } = render(<HeaderConsolidatedKpis />);
     await screen.findByText('1180,00€');
-    expect(container.querySelector('.header-consolidated-formula')?.textContent)
-      .toContain('Balance = Ingresos cash + P&L realizado − (Gasto bruto − Devoluciones)');
-    expect(container.querySelector('.header-consolidated-formula')?.textContent)
-      .toContain('1000,00€ + 180,00€ − (170,00€ − 20,00€) = 1030,00€');
+    expect(container.querySelector('.header-consolidated-formula')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Componentes de ingresos' }));
+    expect(screen.getByText(/Ingresos cash 1000,00€ \+ P&L realizado 180,00€ = Ingresos 1180,00€/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Componentes de gastos netos' }));
+    expect(screen.getByText(/Gasto bruto 170,00€ − Devoluciones 20,00€ = Gasto neto 150,00€/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Componentes del balance' }));
+    expect(screen.getByText(/Ingresos 1180,00€ − Gasto neto 150,00€ = Balance 1030,00€/)).toBeInTheDocument();
     const flows = container.querySelector('.header-consolidated-flows-grid')! as HTMLElement;
     expect(within(flows).getByText('Ingresos ordinarios')).toBeInTheDocument();
     expect(within(flows).getByText('1000,00€')).toBeInTheDocument();
@@ -233,9 +240,16 @@ describe('HeaderConsolidatedKpis', () => {
     expect(screen.queryByText('Nómina')).not.toBeInTheDocument();
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('Gasto bruto; aumenta el gasto neto y reduce el balance')).toBeInTheDocument();
-    expect(screen.getByText('Enlazada: neutra; salida sin enlace en CASH: cuenta como gasto')).toBeInTheDocument();
-    expect(screen.getByText('No computa en el consolidado; solo el P&L realizado de Inversión_r')).toBeInTheDocument();
+    expect(screen.getByText('Gasto bruto; una salida a una cuenta no registrada cuenta como gasto')).toBeInTheDocument();
+    expect(screen.queryByText(/sin enlace|enlazad/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Reduce el gasto neto sin alterar el gasto bruto')).toBeInTheDocument();
+    expect(screen.getAllByText('Transferencia saliente')).toHaveLength(2);
+    expect(screen.getAllByText('Transferencia entrante')).toHaveLength(2);
+    expect(screen.queryByText('Apuestas_r')).not.toBeInTheDocument();
+    expect(screen.queryByText('Inversión_r')).not.toBeInTheDocument();
+    expect(screen.getByText(displayTipo('Apuestas'))).toBeInTheDocument();
+    expect(screen.getByText(displayTipo('Inversión_r'))).toBeInTheDocument();
+    expect(screen.getByText(/No computa en el consolidado; solo el P&L realizado de la liquidación/)).toBeInTheDocument();
   });
 
   it('muestra un guion si el consolidado no está disponible', async () => {

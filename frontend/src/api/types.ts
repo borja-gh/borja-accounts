@@ -147,6 +147,8 @@ export interface AccountKpis {
   devoluciones?: number;
   gastosBrutosDelta?: Delta;
   devolucionesDelta?: Delta;
+  entradas?: number;
+  entradasDelta?: Delta;
 }
 
 export interface InvestmentKpis {
