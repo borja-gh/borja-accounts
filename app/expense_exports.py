@@ -12,6 +12,7 @@ class FolderSettings(BaseModel):
 
 class ExportMonth(BaseModel):
     month: str
+    regenerate: bool = False
 
 
 def create_expense_exports_router(repository, reference_now, run):
@@ -32,7 +33,7 @@ def create_expense_exports_router(repository, reference_now, run):
 
     @router.post("")
     def export(cuenta: str, body: ExportMonth):
-        result, error = run(exports.export, cuenta, body.month, reference_now())
+        result, error = run(exports.export, cuenta, body.month, reference_now(), body.regenerate)
         return error if error is not None else result
 
     return router

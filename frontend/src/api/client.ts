@@ -167,11 +167,11 @@ export function saveExpenseExportFolder(cuenta: string, folder: string): Promise
   });
 }
 
-export function exportExpenseMonth(cuenta: string, month: string): Promise<ExpenseExportStatus> {
+export function exportExpenseMonth(cuenta: string, month: string, regenerate = false): Promise<ExpenseExportStatus> {
   return expenseExports(cuenta, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ month }),
+    body: JSON.stringify(regenerate ? { month, regenerate: true } : { month }),
   });
 }
 
