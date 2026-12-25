@@ -148,8 +148,8 @@ def test_mixed_pdf_partitions_both_months_and_persists_one_export(owner, tmp_pat
     assert october["pending"] == ["2026-11"]
     assert len(october["history"]) == 1
     assert october["history"][0]["path"] == str(october_file)
-    eur, usd = pdf_text(october_file).split(" USD Concepto / subconcepto ")
-    assert "EUR Concepto / subconcepto 2026-10 2026-09 Diferencia Total neto 100,00 40,00 +60,00" in eur
+    eur, usd = pdf_text(october_file).split(" USD · Desglose ")
+    assert "EUR · Desglose Concepto / subconcepto 2026-10 2026-09 Diferencia Total neto 100,00 40,00 +60,00" in eur
     assert "Taller EUR 100,00 40,00 +60,00" in eur
     assert "2026-10 2026-09 Diferencia Total neto 0,00 25,00 -25,00" in usd
     assert "Taller USD 0,00 25,00 -25,00" in usd
@@ -167,8 +167,8 @@ def test_mixed_pdf_partitions_both_months_and_persists_one_export(owner, tmp_pat
     assert len(november["history"]) == 2
     november_file = Path(november["history"][0]["path"])
     assert set(tmp_path.glob("*.pdf")) == {october_file, november_file}
-    eur, usd = pdf_text(november_file).split(" USD Concepto / subconcepto ")
-    assert "EUR Concepto / subconcepto 2026-11 2026-10 Diferencia Total neto 0,00 100,00 -100,00" in eur
+    eur, usd = pdf_text(november_file).split(" USD · Desglose ")
+    assert "EUR · Desglose Concepto / subconcepto 2026-11 2026-10 Diferencia Total neto 0,00 100,00 -100,00" in eur
     assert "2026-11 2026-10 Diferencia Total neto -7,00 0,00 -7,00" in usd
     assert "Seguro USD -7,00 0,00 -7,00" in usd
 
@@ -190,8 +190,8 @@ def test_converting_to_mixed_preserves_fixed_pdf_history(owner, tmp_path):
     mixed = export(client, account, "2026-11").json()
     assert mixed["history"][1] == fixed["history"][0]
     contents = pdf_text(mixed["history"][0]["path"])
-    assert "EUR Concepto / subconcepto 2026-11 2026-10 Diferencia Total neto 0,00 0,00 0,00" in contents
-    assert "USD Concepto / subconcepto 2026-11 2026-10 Diferencia Total neto 0,00 25,00 -25,00" in contents
+    assert "EUR · Desglose Concepto / subconcepto 2026-11 2026-10 Diferencia Total neto 0,00 0,00 0,00" in contents
+    assert "USD · Desglose Concepto / subconcepto 2026-11 2026-10 Diferencia Total neto 0,00 25,00 -25,00" in contents
 
 
 def test_collision_concurrent_retries_and_paused_commit_keep_one_pdf(owner, tmp_path, monkeypatch):
@@ -257,3 +257,110 @@ def test_pdf_write_error_keeps_month_pending_and_retry_uses_latest_expenses(owne
     response = export(client, cash, "2026-10")
     assert response.status_code == 200, response.text
     assert "Registro tardío 12,00 0,00 +12,00" in pdf_text(response.json()["history"][0]["path"])
+
+
+def regenerate(client, account, month):
+    return client.post(export_path(account), json={"month": month, "regenerate": True})
+
+
+def test_executive_page_summary_evolution_and_reconciliation(owner, tmp_path):
+    client, _ = owner
+    account = create_account(client, "Informe sintético")
+    assert add(client, account, "Ingreso", "Apertura", 1000, fecha="2026-09-01").status_code == 200
+    assert add(client, account, "Nómina", "Sueldo", 2000, fecha="2026-10-05").status_code == 200
+    assert add(client, account, "Gasto", "Coche", 120, "Taller", "2026-10-06").status_code == 200
+    assert add(client, account, "Devolución", "Coche", 170, "Taller", "2026-10-07").status_code == 200
+    assert add(client, account, "Ingreso", "Extra", 50, fecha="2026-09-15").status_code == 200
+    assert configure(client, account, tmp_path).status_code == 200
+    response = export(client, account, "2026-10")
+    assert response.status_code == 200, response.text
+    path = Path(response.json()["history"][0]["path"])
+    text = pdf_text(path)
+    assert response.json()["history"][0]["version"] == 1
+    assert "Resumen ejecutivo" in text and "Evolución de 6 meses" in text
+    assert "Ingresos ordinarios 2.000,00 1.050,00 +950,00" in text
+    assert "Gastos brutos 120,00 0,00 +120,00" in text
+    assert "Devoluciones 170,00 0,00 +170,00" in text
+    assert "Gastos netos -50,00 0,00 -50,00" in text
+    assert "Balance 2.050,00 1.050,00 +1.000,00" in text
+    assert "Saldo inicial 1.050,00" in text and "Resultado +2.050,00" in text
+    assert "Saldo final 3.100,00" in text
+    assert "2026-05 2026-06 2026-07 2026-08 2026-09 2026-10" in text
+    assert len(PdfReader(path).pages) >= 2
+
+
+def test_regenerate_preserves_previous_pdf_and_lists_versions(owner, tmp_path):
+    client, _ = owner
+    account = create_account(client, "Regenerable")
+    assert add(client, account, "Gasto", "Coche", 10, fecha="2026-10-10").status_code == 200
+    assert configure(client, account, tmp_path).status_code == 200
+    first = export(client, account, "2026-10").json()
+    first_pdf = Path(first["history"][0]["path"])
+    first_bytes = first_pdf.read_bytes()
+    assert add(client, account, "Gasto", "Coche", 5, fecha="2026-10-11").status_code == 200
+    assert export(client, account, "2026-10").json() == first
+    second = regenerate(client, account, "2026-10").json()
+    assert second["pending"] == []
+    assert [item["version"] for item in second["history"]] == [2, 1]
+    second_pdf = Path(second["history"][0]["path"])
+    assert second_pdf.name.endswith("-2026-10-v2.pdf")
+    assert first_pdf.read_bytes() == first_bytes and "Coche 15,00 0,00 +15,00" in pdf_text(second_pdf)
+    assert len(list(tmp_path.glob("*.pdf"))) == 2
+
+
+def test_long_labels_paginate_detail_without_truncating_values(owner, tmp_path):
+    client, _ = owner
+    account = create_account(client, "Largos")
+    long_name = "Concepto " + "muy largo " * 12
+    for index in range(30):
+        assert add(client, account, "Gasto", long_name, index + 1, f"Subconcepto {index}", "2026-10-10").status_code == 200
+    assert configure(client, account, tmp_path).status_code == 200
+    response = export(client, account, "2026-10")
+    assert response.status_code == 200, response.text
+    path = Path(response.json()["history"][0]["path"])
+    assert len(PdfReader(path).pages) > 2
+    assert "Total neto 465,00 0,00 +465,00" in pdf_text(path)
+
+
+def test_empty_month_keeps_prior_balance_in_reconciliation(owner, tmp_path):
+    client, _ = owner
+    account = create_account(client, "Sin actividad")
+    assert add(client, account, "Ingreso", "Apertura", 400, fecha="2026-09-10").status_code == 200
+    assert configure(client, account, tmp_path).status_code == 200
+    response = export(client, account, "2026-10")
+    assert response.status_code == 200, response.text
+    text = pdf_text(Path(response.json()["history"][0]["path"]))
+    assert "Saldo inicial 400,00" in text and "Saldo final 400,00" in text
+    assert "Otros movimientos 0,00" in text
+
+
+def test_mixed_inactive_currency_keeps_zero_reconciliation(owner, tmp_path):
+    client, _ = owner
+    account = create_account(client, "Mixta inactiva", currency="MIXED")
+    assert add(client, account, "Ingreso", "Apertura EUR", 250, fecha="2026-09-10", currency="EUR").status_code == 200
+    assert configure(client, account, tmp_path).status_code == 200
+    response = export(client, account, "2026-10")
+    assert response.status_code == 200, response.text
+    text = pdf_text(Path(response.json()["history"][0]["path"]))
+    usd = text.split("USD Resumen ejecutivo", 1)[1]
+    assert "Saldo inicial 0,00" in usd and "Saldo final 0,00" in usd
+    assert "Otros movimientos 0,00" in usd
+
+
+def test_migration_preserves_existing_export_rows(tmp_path):
+    db_path = tmp_path / "legacy.db"
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT, kind TEXT, currency TEXT DEFAULT 'EUR')")
+    conn.execute("INSERT INTO accounts VALUES ('cash', 'Cash', 'CASH', 'EUR')")
+    conn.execute("CREATE TABLE expense_export_settings (account_id TEXT PRIMARY KEY, folder TEXT, first_month TEXT)")
+    conn.execute("CREATE TABLE expense_exports (account_id TEXT, month TEXT, path TEXT, pdf BLOB, exported_at TEXT, CHECK ((pdf IS NULL) != (exported_at IS NULL)), PRIMARY KEY (account_id, month))")
+    conn.execute("INSERT INTO expense_export_settings VALUES ('cash', '/tmp', '2026-10')")
+    conn.execute("INSERT INTO expense_exports VALUES ('cash', '2026-10', '/tmp/gastos.pdf', NULL, '2026-11-01T00:00:00')")
+    conn.commit()
+    conn.close()
+    from infrastructure.persistence.sqlite.schema import ensure_schema
+    conn = sqlite3.connect(db_path)
+    ensure_schema(conn)
+    row = conn.execute("SELECT month, version, exported_at FROM expense_exports").fetchone()
+    assert row == ("2026-10", 1, "2026-11-01T00:00:00")
+    conn.close()

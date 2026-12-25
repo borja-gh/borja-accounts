@@ -122,7 +122,19 @@ export function MonthlyExpenseExports({ account }: { account: string }) {
                 {status.history.length > 0 && (
                   <ul className="expense-exports-list">
                     {status.history.map((item) => (
-                      <li key={item.month}><span>{monthLabel(item.month)}</span><code>{item.path}</code></li>
+                      <li key={`${item.month}-v${item.version}`}>
+                        <span>{monthLabel(item.month)} · v{item.version}</span>
+                        <code>{item.path}</code>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-compact"
+                          aria-label={`Regenerar PDF de ${monthLabel(item.month)} versión ${item.version}`}
+                          disabled={busy}
+                          onClick={() => void update(() => exportExpenseMonth(account, item.month, true))}
+                        >
+                          Regenerar
+                        </button>
+                      </li>
                     ))}
                   </ul>
                 )}

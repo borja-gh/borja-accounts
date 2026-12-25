@@ -11,13 +11,40 @@ CREATE TABLE IF NOT EXISTS expense_export_settings (
 CREATE TABLE IF NOT EXISTS expense_exports (
     account_id TEXT NOT NULL REFERENCES expense_export_settings(account_id) ON DELETE CASCADE,
     month TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
     path TEXT NOT NULL,
     pdf BLOB,
     exported_at TEXT,
     CHECK ((pdf IS NULL) != (exported_at IS NULL)),
-    PRIMARY KEY (account_id, month)
+    PRIMARY KEY (account_id, month, version)
 );
 """
+
+EXPENSE_EXPORTS_NEW_TABLE = """
+CREATE TABLE expense_exports_new (
+    account_id TEXT NOT NULL REFERENCES expense_export_settings(account_id) ON DELETE CASCADE,
+    month TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    path TEXT NOT NULL,
+    pdf BLOB,
+    exported_at TEXT,
+    CHECK ((pdf IS NULL) != (exported_at IS NULL)),
+    PRIMARY KEY (account_id, month, version)
+)
+"""
+
+
+def migrate_expense_exports(conn) -> None:
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(expense_exports)")}
+    if not columns or "version" in columns:
+        return
+    conn.execute(EXPENSE_EXPORTS_NEW_TABLE)
+    conn.execute(
+        "INSERT INTO expense_exports_new (account_id, month, version, path, pdf, exported_at) "
+        "SELECT account_id, month, 1, path, pdf, exported_at FROM expense_exports"
+    )
+    conn.execute("DROP TABLE expense_exports")
+    conn.execute("ALTER TABLE expense_exports_new RENAME TO expense_exports")
 
 
 @dataclass(frozen=True)
@@ -26,6 +53,7 @@ class ExpenseExport:
     path: str
     pdf: bytes | None
     exported_at: str | None
+    version: int = 1
 
 
 class SQLiteExpenseExportStore:
@@ -49,37 +77,55 @@ class SQLiteExpenseExportStore:
     def history(self, account_id: str) -> list[ExpenseExport]:
         with self.transaction(write=False) as conn:
             rows = conn.execute(
-                "SELECT month, path, NULL, exported_at FROM expense_exports "
-                "WHERE account_id = ? AND exported_at IS NOT NULL ORDER BY month DESC",
+                "SELECT month, path, pdf, exported_at, version FROM expense_exports "
+                "WHERE account_id = ? AND exported_at IS NOT NULL ORDER BY month DESC, version DESC",
                 (account_id,),
             ).fetchall()
         return [ExpenseExport(*row) for row in rows]
 
-    def get(self, account_id: str, month: str) -> ExpenseExport | None:
+    def latest(self, account_id: str, month: str) -> ExpenseExport | None:
         with self.transaction(write=False) as conn:
             row = conn.execute(
-                "SELECT month, path, pdf, exported_at FROM expense_exports WHERE account_id = ? AND month = ?",
+                "SELECT month, path, pdf, exported_at, version FROM expense_exports "
+                "WHERE account_id = ? AND month = ? AND exported_at IS NOT NULL ORDER BY version DESC LIMIT 1",
                 (account_id, month),
             ).fetchone()
         return ExpenseExport(*row) if row else None
 
-    def prepare(self, account_id: str, month: str, path: str, pdf: bytes) -> None:
-        with self.transaction() as conn:
-            conn.execute(
-                "INSERT INTO expense_exports (account_id, month, path, pdf) VALUES (?, ?, ?, ?)",
-                (account_id, month, path, pdf),
-            )
-
-    def complete(self, account_id: str, month: str, exported_at: str) -> None:
-        with self.transaction() as conn:
-            conn.execute(
-                "UPDATE expense_exports SET pdf = NULL, exported_at = ? WHERE account_id = ? AND month = ?",
-                (exported_at, account_id, month),
-            )
-
-    def discard(self, account_id: str, month: str) -> None:
-        with self.transaction() as conn:
-            conn.execute(
-                "DELETE FROM expense_exports WHERE account_id = ? AND month = ? AND exported_at IS NULL",
+    def pending(self, account_id: str, month: str) -> ExpenseExport | None:
+        with self.transaction(write=False) as conn:
+            row = conn.execute(
+                "SELECT month, path, pdf, exported_at, version FROM expense_exports "
+                "WHERE account_id = ? AND month = ? AND exported_at IS NULL ORDER BY version DESC LIMIT 1",
                 (account_id, month),
+            ).fetchone()
+        return ExpenseExport(*row) if row else None
+
+    def next_version(self, account_id: str, month: str) -> int:
+        with self.transaction(write=False) as conn:
+            row = conn.execute(
+                "SELECT COALESCE(MAX(version), 0) FROM expense_exports WHERE account_id = ? AND month = ?",
+                (account_id, month),
+            ).fetchone()
+        return int(row[0]) + 1
+
+    def prepare(self, account_id: str, month: str, version: int, path: str, pdf: bytes) -> None:
+        with self.transaction() as conn:
+            conn.execute(
+                "INSERT INTO expense_exports (account_id, month, version, path, pdf) VALUES (?, ?, ?, ?, ?)",
+                (account_id, month, version, path, pdf),
+            )
+
+    def complete(self, account_id: str, month: str, version: int, exported_at: str) -> None:
+        with self.transaction() as conn:
+            conn.execute(
+                "UPDATE expense_exports SET pdf = NULL, exported_at = ? WHERE account_id = ? AND month = ? AND version = ?",
+                (exported_at, account_id, month, version),
+            )
+
+    def discard(self, account_id: str, month: str, version: int) -> None:
+        with self.transaction() as conn:
+            conn.execute(
+                "DELETE FROM expense_exports WHERE account_id = ? AND month = ? AND version = ? AND exported_at IS NULL",
+                (account_id, month, version),
             )

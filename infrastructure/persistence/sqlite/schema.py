@@ -1,5 +1,5 @@
 from .agent_schema import AGENT_SCHEMA, MOVEMENT_VERSION_UPDATE_TRIGGER
-from .expense_exports import EXPENSE_EXPORT_SCHEMA
+from .expense_exports import EXPENSE_EXPORT_SCHEMA, migrate_expense_exports
 
 CASH_BUDGETS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS cash_budgets (
@@ -124,4 +124,5 @@ def ensure_schema(conn):
         )
         conn.execute("DROP TABLE cash_budgets_legacy")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_cash_budgets_account ON cash_budgets(account_id)")
+    migrate_expense_exports(conn)
     conn.commit()

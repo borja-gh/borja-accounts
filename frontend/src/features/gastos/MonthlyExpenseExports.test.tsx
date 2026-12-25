@@ -22,12 +22,23 @@ it('configura una carpeta y conserva meses pendientes e historial al reintentar 
         fail = false;
         return { ok: false, json: async () => ({ error: 'Ya existe un archivo con ese nombre' }) };
       }
-      const { month } = JSON.parse(init.body as string);
-      status = {
-        ...status,
-        pending: status.pending.filter((item) => item !== month),
-        history: [{ month, path: `${status.folder}/gastos-cash-${month}.pdf`, exportedAt: '2026-12-01T10:00:00Z' }],
-      };
+      const { month, regenerate } = JSON.parse(init.body as string);
+      if (regenerate) {
+        const previous = status.history.find((item) => item.month === month);
+        status = {
+          ...status,
+          history: [
+            { month, version: (previous?.version ?? 0) + 1, path: `${status.folder}/gastos-cash-${month}-v2.pdf`, exportedAt: '2026-12-02T10:00:00Z' },
+            ...status.history,
+          ],
+        };
+      } else {
+        status = {
+          ...status,
+          pending: status.pending.filter((item) => item !== month),
+          history: [{ month, version: 1, path: `${status.folder}/gastos-cash-${month}.pdf`, exportedAt: '2026-12-01T10:00:00Z' }],
+        };
+      }
     }
     return { ok: true, json: async () => status };
   });
@@ -50,6 +61,9 @@ it('configura una carpeta y conserva meses pendientes e historial al reintentar 
   expect(screen.getByRole('button', { name: 'Exportar PDF de nov 2026' })).toBeEnabled();
   fireEvent.click(screen.getByText('Historial de exportaciones (1)'));
   expect(screen.getByText('/tmp/Exportes sintéticos/gastos-cash-2026-10.pdf')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Regenerar PDF de oct 2026 versión 1' }));
+  expect(await screen.findByText('/tmp/Exportes sintéticos/gastos-cash-2026-10-v2.pdf')).toBeVisible();
+  expect(screen.getByText('oct 2026 · v1')).toBeVisible();
   fireEvent.change(folder, { target: { value: '/tmp/Otra' } });
   fireEvent.click(save);
   await waitFor(() => expect(save).toBeDisabled());

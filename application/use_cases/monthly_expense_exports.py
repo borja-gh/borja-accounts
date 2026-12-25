@@ -47,7 +47,7 @@ class MonthlyExpenseExports:
         return {
             "folder": folder, "firstMonth": first_month, "pending": pending,
             "history": [
-                {"month": item.month, "path": item.path, "exportedAt": item.exported_at}
+                {"month": item.month, "version": item.version, "path": item.path, "exportedAt": item.exported_at}
                 for item in history
             ],
         }
@@ -58,7 +58,7 @@ class MonthlyExpenseExports:
             self.store.configure(account_id, self.resolve_folder(folder), self._last_closed(reference))
         return self.status(account_id, reference)
 
-    def export(self, account_id: str, month: str, reference: datetime) -> dict:
+    def export(self, account_id: str, month: str, reference: datetime, regenerate: bool = False) -> dict:
         if not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", month):
             raise ExpenseExportError("Mes inválido. Usa el formato AAAA-MM")
 
@@ -70,11 +70,18 @@ class MonthlyExpenseExports:
             folder, first_month = settings
             if not first_month <= month <= self._last_closed(reference):
                 raise ExpenseExportError("Selecciona un mes cerrado dentro del periodo de seguimiento")
-            if self.store.get(account_id, month) is None:
+            pending = self.store.pending(account_id, month)
+            if pending is not None:
+                item = pending
+            elif self.store.latest(account_id, month) is not None and not regenerate:
+                return self.status(account_id, reference)
+            else:
                 self.resolve_folder(folder)
                 slug = re.sub(r"[^a-z0-9-]", "-", account_id.lower())[:48].strip("-") or "cuenta"
                 identity = sha256(account_id.encode()).hexdigest()[:16]
-                path = str(PurePath(folder) / f"gastos-{slug}-{identity}-{month}.pdf")
+                version = self.store.next_version(account_id, month)
+                suffix = "" if version == 1 else f"-v{version}"
+                path = str(PurePath(folder) / f"gastos-{slug}-{identity}-{month}{suffix}.pdf")
                 movements = self.repository.load(account_id)
                 currencies = CURRENCIES if account.currency == MIXED else (account.currency,)
                 sections = [
@@ -82,26 +89,25 @@ class MonthlyExpenseExports:
                     for currency in currencies
                 ]
                 pdf = self.render_pdf(account.name, month, shift_ym(month, -1), sections, str(uuid4()))
-                self.store.prepare(account_id, month, path, pdf)
+                self.store.prepare(account_id, month, version, path, pdf)
+                item = self.store.pending(account_id, month)
 
         # A committed copy identifies this exact PDF if publication succeeds but SQLite cannot record it.
         failure = None
         with self.store.transaction():
-            item = self.store.get(account_id, month)
-            if item is None:
+            if item is None or item.pdf is None:
                 raise ExpenseExportError("No se pudo completar la exportación. Vuelve a intentarlo")
-            if item.pdf is not None:
-                try:
-                    self.publish_pdf(item.path, item.pdf)
-                except ExpenseExportError as exc:
-                    self.store.discard(account_id, month)
-                    failure = exc
-                except OSError as exc:
-                    raise ExpenseExportUnavailable(
-                        "No se pudo comprobar el PDF. Comprueba que la carpeta original está disponible y vuelve a intentarlo"
-                    ) from exc
-                else:
-                    self.store.complete(account_id, month, reference.isoformat())
+            try:
+                self.publish_pdf(item.path, item.pdf)
+            except ExpenseExportError as exc:
+                self.store.discard(account_id, month, item.version)
+                failure = exc
+            except OSError as exc:
+                raise ExpenseExportUnavailable(
+                    "No se pudo comprobar el PDF. Comprueba que la carpeta original está disponible y vuelve a intentarlo"
+                ) from exc
+            else:
+                self.store.complete(account_id, month, item.version, reference.isoformat())
         if failure is not None:
             raise failure
         return self.status(account_id, reference)

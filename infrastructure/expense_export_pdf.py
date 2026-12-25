@@ -1,4 +1,5 @@
 import errno
+import math
 import os
 import stat
 from io import BytesIO
@@ -6,12 +7,22 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from xml.sax.saxutils import escape
 
+from reportlab.graphics.shapes import Drawing, Line, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.platypus import LongTable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, TableStyle
 
 from domain.exceptions import ExpenseExportConflict, ExpenseExportError
+
+INK = colors.HexColor("#0f172a")
+MUTED = colors.HexColor("#475569")
+LIGHT = colors.HexColor("#e2e8f0")
+INCOME = colors.HexColor("#15803d")
+EXPENSE = colors.HexColor("#b91c1c")
+RETURN = colors.HexColor("#2563eb")
+BALANCE = colors.HexColor("#0f172a")
 
 
 def _money(amount: float, signed: bool = False) -> str:
@@ -25,21 +36,164 @@ def _comparison(values: list[float]) -> list[str]:
     return [_money(current), _money(previous), _money(current - previous, signed=True)]
 
 
+def _table(rows, widths, bold_rows=()):
+    table = LongTable(rows, colWidths=widths, repeatRows=1, splitInRow=1)
+    commands = [
+        ("BACKGROUND", (0, 0), (-1, 0), LIGHT),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.3, LIGHT),
+    ]
+    for row in bold_rows:
+        commands.append(("FONTNAME", (0, row), (-1, row), "Helvetica-Bold"))
+        commands.append(("BACKGROUND", (0, row), (-1, row), colors.HexColor("#f1f5f9")))
+    table.setStyle(TableStyle(commands))
+    return table
+
+
+def _summary_table(section: dict, width: float):
+    current, previous = section["summary"], section["previousSummary"]
+    rows = [["", section["month"], section["previous"], "Diferencia"]]
+    for label, key in (
+        ("Ingresos ordinarios", "ingresos"),
+        ("Gastos brutos", "gastosBrutos"),
+        ("Devoluciones", "devoluciones"),
+        ("Gastos netos", "gastosNetos"),
+        ("Balance", "balance"),
+    ):
+        rows.append([label, *_comparison([current[key], previous[key]])])
+    return _table(rows, [width - 255, 85, 85, 85], bold_rows=(4, 5))
+
+
+def _truncate(text: str, max_width: float, size: int = 8) -> str:
+    if stringWidth(text, "Helvetica", size) <= max_width:
+        return text
+    for cut in range(len(text), 0, -1):
+        candidate = text[:cut].rstrip() + "…"
+        if stringWidth(candidate, "Helvetica", size) <= max_width:
+            return candidate
+    return "…"
+
+
+def _evolution_drawing(section: dict, width: float) -> Drawing:
+    height = 145
+    left, right, bottom, top = 52, 8, 22, 8
+    plot_width = width - left - right
+    plot_height = height - bottom - top
+    values = [value for entry in section["evolution"] for key in ("ingresos", "gastosNetos", "balance") for value in (entry[key],)]
+    scale = max(1.0, max(abs(value) for value in values))
+    zero_y = bottom + plot_height / 2
+    to_y = lambda value: zero_y + value / scale * (plot_height / 2)
+    drawing = Drawing(width, height)
+    drawing.add(Line(left, zero_y, width - right, zero_y, strokeColor=INK, strokeWidth=1))
+    drawing.add(Line(left, to_y(scale), width - right, to_y(scale), strokeColor=LIGHT, strokeWidth=0.5))
+    drawing.add(Line(left, to_y(-scale), width - right, to_y(-scale), strokeColor=LIGHT, strokeWidth=0.5))
+    drawing.add(String(4, to_y(scale) - 3, _money(scale), fontSize=7, fillColor=MUTED))
+    drawing.add(String(4, to_y(-scale) - 3, _money(-scale), fontSize=7, fillColor=MUTED))
+    group = plot_width / 6
+    points = []
+    for index, entry in enumerate(section["evolution"]):
+        center = left + group * (index + 0.5)
+        for offset, key, color, sign in ((-9, "ingresos", INCOME, 1), (9, "gastosNetos", EXPENSE, -1)):
+            value = entry[key] * sign
+            y = min(zero_y, to_y(value))
+            drawing.add(Rect(center + offset - 7, y, 14, abs(to_y(value) - zero_y), fillColor=color, strokeColor=None))
+        points.append((center, to_y(entry["balance"])))
+        drawing.add(String(center - 14, 8, entry["month"], fontSize=7, fillColor=MUTED))
+    for (x1, y1), (x2, y2) in zip(points, points[1:]):
+        drawing.add(Line(x1, y1, x2, y2, strokeColor=BALANCE, strokeWidth=1.5))
+    return drawing
+
+
+def _ranking_drawing(section: dict, width: float) -> Drawing | None:
+    concepts = [
+        (concept, sum(values[0] for values in details.values()))
+        for concept, details in section["concepts"].items()
+    ]
+    concepts.sort(key=lambda item: (-item[1], item[0].casefold()))
+    if not concepts:
+        return None
+    shown = concepts[:8]
+    max_abs = max(1.0, max(abs(value) for _, value in shown))
+    zero_x = 235
+    max_half = width - zero_x - 52
+    height = 24 * len(shown) + 6
+    drawing = Drawing(width, height)
+    drawing.add(Line(zero_x, 2, zero_x, height - 2, strokeColor=INK, strokeWidth=1))
+    for index, (concept, value) in enumerate(shown):
+        y = height - 18 - index * 24
+        half = math.sqrt(abs(value) / max_abs) * max_half
+        x = zero_x if value >= 0 else zero_x - half
+        drawing.add(Rect(x, y, half, 13, fillColor=EXPENSE if value >= 0 else RETURN, strokeColor=None))
+        drawing.add(String(0, y + 3, _truncate(concept, 225), fontSize=8, fillColor=INK))
+        label_x = zero_x + half + 5 if value >= 0 else zero_x - half - 5
+        drawing.add(String(label_x, y + 3, _money(value, signed=True), fontSize=8, fillColor=INK, textAnchor="end" if value < 0 else "start"))
+    return drawing
+
+
+def _conciliation_table(section: dict, width: float):
+    rec = section["reconciliation"]
+    rows = [
+        ["Conciliación de saldo", "Importe"],
+        ["Saldo inicial", _money(rec["saldoInicial"])],
+        ["Resultado", _money(rec["resultado"], signed=True)],
+        ["Transferencias entrantes", _money(rec["transferenciasEntrantes"], signed=True)],
+        ["Transferencias salientes", _money(rec["transferenciasSalientes"], signed=True)],
+        ["Otros movimientos", _money(rec["otros"], signed=True)],
+        ["Saldo final", _money(rec["saldoFinal"])],
+    ]
+    table = LongTable(rows, colWidths=[width - 180, 180], repeatRows=1)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), LIGHT),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTNAME", (0, 6), (-1, 6), "Helvetica-Bold"),
+        ("BACKGROUND", (0, 6), (-1, 6), colors.HexColor("#f1f5f9")),
+        ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.3, LIGHT),
+    ]))
+    return table
+
+
 def render_expense_pdf(name: str, month: str, previous: str, sections: list[dict], export_id: str) -> bytes:
     buffer = BytesIO()
     document = SimpleDocTemplate(
         buffer, pagesize=A4, leftMargin=42, rightMargin=42, topMargin=42, bottomMargin=42,
-        title=f"Gastos mensuales · {name} · {month}", subject=f"Exportación {export_id}",
+        title=f"Informe mensual · {name} · {month}", subject=f"Exportación {export_id}",
     )
     styles = getSampleStyleSheet()
-    detail_style = ParagraphStyle("Subconcept", parent=styles["BodyText"], leftIndent=12, textColor=colors.HexColor("#475569"))
+    detail_style = ParagraphStyle("Subconcept", parent=styles["BodyText"], leftIndent=12, textColor=MUTED)
     story = [
-        Paragraph("Gastos mensuales", styles["Title"]),
+        Paragraph("Informe mensual", styles["Title"]),
         Paragraph(escape(f"{name} · {month}"), styles["BodyText"]),
-        Spacer(1, 12),
+        Spacer(1, 10),
     ]
-    for section in sections:
+    for section_index, section in enumerate(sections):
         story.append(Paragraph(escape(section["currency"]), styles["Heading2"]))
+        story.append(Paragraph("Resumen ejecutivo", styles["Heading3"]))
+        story.append(_summary_table(section, document.width))
+        story.append(Spacer(1, 8))
+        story.append(Paragraph("Evolución de 6 meses", styles["Heading3"]))
+        story.append(Paragraph("Barras de ingresos y gastos netos firmados; línea de balance.", styles["BodyText"]))
+        story.append(_evolution_drawing(section, document.width))
+        story.append(Spacer(1, 8))
+        story.append(Paragraph("Ranking de conceptos", styles["Heading3"]))
+        ranking = _ranking_drawing(section, document.width)
+        if ranking is None:
+            story.append(Paragraph("Sin conceptos de gasto en este mes.", styles["BodyText"]))
+        else:
+            story.append(ranking)
+            if len(section["concepts"]) > 8:
+                story.append(Paragraph(f"Se muestran los 8 primeros por gasto neto; el resto aparece en el desglose.", styles["BodyText"]))
+        story.append(Spacer(1, 8))
+        story.append(Paragraph("Conciliación de saldo", styles["Heading3"]))
+        story.append(_conciliation_table(section, document.width))
+        story.append(PageBreak())
+        story.append(Paragraph(escape(f"{section['currency']} · Desglose"), styles["Heading2"]))
         rows = [
             ["Concepto / subconcepto", month, previous, "Diferencia"],
             ["Total neto", *_comparison(section["totals"])],
@@ -52,16 +206,18 @@ def render_expense_pdf(name: str, month: str, previous: str, sections: list[dict
                 rows.append([Paragraph(escape(label), detail_style), *_comparison(values)])
         table = LongTable(rows, colWidths=[document.width - 255, 85, 85, 85], repeatRows=1, splitInRow=1)
         table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e2e8f0")),
+            ("BACKGROUND", (0, 0), (-1, 0), LIGHT),
             ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#f1f5f9")),
             ("FONTNAME", (0, 0), (-1, 1), "Helvetica-Bold"),
             ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
             ("TOPPADDING", (0, 0), (-1, -1), 6),
-            ("LINEBELOW", (0, 1), (-1, -1), 0.3, colors.HexColor("#e2e8f0")),
+            ("LINEBELOW", (0, 1), (-1, -1), 0.3, LIGHT),
         ]))
-        story.extend([table, Spacer(1, 12)])
+        story.append(table)
+        if section_index != len(sections) - 1:
+            story.append(PageBreak())
     document.build(story)
     return buffer.getvalue()
 
