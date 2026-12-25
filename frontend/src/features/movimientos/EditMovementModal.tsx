@@ -151,7 +151,7 @@ export function EditMovementModal({ row, account, kind, currency, reportCurrency
               <option value="EUR">EUR</option>
               <option value="USD">USD</option>
             </select>
-            {movementCurrency !== row.Moneda && <span className="hint">El importe se registra en la divisa elegida sin conversión.</span>}
+            <span className="hint">Cambiar la divisa corrige la moneda del apunte y conserva el número tal cual, sin conversión. Para convertir el importe, usa Cambiar divisa.</span>
           </div>
         )}
         <div className="fg">

@@ -1,0 +1,11 @@
+.mov-view-currency {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+.mov-view-currency .fbtn {
+  min-height: 32px;
+  padding: 4px 12px;
+}

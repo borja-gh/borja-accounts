@@ -35,6 +35,7 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
   const [concepto, setConcepto] = useState('');
   const [subconcepto, setSubconcepto] = useState('');
   const [total, setTotal] = useState('');
+  const [formCurrency, setFormCurrency] = useState<Currency | undefined>(reportCurrency);
   const conceptoRef = useRef<HTMLInputElement>(null);
   const showToast = useToast();
   const trimmedConcepto = concepto.trim();
@@ -45,7 +46,8 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
     setConcepto('');
     setSubconcepto('');
     setTotal('');
-  }, [account, kind]);
+    setFormCurrency(reportCurrency);
+  }, [account, kind, reportCurrency]);
 
   useImperativeHandle(
     ref,
@@ -59,12 +61,13 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
         setConcepto(row.Concepto);
         setSubconcepto(row.Subconcepto ?? '');
         setTotal(Number(row.Total).toFixed(2));
+        setFormCurrency(row.Moneda ?? reportCurrency);
         setFecha(localISODateTime());
         conceptoRef.current?.focus();
         return true;
       },
     }),
-    [tipos, showToast],
+    [tipos, showToast, reportCurrency],
   );
 
   async function handleSubmit() {
@@ -85,18 +88,19 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
       const body = await addMovement(account, {
         fecha, tipo, concepto: trimmedConcepto, total: totalNum,
         subconcepto: subconcepto.trim() || null,
-        ...(reportCurrency ? { currency: reportCurrency } : {}),
+        ...(formCurrency ? { currency: formCurrency } : {}),
       });
       if (!body.ok) {
         showToast(body.error || 'Error al guardar', 'err');
         return;
       }
-      showToast(`Guardado · Saldo: ${money(body.saldo, currency)}`, 'ok');
+      showToast(`Guardado · Saldo: ${money(body.saldo, formCurrency ?? currency)}`, 'ok');
       setFecha(localISODateTime());
       setTipo(tipos[0]);
       setConcepto('');
       setSubconcepto('');
       setTotal('');
+      setFormCurrency(reportCurrency);
       onSaved();
     } catch {
       showToast('Error de conexión', 'err');
@@ -158,7 +162,7 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
         />
       </div>
       <div className="fg full">
-        <label>Total ({currency})</label>
+        <label>Total ({formCurrency ?? currency})</label>
         <input type="text" inputMode="decimal" placeholder="0.00" value={total} onChange={(e) => setTotal(e.target.value)} />
       </div>
       <div className="fg full">

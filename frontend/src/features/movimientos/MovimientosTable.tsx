@@ -5,6 +5,7 @@ import { CURRENCY_SUFFIX, fdt } from '../../lib/format';
 interface Props {
   rows: Movement[];
   currency: string;
+  showCurrency?: boolean;
   onFilterByConcept: (concepto: string) => void;
   onDuplicate?: (idx: number) => void;
   onEdit: (idx: number) => void;
@@ -20,7 +21,7 @@ interface Props {
 // amount convertido al tipo de cambio introducido al registrarla (ver
 // TransferBetweenAccountsUseCase) -- ya no hace falta forzar € en una
 // cuenta USD como antes de que existiera esa conversión.
-export function MovimientosTable({ rows, currency, onFilterByConcept, onDuplicate, onEdit, onDelete }: Props) {
+export function MovimientosTable({ rows, currency, showCurrency = false, onFilterByConcept, onDuplicate, onEdit, onDelete }: Props) {
   if (!rows.length) {
     return (
       <div className="empty">
@@ -28,7 +29,7 @@ export function MovimientosTable({ rows, currency, onFilterByConcept, onDuplicat
       </div>
     );
   }
-  const currencyLabel = rows.some((row) => row.Moneda) ? ` (${currency})` : '';
+  const currencyLabel = showCurrency || !rows.some((row) => row.Moneda) ? '' : ` (${currency})`;
   return (
     <table className="movements-table">
       <thead>
@@ -37,6 +38,7 @@ export function MovimientosTable({ rows, currency, onFilterByConcept, onDuplicat
           <th>Tipo</th>
           <th>Concepto</th>
           <th>Subconcepto</th>
+          {showCurrency && <th>Divisa</th>}
           <th className="r">Importe{currencyLabel}</th>
           <th className="r">Saldo{currencyLabel}</th>
           <th className="r" aria-label="Acciones"></th>
@@ -65,6 +67,7 @@ export function MovimientosTable({ rows, currency, onFilterByConcept, onDuplicat
                 </span>
               </td>
               <td>{r.Subconcepto ?? '—'}</td>
+              {showCurrency && <td className="nowrap">{denomination}</td>}
               <td className={`r nowrap ${isNeutral ? '' : isNeg ? 'num-neg' : 'num-pos'}`}>{`${isNeutral ? '' : isNeg ? '-' : '+'}${r.Total.toFixed(2)}${symbol}`}</td>
               <td className="r nowrap saldo-cell">{`${r.Saldo.toFixed(2)}${symbol}`}</td>
               <td className="r movement-actions-cell">
@@ -80,9 +83,11 @@ export function MovimientosTable({ rows, currency, onFilterByConcept, onDuplicat
                         Editar
                       </button>
                     )}
-                    <button className="btn btn-danger btn-tiny" onClick={() => onDelete(r._idx!)}>
-                      Borrar
-                    </button>
+                    {!r.holdingManaged && (
+                      <button className="btn btn-danger btn-tiny" onClick={() => onDelete(r._idx!)}>
+                        Borrar
+                      </button>
+                    )}
                   </div>
                 )}
               </td>
