@@ -20,7 +20,7 @@ Permission = Literal[
     "movements:read", "movements:create", "movements:update", "movements:delete",
     "balances:read", "expenses:read",
     "budgets:read", "budgets:write", "budgets:delete",
-    "transfers:read", "transfers:write",
+    "transfers:read", "transfers:write", "transfers:delete",
     "holdings:read", "holdings:write",
     "kpis:read", "consolidated:read", "monthly:read",
 ]
@@ -370,6 +370,256 @@ class PortfolioRename(BaseModel):
     new_name: str = Field(min_length=1)
 
 
+# -- informes de cartera ------------------------------------------------------
+
+class PortfolioHoldingSummary(BaseModel):
+    id: int
+    ticker: str
+    company: str
+    shares: float
+    avgPrice: float
+    capital: float
+    buyCommission: float
+    saleCommission: float
+    closePrice: float | None = None
+    currentPrice: float | None = None
+    pnl: float | None = None
+    pnlPct: float | None = None
+    note: str | None = None
+
+
+class OpenPositionResponse(BaseModel):
+    concepto: str
+    fi: str
+    invertido: float
+    pnl: float | None = None
+    pnlPct: float | None = None
+    holdings: list[PortfolioHoldingSummary] = []
+
+
+class ClosedPositionResponse(BaseModel):
+    Concepto: str
+    fi: str
+    fr: str
+    invertido: float
+    devuelto: float
+    bal: float
+    roi: float
+    balH: float
+    roiH: float
+
+
+class PortfolioReportResponse(BaseModel):
+    totalInv: float
+    totalCarteras: int
+    totalPnL: float
+    totalRoi: float
+    closedCount: int
+    openCount: int
+    openTotal: float
+    openPositions: list[OpenPositionResponse]
+    closedPositions: list[ClosedPositionResponse]
+
+
+class ClosedHoldingVersion(BaseModel):
+    id: int
+    version: str
+
+
+class ClosePortfolioResult(BaseModel):
+    ok: bool
+    portfolio: str
+    closed: int
+    closed_holdings: list[ClosedHoldingVersion]
+
+
+class ClosePositionResult(BaseModel):
+    ok: bool
+    portfolio: str
+    ticker: str
+    closed: int
+    shares: float
+    closed_holdings: list[ClosedHoldingVersion]
+
+
+class PortfolioRenameResult(BaseModel):
+    ok: bool
+    portfolio: str
+    holdings: int
+
+
+# -- KPIs ---------------------------------------------------------------------
+
+class AccountKpiResponse(BaseModel):
+    account_id: str
+    kind: Literal["CASH", "INVESTMENT"]
+    currency: str
+    period_type: str
+    saldo: float
+    ingresos: float | None = None
+    ingresos_delta: float | None = None
+    gastos: float | None = None
+    gastos_delta: float | None = None
+    gastos_brutos: float | None = None
+    gastos_brutos_delta: float | None = None
+    devoluciones: float | None = None
+    devoluciones_delta: float | None = None
+    balance: float | None = None
+    balance_delta: float | None = None
+    saldo_preventa: float | None = None
+    caja: float | None = None
+    aportado: float | None = None
+    aportado_delta: float | None = None
+    en_carteras: float | None = None
+    en_carteras_count: int | None = None
+    pnl: float | None = None
+    pnl_delta: float | None = None
+
+
+class ConciliacionResponse(BaseModel):
+    saldo_inicial: float
+    transferencias_entrantes: float
+    transferencias_salientes: float
+    otros: float
+    saldo_final: float
+
+
+class DesgloseRowResponse(BaseModel):
+    account_id: str
+    name: str
+    kind: Literal["CASH", "INVESTMENT"]
+    currency: str
+    rate: float
+    ingresos_cash: float
+    ingresos_pnl: float
+    gastos_brutos: float
+    devoluciones: float
+    gastos: float
+    balance: float
+    balance_convertido: float
+    conciliacion: ConciliacionResponse
+
+
+class HistoricalAverageResponse(BaseModel):
+    periods: int
+    from_ym: str
+    to_ym: str
+    ingresos: float
+    gastos: float
+    balance: float
+    ingresos_delta: float
+    gastos_delta: float
+    balance_delta: float
+
+
+class ConsolidatedKpisResponse(BaseModel):
+    currency: str
+    ingresos: float
+    ingresos_cash: float
+    ingresos_pnl: float
+    gastos: float
+    balance: float
+    ingresos_delta: float
+    ingresos_cash_delta: float
+    ingresos_pnl_delta: float
+    gastos_delta: float
+    gastos_brutos: float
+    gastos_brutos_delta: float
+    devoluciones: float
+    devoluciones_delta: float
+    balance_delta: float
+    historical_average: HistoricalAverageResponse | None = None
+    desglose: list[DesgloseRowResponse]
+
+
+# -- informe mensual ----------------------------------------------------------
+
+class MonthlySummary(BaseModel):
+    ingresos: float
+    gastosBrutos: float
+    devoluciones: float
+    gastosNetos: float
+    balance: float
+
+
+class MonthlyByTypeDetail(BaseModel):
+    concepto: str
+    subconcepto: str | None = None
+    current: float
+    previous: float
+    difference: float
+
+
+class MonthlyByTypeConcept(BaseModel):
+    concepto: str
+    current: float
+    previous: float
+    difference: float
+    details: list[MonthlyByTypeDetail]
+
+
+class MonthlyByType(BaseModel):
+    label: str
+    current: float
+    previous: float
+    difference: float
+    conceptos: list[MonthlyByTypeConcept]
+
+
+class MonthlyEntry(BaseModel):
+    fecha: str
+    tipo: str
+    concepto: str
+    subconcepto: str | None = None
+    importe: float
+
+
+class MonthlyReconciliation(BaseModel):
+    saldoInicial: float
+    resultado: float
+    transferenciasEntrantes: float
+    transferenciasSalientes: float
+    transferencias: float
+    otros: float
+    saldoFinal: float
+
+
+class MonthlyDiscrepancy(BaseModel):
+    fecha: str
+    tipo: str
+    concepto: str
+    esperado: float
+    registrado: float
+
+
+class MonthlyCheck(BaseModel):
+    variacion: float
+    extracto: float
+    diferencia: float
+    estado: str
+    discrepancias: list[MonthlyDiscrepancy]
+
+
+class MonthlySection(BaseModel):
+    currency: str
+    month: str
+    previous: str
+    summary: MonthlySummary
+    previousSummary: MonthlySummary
+    byType: list[MonthlyByType]
+    entries: list[MonthlyEntry]
+    reconciliation: MonthlyReconciliation
+    previousReconciliation: MonthlyReconciliation
+    check: MonthlyCheck
+    previousCheck: MonthlyCheck
+
+
+class MonthlyReportResponse(BaseModel):
+    account_id: str
+    month: str
+    sections: list[MonthlySection]
+
+
 def install_error_handlers(app):
     @app.exception_handler(AgentAPIError)
     async def agent_error(request: Request, exc: AgentAPIError):
@@ -512,7 +762,8 @@ def create_agent_api(repository):
         result = integration.update(token, account_id, movement_id, if_match, body.model_dump(exclude_unset=True))
         return receipt(response, result)
 
-    @api.delete("/accounts/{account_id}/movements/{movement_id}", operation_id="deleteMovement")
+    @api.delete("/accounts/{account_id}/movements/{movement_id}", operation_id="deleteMovement",
+                status_code=204, responses={204: {"description": "Borrado, sin cuerpo."}})
     def delete(account_id: str, movement_id: UUID, token: Secret,
                if_match: str | None = Header(default=None)):
         """Borra un movimiento ordinario. Requiere movements:delete e If-Match. Las patas de
@@ -545,7 +796,8 @@ def create_agent_api(repository):
               responses={201: {"headers": ETAG_HEADER}})
     def create_budget(account_id: str, body: BudgetCreate, token: Secret, response: Response,
                       idempotency_key: str = Header(min_length=1, max_length=200)):
-        """Alta o sustitución del presupuesto del periodo (upsert). Requiere budgets:write e Idempotency-Key."""
+        """Alta de un presupuesto nuevo. Requiere budgets:write e Idempotency-Key. Si ya existe
+        uno para ese periodo y divisa, devuelve 409: edítalo con PATCH e If-Match."""
         return receipt_status(response, integration.create_budget(
             token, account_id, idempotency_key, body.model_dump(exclude_unset=True)), 201)
 
@@ -557,7 +809,8 @@ def create_agent_api(repository):
         result = integration.update_budget(token, account_id, budget_id, if_match, body.model_dump(exclude_unset=True))
         return receipt(response, result)
 
-    @api.delete("/accounts/{account_id}/budgets/{budget_id}", operation_id="deleteBudget")
+    @api.delete("/accounts/{account_id}/budgets/{budget_id}", operation_id="deleteBudget",
+                status_code=204, responses={204: {"description": "Borrado, sin cuerpo."}})
     def delete_budget(account_id: str, budget_id: int, token: Secret,
                       if_match: str | None = Header(default=None)):
         """Requiere budgets:delete e If-Match."""
@@ -590,10 +843,11 @@ def create_agent_api(repository):
                                              body.model_dump(exclude_unset=True))
         return receipt(response, result)
 
-    @api.delete("/accounts/{account_id}/transfers/{movement_id}", operation_id="deleteTransfer")
+    @api.delete("/accounts/{account_id}/transfers/{movement_id}", operation_id="deleteTransfer",
+                status_code=204, responses={204: {"description": "Borrado, sin cuerpo."}})
     def delete_transfer(account_id: str, movement_id: UUID, token: Secret,
                         if_match: str | None = Header(default=None)):
-        """Borra ambas patas en una transacción. Requiere transfers:write en ambas cuentas e If-Match."""
+        """Borra ambas patas en una transacción. Requiere transfers:delete en ambas cuentas e If-Match."""
         integration.delete_transfer(token, account_id, movement_id, if_match)
         return Response(status_code=204)
 
@@ -610,7 +864,8 @@ def create_agent_api(repository):
         """Lotes cerrados con importe vendido, comisiones separadas y PnL. Requiere holdings:read."""
         return integration.closed_holdings(token, account_id, currency)
 
-    @api.get("/accounts/{account_id}/portfolio", operation_id="getPortfolioReport")
+    @api.get("/accounts/{account_id}/portfolio", operation_id="getPortfolioReport",
+             response_model=PortfolioReportResponse)
     def portfolio_report(account_id: str, token: Secret, range: str = Query("all", alias="range"),
                          year: int | None = None, currency: Currency | None = None,
                          reference: datetime | None = None):
@@ -649,21 +904,24 @@ def create_agent_api(repository):
         result = integration.close_holding(token, account_id, holding_id, if_match, body.model_dump(exclude_unset=True))
         return receipt(response, result)
 
-    @api.post("/accounts/{account_id}/portfolio/close", operation_id="closePortfolio")
+    @api.post("/accounts/{account_id}/portfolio/close", operation_id="closePortfolio",
+              response_model=ClosePortfolioResult)
     def close_portfolio(account_id: str, body: PortfolioClose, token: Secret,
                         idempotency_key: str = Header(min_length=1, max_length=200)):
         """Cierra todos los lotes abiertos de una cartera, con precio de cierre y comisión por lote.
         Requiere holdings:write e Idempotency-Key. No es lo mismo que cerrar un ticker."""
         return integration.close_portfolio(token, account_id, idempotency_key, body.model_dump(exclude_unset=True))
 
-    @api.post("/accounts/{account_id}/portfolio/close-position", operation_id="closePosition")
+    @api.post("/accounts/{account_id}/portfolio/close-position", operation_id="closePosition",
+              response_model=ClosePositionResult)
     def close_position(account_id: str, body: PositionClose, token: Secret,
                        idempotency_key: str = Header(min_length=1, max_length=200)):
         """Cierra todos los lotes abiertos de un ticker de una cartera (comisión única repartida por
         importe bruto). Requiere holdings:write e Idempotency-Key. No es lo mismo que cerrar la cartera."""
         return integration.close_position(token, account_id, idempotency_key, body.model_dump(exclude_unset=True))
 
-    @api.post("/accounts/{account_id}/portfolio/rename", operation_id="renamePortfolio")
+    @api.post("/accounts/{account_id}/portfolio/rename", operation_id="renamePortfolio",
+              response_model=PortfolioRenameResult)
     def rename_portfolio(account_id: str, body: PortfolioRename, token: Secret,
                          idempotency_key: str = Header(min_length=1, max_length=200)):
         """Renombra una cartera y sus conceptos persistidos. Requiere holdings:write e Idempotency-Key."""
@@ -671,13 +929,15 @@ def create_agent_api(repository):
 
     # -- KPIs, consolidado e informe mensual -----------------------------------
 
-    @api.get("/accounts/{account_id}/kpis", operation_id="getAccountKpis")
+    @api.get("/accounts/{account_id}/kpis", operation_id="getAccountKpis",
+             response_model=AccountKpiResponse)
     def kpis(account_id: str, token: Secret, kpi_type: str = "mes", custom_range: str | None = None,
              currency: Currency | None = None, reference: datetime | None = None):
         """KPIs de la cuenta según su tipo (CASH o inversión). Requiere kpis:read. kpi_type: mes, trimestre, año o custom."""
         return integration.kpis(token, account_id, kpi_type, custom_range, currency, reference)
 
-    @api.get("/consolidated/kpis", operation_id="getConsolidatedKpis")
+    @api.get("/consolidated/kpis", operation_id="getConsolidatedKpis",
+             response_model=ConsolidatedKpisResponse)
     def consolidated_kpis(token: Secret, currency: Currency, kpi_type: str = "mes",
                           custom_range: str | None = None, reference: datetime | None = None,
                           fx_rates: str | None = Query(default=None, description="JSON de divisa origen a tasa explícita a la divisa destino, p. ej. {\"USD\": 1.08}.")):
@@ -686,7 +946,8 @@ def create_agent_api(repository):
         return integration.consolidated_kpis(token, currency, kpi_type, custom_range, reference,
                                              _parse_fx_rates(fx_rates))
 
-    @api.get("/accounts/{account_id}/monthly/{month}", operation_id="getMonthlyReport")
+    @api.get("/accounts/{account_id}/monthly/{month}", operation_id="getMonthlyReport",
+             response_model=MonthlyReportResponse)
     def monthly(account_id: str, month: str, token: Secret, currency: Currency | None = None):
         """Datos del informe mensual de gastos (CASH), sin rutas de ficheros. Requiere monthly:read.
         Oculta conceptos y subconceptos de patas enlazadas, enlaces y tipos de cambio."""

@@ -224,12 +224,12 @@ class AgentIntegration:
             raise AgentAPIError(404, "holding_not_found", "Lote no encontrado en esta cuenta.")
         return holding
 
-    def _find_counterpart(self, account_id, link_id):
+    def _find_counterpart(self, account_id, link_id, *, exclude_id=None):
+        # Incluye la propia cuenta: una transferencia FX dentro de una
+        # cuenta MIXED tiene ambas patas en la misma cuenta.
         for account in self.repository.list_accounts():
-            if account.id == account_id:
-                continue
             for movement in self.repository.load(account.id):
-                if movement.transfer_link_id == link_id:
+                if movement.transfer_link_id == link_id and movement.id != exclude_id:
                     return account.id, movement
         return None
 
@@ -335,6 +335,12 @@ class AgentIntegration:
             request_hash, replay = self._idempotent(token_id, account_id, key, "create_budget", data)
             if replay:
                 return replay
+            account = self.repository.get_account(account_id)
+            currency = resolve_currency(account.currency, data.get("currency"))
+            if self.repository.get_cash_budget(account_id, data["period_type"], data["year"],
+                                               data.get("month", 0), currency) is not None:
+                raise AgentAPIError(409, "budget_exists",
+                                    "Ya existe un presupuesto para ese periodo y divisa; edítalo con PATCH e If-Match.")
             UpsertCashBudgetUseCase(self.repository).execute(account_id, {
                 "periodType": data["period_type"], "year": data["year"],
                 "month": data.get("month", 0), "amount": data["amount"],
@@ -397,36 +403,44 @@ class AgentIntegration:
             if replay:
                 return replay
             known = {aid for aid, perms in self.tokens.grants(token_id).items() if "transfers:write" in perms}
-            before = {aid: {m.id for m in self.repository.load(aid)} for aid in (account_id, destination)}
+            before = {aid: {m.id for m in self.repository.load(aid)}
+                      for aid in dict.fromkeys((account_id, destination))}
             TransferBetweenAccountsUseCase(self.repository, self.ledger, known).execute({
                 "origen": account_id, "destino": destination, "total": data["amount"],
                 "fecha": data["occurred_at"], "subconcepto": data.get("subconcept"),
                 "originCurrency": data.get("origin_currency"), "destinationCurrency": data.get("destination_currency"),
                 "exchangeRate": data.get("exchange_rate"),
             })
-            legs = []
-            for aid in (account_id, destination):
-                new = [m for m in self.repository.load(aid) if m.id not in before[aid]]
-                legs.append({"account_id": aid, "id": str(new[0].id), "version": self.tokens.version(new[0].id)})
-            link = next(m for m in self.repository.load(account_id) if m.id not in before[account_id]).transfer_link_id
+            # Cada pata se identifica por su UUID real y su tipo, nunca por
+            # la posición en la lista: en una cuenta MIXED ambas viven en
+            # la misma cuenta.
+            legs, used = [], set()
+            for aid, leg_type in ((account_id, "Transferencia"), (destination, "Ingreso")):
+                leg = next(m for m in self.repository.load(aid)
+                           if m.id not in before[aid] and m.id not in used and m.type == leg_type)
+                used.add(leg.id)
+                legs.append({"account_id": aid, "id": str(leg.id), "version": self.tokens.version(leg.id)})
+            link = next(m for m in self.repository.load(account_id) if str(m.id) == legs[0]["id"]).transfer_link_id
             self.tokens.audit(token_id, account_id, "transfer", link, "create", data.keys())
             self.tokens.remember(token_id, account_id, key, request_hash, {"legs": legs})
             return {"legs": legs}
 
-    def _authorize_transfer_leg(self, secret, account_id, movement_id):
+    def _authorize_transfer_leg(self, secret, account_id, movement_id, permission):
+        # La cuenta inicial se autoriza antes de leer la pata o la contraparte.
+        token_id = self.tokens.authorize(secret, account_id, permission)
         idx, movement = self._find(account_id, movement_id)
         if movement.transfer_link_id is None:
             raise AgentAPIError(409, "protected_movement", "Este movimiento no es una pata de transferencia enlazada.")
-        counterpart = self._find_counterpart(account_id, movement.transfer_link_id)
+        counterpart = self._find_counterpart(account_id, movement.transfer_link_id, exclude_id=movement.id)
         if counterpart is None:
             raise AgentAPIError(409, "protected_movement", "No se encuentra la otra pata de la transferencia.")
-        token_id = self.tokens.authorize(secret, account_id, "transfers:write")
-        self.tokens.authorize(secret, counterpart[0], "transfers:write")
+        self.tokens.authorize(secret, counterpart[0], permission)
         return token_id, idx, movement, counterpart
 
     def update_transfer(self, secret, account_id, movement_id, if_match, patch):
         with self.repository.transaction(legacy_transfer_backfill=False):
-            token_id, idx, movement, _ = self._authorize_transfer_leg(secret, account_id, movement_id)
+            token_id, idx, movement, _ = self._authorize_transfer_leg(
+                secret, account_id, movement_id, "transfers:write")
             self._require_if_match(if_match, self.tokens.version(movement.id))
             data = {"idx": idx}
             if "occurred_at" in patch:
@@ -440,7 +454,8 @@ class AgentIntegration:
 
     def delete_transfer(self, secret, account_id, movement_id, if_match):
         with self.repository.transaction(legacy_transfer_backfill=False):
-            token_id, idx, movement, _ = self._authorize_transfer_leg(secret, account_id, movement_id)
+            token_id, idx, movement, _ = self._authorize_transfer_leg(
+                secret, account_id, movement_id, "transfers:delete")
             self._require_if_match(if_match, self.tokens.version(movement.id))
             DeleteMovementUseCase(self.repository, self.ledger).execute(account_id, idx)
             self.tokens.audit(token_id, account_id, "transfer", movement.id, "delete", ("id",),
@@ -560,18 +575,40 @@ class AgentIntegration:
             self.tokens.audit(token_id, account_id, "holding", holding.id, "close", data.keys())
             return {"id": holding_id, "version": _holding_version(updated), "proceeds": result.get("proceeds")}
 
+    def _open_holding_ids(self, account_id, portfolio, ticker=None, currency=None):
+        account = self.repository.get_account(account_id)
+        currency = resolve_currency(account.currency, currency)
+        return {h.id for h in in_currency(self.repository.list_portfolio_holdings(account_id), currency)
+                if h.portfolio == portfolio and (ticker is None or h.ticker == ticker)
+                and h.close_price_usd is None}
+
+    def _verify_closed(self, account_id, expected_ids):
+        closed = []
+        for holding in self.repository.list_portfolio_holdings(account_id):
+            if holding.id in expected_ids:
+                if holding.close_price_usd is None:
+                    raise AgentAPIError(409, "close_incomplete",
+                                        "Algunas posiciones abiertas no quedaron cerradas; no se aplicó el cierre.")
+                closed.append({"id": holding.id, "version": _holding_version(holding)})
+        if len(closed) != len(expected_ids):
+            raise AgentAPIError(409, "close_incomplete",
+                                "Algunas posiciones abiertas no quedaron cerradas; no se aplicó el cierre.")
+        return closed
+
     def close_portfolio(self, secret, account_id, key, data):
         with self.repository.transaction(legacy_transfer_backfill=False):
             token_id = self.tokens.authorize(secret, account_id, "holdings:write")
             request_hash, replay = self._idempotent(token_id, account_id, key, "close_portfolio", data)
             if replay:
                 return replay
+            expected = self._open_holding_ids(account_id, data["portfolio"], currency=data.get("currency"))
             result = ClosePortfolioUseCase(self.repository, self.ledger).execute(account_id, {
                 "portfolio": data["portfolio"], "currency": data.get("currency"),
                 "prices": [{"holdingId": item["holding_id"], "closePrice": item["close_price"],
                             "saleCommission": item.get("sale_commission", 0)} for item in data["prices"]],
                 "fecha": data["occurred_at"],
             })
+            result["closed_holdings"] = self._verify_closed(account_id, expected)
             self.tokens.audit(token_id, account_id, "portfolio", data["portfolio"], "close", data.keys())
             self.tokens.remember(token_id, account_id, key, request_hash, result)
             return result
@@ -582,11 +619,14 @@ class AgentIntegration:
             request_hash, replay = self._idempotent(token_id, account_id, key, "close_position", data)
             if replay:
                 return replay
+            expected = self._open_holding_ids(account_id, data["portfolio"], data["ticker"],
+                                              currency=data.get("currency"))
             result = ClosePortfolioUseCase(self.repository, self.ledger).execute_position(account_id, {
                 "portfolio": data["portfolio"], "ticker": data["ticker"], "currency": data.get("currency"),
                 "closePrice": data["close_price"], "saleCommission": data.get("sale_commission", 0),
                 "fecha": data["occurred_at"],
             })
+            result["closed_holdings"] = self._verify_closed(account_id, expected)
             self.tokens.audit(token_id, account_id, "portfolio", f"{data['portfolio']}·{data['ticker']}",
                               "close", data.keys())
             self.tokens.remember(token_id, account_id, key, request_hash, result)
@@ -693,5 +733,8 @@ class AgentIntegration:
                     entry.pop("transfer_link_id", None)
                     entry.pop("exchange_rate", None)
                     entry.pop("saldo", None)
+                for by_type in section.get("byType", []):
+                    by_type.pop("currentRaw", None)
+                    by_type.pop("previousRaw", None)
                 sections.append(section)
             return {"account_id": account_id, "month": month, "sections": sections}

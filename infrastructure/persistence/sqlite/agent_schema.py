@@ -12,7 +12,7 @@ PERMISSION_NAMES = (
     "movements:read", "movements:create", "movements:update", "movements:delete",
     "balances:read", "expenses:read",
     "budgets:read", "budgets:write", "budgets:delete",
-    "transfers:read", "transfers:write",
+    "transfers:read", "transfers:write", "transfers:delete",
     "holdings:read", "holdings:write",
     "kpis:read", "consolidated:read", "monthly:read",
 )

@@ -12,7 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.agent_admin import create_agent_admin_router
 from app.agent_api import create_agent_api
+from application.use_cases.transfer_between_accounts import TransferBetweenAccountsUseCase
 from domain.entities import Account, Movement
+from domain.services.ledger import LedgerService
 from domain.value_objects import AccountKind
 from infrastructure.persistence.sqlite.agent_tokens import AgentTokenRepository
 from infrastructure.persistence.sqlite.repository import SQLiteMovementRepository
@@ -47,7 +49,7 @@ def full(client, repository, account="cash"):
     return issue(client, repository, {account: [
         "movements:read", "movements:create", "movements:update", "movements:delete",
         "balances:read", "expenses:read", "budgets:read", "budgets:write", "budgets:delete",
-        "transfers:read", "transfers:write", "holdings:read", "holdings:write",
+        "transfers:read", "transfers:write", "transfers:delete", "holdings:read", "holdings:write",
         "kpis:read", "consolidated:read", "monthly:read",
     ]})
 
@@ -156,6 +158,8 @@ def test_transfers_atomic_fx_and_permissions(api):
                         json={"subconcept": "Changed"}).status_code == 200
     assert repository.load("other")[0].subconcept == "Changed"
     fresh = client.get(f"/api/v1/accounts/cash/movements/{leg['id']}").headers["etag"]
+    assert client.delete(path, headers={"If-Match": fresh}).status_code == 403  # transfers:write no borra
+    issue(client, repository, {"cash": ["transfers:delete"], "other": ["transfers:delete"]})
     assert client.delete(path, headers={"If-Match": fresh}).status_code == 204
     assert repository.load("cash") == [] and repository.load("other") == []
 
@@ -301,3 +305,161 @@ def test_legacy_agent_tables_migrate_to_v04_permissions(tmp_path):
         "Synthetic migrated", {"legacy": ["budgets:read", "consolidated:read"]},
         datetime.now(timezone.utc) + timedelta(days=1))
     assert token["grants"] == {"legacy": ["budgets:read", "consolidated:read"]}
+
+
+def test_transfers_delete_is_independent_and_works_on_existing_transfers(api):
+    client, repository = api
+    # Transferencia preexistente creada por la UI, sin pasar por la API.
+    TransferBetweenAccountsUseCase(repository, LedgerService(), {"cash", "other"}).execute({
+        "origen": "cash", "destino": "other", "total": 15, "fecha": "2025-01-03T10:00:00",
+        "subconcepto": "Preexisting note"})
+    issue(client, repository, {"cash": ["movements:read"], "other": ["movements:read"]})
+    leg = client.get("/api/v1/accounts/cash/movements").json()["items"][0]
+    assert leg["type"] == "Transferencia" and leg["version"]
+    path = f"/api/v1/accounts/cash/transfers/{leg['id']}"
+    etag = '"' + leg["version"] + '"'
+    issue(client, repository, {"cash": ["movements:read", "transfers:delete"],
+                               "other": ["transfers:write"]})
+    assert client.delete(path, headers={"If-Match": etag}).status_code == 403  # falta delete en destino
+    issue(client, repository, {"cash": ["transfers:write"], "other": ["transfers:delete"]})
+    assert client.delete(path, headers={"If-Match": etag}).status_code == 403  # falta delete en origen
+    issue(client, repository, {"cash": ["movements:read", "transfers:delete"],
+                               "other": ["transfers:delete"]})
+    assert client.delete(path, headers={"If-Match": etag}).status_code == 204
+    assert repository.load("cash") == [] and repository.load("other") == []
+
+
+def test_mixed_account_fx_transfer_roundtrip(api):
+    client, repository = api
+    repository.create_account(Account("mixed", "Synthetic mixed", AccountKind.CASH, "MIXED"))
+    issue(client, repository, {"mixed": ["transfers:read", "transfers:write", "transfers:delete",
+                                        "movements:read", "balances:read"]})
+    body = {"destination_account_id": "mixed", "amount": 20, "occurred_at": "2025-01-04T10:00:00",
+            "origin_currency": "EUR", "destination_currency": "USD", "exchange_rate": 1.1}
+    created = client.post("/api/v1/accounts/mixed/transfers", headers={"Idempotency-Key": "mx1"}, json=body)
+    assert created.status_code == 201, created.text
+    legs = created.json()["legs"]
+    assert len(legs) == 2 and legs[0]["id"] != legs[1]["id"]
+    assert {leg["id"] for leg in legs} == {str(m.id) for m in repository.load("mixed")}
+    assert sorted(m.amount for m in repository.load("mixed")) == [20, 22.0]
+    assert client.post("/api/v1/accounts/mixed/transfers", headers={"Idempotency-Key": "mx1"}, json=body).json() == created.json()
+    assert len(repository.load("mixed")) == 2
+    assert client.get("/api/v1/accounts/mixed/balance", params={"currency": "USD"}).json()["balance"] == 22.0
+
+    out_leg = next(leg for leg in legs if next(m for m in repository.load("mixed") if str(m.id) == leg["id"]).type == "Transferencia")
+    path = f"/api/v1/accounts/mixed/transfers/{out_leg['id']}"
+    assert client.patch(path, headers={"If-Match": '"' + out_leg["version"] + '"'},
+                        json={"subconcept": "Changed"}).status_code == 200
+    assert all(m.subconcept == "Changed" for m in repository.load("mixed"))
+    fresh = client.get(f"/api/v1/accounts/mixed/movements/{out_leg['id']}").headers["etag"]
+    assert client.delete(path, headers={"If-Match": fresh}).status_code == 204
+    assert repository.load("mixed") == []
+
+
+def test_budget_post_conflict_and_replay_precedence(api):
+    client, repository = api
+    issue(client, repository, {"cash": ["budgets:read", "budgets:write"]})
+    body = {"period_type": "month", "year": 2025, "month": 3, "amount": 100}
+    first = client.post("/api/v1/accounts/cash/budgets", headers={"Idempotency-Key": "bp1"}, json=body)
+    assert first.status_code == 201, first.text
+    # Replay con la misma clave y cuerpo gana aunque el presupuesto ya existe.
+    assert client.post("/api/v1/accounts/cash/budgets", headers={"Idempotency-Key": "bp1"}, json=body).json() == first.json()
+    # Otra clave sobre el mismo periodo: conflicto, no sobrescritura silenciosa.
+    assert client.post("/api/v1/accounts/cash/budgets", headers={"Idempotency-Key": "bp2"},
+                       json={**body, "amount": 200}).status_code == 409
+    assert repository.list_cash_budgets("cash")[0].amount == 100
+    path = f"/api/v1/accounts/cash/budgets/{first.json()['id']}"
+    assert client.patch(path, headers={"If-Match": first.headers["etag"]}, json={"amount": 200}).status_code == 200
+
+
+def test_portfolio_close_requires_all_positions_and_reports_versions(api):
+    client, repository = api
+    full(client, repository, "investment")
+    def buy(key, ticker, shares):
+        return client.post("/api/v1/accounts/investment/holdings", headers={"Idempotency-Key": key}, json={
+            "portfolio": "Synthetic portfolio", "ticker": ticker, "shares": shares, "price": 10,
+            "occurred_at": "2025-01-02T10:00:00"}).json()["id"]
+    first, second = buy("pc1", "AAA", 2), buy("pc2", "BBB", 1)
+    # Falta un precio: 400 y ningún lote cerrado.
+    assert client.post("/api/v1/accounts/investment/portfolio/close", headers={"Idempotency-Key": "pcx"}, json={
+        "portfolio": "Synthetic portfolio", "prices": [{"holding_id": first, "close_price": 11}],
+        "occurred_at": "2025-01-10T10:00:00"}).status_code == 400
+    assert len(client.get("/api/v1/accounts/investment/holdings").json()) == 2
+    result = client.post("/api/v1/accounts/investment/portfolio/close", headers={"Idempotency-Key": "pc3"}, json={
+        "portfolio": "Synthetic portfolio",
+        "prices": [{"holding_id": first, "close_price": 11}, {"holding_id": second, "close_price": 12}],
+        "occurred_at": "2025-01-10T10:00:00"})
+    assert result.status_code == 200, result.text
+    assert result.json()["closed"] == 2
+    assert {entry["id"] for entry in result.json()["closed_holdings"]} == {first, second}
+    assert len({entry["version"] for entry in result.json()["closed_holdings"]}) == 2
+    assert client.post("/api/v1/accounts/investment/portfolio/close", headers={"Idempotency-Key": "pc3"}, json={
+        "portfolio": "Synthetic portfolio",
+        "prices": [{"holding_id": first, "close_price": 11}, {"holding_id": second, "close_price": 12}],
+        "occurred_at": "2025-01-10T10:00:00"}).status_code == 200
+    assert client.post("/api/v1/accounts/investment/portfolio/close", headers={"Idempotency-Key": "pc4"}, json={
+        "portfolio": "Synthetic portfolio",
+        "prices": [{"holding_id": first, "close_price": 11}, {"holding_id": second, "close_price": 12}],
+        "occurred_at": "2025-01-10T10:00:00"}).status_code == 404
+
+
+def test_consolidated_excludes_unauthorized_account_from_average_window(api):
+    client, repository = api
+    # Cuenta no autorizada con un movimiento muy antiguo: no debe fijar la ventana.
+    repository.save("usd", [Movement("usd", datetime(2023, 1, 1), "Ingreso", "Ancient", 999, 999)])
+    for date, amount in [("2024-11-01T10:00:00", 10), ("2024-12-01T10:00:00", 20),
+                         ("2025-01-01T10:00:00", 30)]:
+        repository.save("cash", repository.load("cash") + [
+            Movement("cash", datetime.fromisoformat(date), "Gasto", "Synthetic", amount, -amount)])
+    issue(client, repository, {"cash": ["consolidated:read"]})
+    result = client.get("/api/v1/consolidated/kpis",
+                        params={"currency": "EUR", "reference": "2025-02-15T12:00:00+00:00"})
+    assert result.status_code == 200, result.text
+    assert [row["account_id"] for row in result.json()["desglose"]] == ["cash"]
+    average = result.json()["historical_average"]
+    assert (average["from_ym"], average["periods"]) == ("2024-11", 3)
+
+
+def test_monthly_new_format_masks_linked_movements(api):
+    client, repository = api
+    full(client, repository, "cash")
+    client.post("/api/v1/accounts/cash/movements", headers={"Idempotency-Key": "mn1"}, json={
+        "type": "Gasto", "concept": "Synthetic market", "subconcept": "Market", "amount": 10,
+        "occurred_at": "2025-01-10T12:00:00"})
+    issue(client, repository, {"cash": ["transfers:write"], "other": ["transfers:write"]})
+    client.post("/api/v1/accounts/cash/transfers", headers={"Idempotency-Key": "mn2"}, json={
+        "destination_account_id": "other", "amount": 20, "occurred_at": "2025-01-04T10:00:00",
+        "subconcept": "Hidden note"})
+    issue(client, repository, {"cash": ["monthly:read"]})
+    section = client.get("/api/v1/accounts/cash/monthly/2025-01").json()["sections"][0]
+    assert set(section) == {"currency", "month", "previous", "summary", "previousSummary", "byType",
+                            "entries", "reconciliation", "previousReconciliation", "check", "previousCheck"}
+    assert section["check"]["estado"] == "exacto"
+    assert section["summary"]["gastosNetos"] == 10.0  # la transferencia enlazada es neutra
+    for entry in section["entries"]:
+        assert set(entry) == {"fecha", "tipo", "concepto", "subconcepto", "importe"}
+    assert "A OTHER" not in json.dumps(section) and "Hidden note" not in json.dumps(section)
+    assert "currentRaw" not in json.dumps(section) and "previousRaw" not in json.dumps(section)
+    transfer_types = {by_type["label"] for by_type in section["byType"]
+                      if any(d["concepto"] == "Transferencia" for c in by_type["conceptos"] for d in c["details"])}
+    assert transfer_types == {"Transferencia saliente"}
+
+
+def test_openapi_declares_204_and_real_response_schemas(api):
+    client, repository = api
+    schema = client.get("/api/v1/openapi.json").json()
+    operations = {}
+    for path, methods in schema["paths"].items():
+        for method, operation in methods.items():
+            operations[operation["operationId"]] = operation
+    assert len(operations) == 32
+    for name in ["deleteMovement", "deleteBudget", "deleteTransfer"]:
+        assert "204" in operations[name]["responses"] and "200" not in operations[name]["responses"]
+        assert "schema" not in operations[name]["responses"]["204"]
+    for name in ["getPortfolioReport", "closePortfolio", "closePosition", "renamePortfolio",
+                 "getAccountKpis", "getConsolidatedKpis", "getMonthlyReport"]:
+        success = next(resp for code, resp in operations[name]["responses"].items() if code in {"200", "201"})
+        assert success.get("content", {}).get("application/json", {}).get("schema", {}).get("$ref"), name
+    for operation in operations.values():
+        assert {"401", "403", "422"} <= set(operation["responses"])
+    assert "transfers:delete" in json.dumps(schema)

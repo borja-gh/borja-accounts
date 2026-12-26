@@ -17,6 +17,7 @@ const labels: Record<Permission, string> = {
   'budgets:delete': 'Borrar presupuestos',
   'transfers:read': 'Leer transferencias',
   'transfers:write': 'Gestionar transferencias',
+  'transfers:delete': 'Borrar transferencias',
   'holdings:read': 'Leer carteras y lotes',
   'holdings:write': 'Gestionar carteras y lotes',
   'kpis:read': 'Consultar KPIs',

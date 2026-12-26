@@ -47,7 +47,8 @@ de grants.
 | `budgets:write` | Alta/sustitución y edición del importe de presupuestos |
 | `budgets:delete` | Borrado de presupuestos |
 | `transfers:read` | Informe de transferencias enlazadas de la cuenta |
-| `transfers:write` | Alta, edición de fecha/subconcepto y borrado de transferencias (ambas cuentas) |
+| `transfers:write` | Alta y edición de fecha/subconcepto de transferencias (ambas cuentas) |
+| `transfers:delete` | Borrado de transferencias (ambas cuentas) |
 | `holdings:read` | Lotes abiertos y cerrados, informe de carteras |
 | `holdings:write` | Alta y edición de lotes, cierres de lote, ticker y cartera, renombrado |
 | `kpis:read` | KPIs de la cuenta según su tipo |
@@ -125,10 +126,12 @@ integración expone esos movimientos y el saldo con sus permisos vigentes.
 
 El informe de transferencias no incluye etiquetas ni conceptos: solo
 fecha, dirección, importe y totales. El informe mensual oculta el
-concepto y el subconcepto de las patas enlazadas, así como los enlaces y
-los tipos de cambio. Reutiliza `monthly_expense_section`; cuando ese
-servicio cambie de forma (v0.3.0), la sanación se mantiene en la capa de
-integración y la ruta debe revalidarse. No existe ninguna ruta de
+concepto y el subconcepto de las patas enlazadas, así como los enlaces,
+los tipos de cambio y el saldo de cada entrada. Reutiliza
+`monthly_expense_section` (forma `summary`, `previousSummary`, `byType`,
+`entries`, `reconciliation`, `previousReconciliation`, `check` y
+`previousCheck`); la sanación se mantiene en la capa de integración y no
+expone claves internas como `currentRaw`. No existe ninguna ruta de
 archivos ni de ficheros PDF por la API de agentes.
 
 El consolidado solo agrega cuentas con `consolidated:read` y exige
@@ -188,11 +191,14 @@ El resultado de las escrituras de movimientos es `{id, version}` con cabecera
 ### Presupuestos
 
 `GET /budgets`, `GET /budgets/{id}` y `GET /budgets/status` requieren
-`budgets:read`. `POST /budgets` (upsert por periodo y divisa) requiere
-`budgets:write` e `Idempotency-Key`; `PATCH /budgets/{id}` cambia solo
-`amount` y exige `budgets:write` e `If-Match`; `DELETE /budgets/{id}`
-exige `budgets:delete` e `If-Match`. La versión es un hash del presupuesto
-almacenado, no una fila de versiones.
+`budgets:read`. `POST /budgets` crea un presupuesto nuevo y requiere
+`budgets:write` e `Idempotency-Key`; si ya existe uno para ese periodo y
+divisa, devuelve `409` y hay que editarlo con `PATCH /budgets/{id}` e
+`If-Match` (solo cambia `amount`). `DELETE /budgets/{id}` exige
+`budgets:delete` e `If-Match` y devuelve `204`. La versión es un hash del
+presupuesto almacenado, no una fila de versiones. El replay idempotente
+tiene precedencia sobre el conflicto: repetir la misma clave y cuerpo
+devuelve el recibo original aunque el presupuesto ya exista.
 
 ### Transferencias
 
@@ -205,8 +211,14 @@ consulta ningún mercado. La respuesta identifica cada pata con su versión.
 
 `PATCH /accounts/{cuenta}/transfers/{uuid}` edita fecha o subconcepto de
 ambas patas y exige `transfers:write` en ambas cuentas e `If-Match`.
-`DELETE` borra ambas patas y exige lo mismo. El importe, la divisa y el
-tipo no se pueden cambiar: hay que borrar y recrear la transferencia.
+`DELETE` borra ambas patas, exige `transfers:delete` en ambas cuentas e
+`If-Match` y devuelve `204`. El importe, la divisa y el tipo no se pueden
+cambiar: hay que borrar y recrear la transferencia. Las patas se
+identifican por su UUID real: en una transferencia FX dentro de una
+cuenta MIXED, origen y destino comparten cuenta y la respuesta incluye
+las dos patas con identificadores distintos. Para actuar sobre
+transferencias ya existentes, léelas con `movements:read` y usa su
+`version` como `If-Match`.
 
 ### Cartera y lotes
 
@@ -229,8 +241,11 @@ de una cartera, con precio de cierre y comisión por lote.
 `POST /accounts/{cuenta}/portfolio/close-position` cierra todos los lotes
 abiertos de un ticker de una cartera, con un único precio y comisión
 repartida por importe bruto. Son operaciones distintas. Ambas exigen
-`holdings:write` e `Idempotency-Key`. `POST /accounts/{cuenta}/portfolio/rename`
-renombra la cartera y sus conceptos persistidos con los mismos requisitos.
+`holdings:write` e `Idempotency-Key`, verifican que queden cerrados
+exactamente los lotes que estaban abiertos al iniciar la transacción y
+devuelven `closed_holdings` con el id y la versión de cada lote cerrado.
+`POST /accounts/{cuenta}/portfolio/rename` renombra la cartera y sus
+conceptos persistidos con los mismos requisitos.
 
 No hay venta parcial de un lote por la API: cerrar un lote vende todas sus
 fracciones. La propuesta para repartir coste y comisiones al vender una

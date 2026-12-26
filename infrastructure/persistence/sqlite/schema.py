@@ -10,8 +10,9 @@ def _table_sql(conn, name):
 
 
 def _migrate_agent_grants(conn):
-    # El CHECK de bases creadas antes de v0.4.0 no admite los permisos nuevos.
-    if "consolidated:read" in _table_sql(conn, "agent_grants"):
+    # El CHECK de bases creadas antes de la ampliación de permisos no admite
+    # los permisos nuevos (incluido transfers:delete).
+    if "transfers:delete" in _table_sql(conn, "agent_grants"):
         return
     conn.execute("PRAGMA foreign_keys = OFF")
     try:
