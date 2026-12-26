@@ -17,6 +17,23 @@ interactiva en `/api/v1/docs`. Usa la URL que imprime el launcher para un
 agente remoto. Las rutas administrativas y el frontend se sirven en el
 listener local de la aplicación.
 
+## Contrato OpenAPI
+
+`app/openapi_docs.py` enriquece el esquema generado por FastAPI a partir
+de una tabla por `operationId`: cada una de las 32 operaciones declara su
+grant exacto (en transferencias, en ambas cuentas), parámetros con
+descripción y ejemplo, un ejemplo sintético de petición y/o respuesta
+válido contra los modelos, y solo los errores alcanzables por esa
+operación. Las lecturas no declaran `412`/`428` ni `409`; esos códigos
+solo aparecen en las escrituras con `If-Match`, y `409` también en
+altas idempotentes o cierres incompletos. Los borrados declaran `204`
+sin cuerpo. Los ejemplos son sintéticos (`synthetic-*`) y se validan en
+`tests/test_openapi_contract.py`. Los errores `400` y los `404` de
+cierres o renombrado salen de `DomainError` con código `business_rule`;
+el resto, de `AgentAPIError`. El FX del consolidado y de las
+transferencias entre divisas es siempre explícito en la petición: no hay
+refresco de precios ni de tipos de cambio, ni venta parcial de lotes.
+
 ## Autorización
 
 Cada petición usa `Authorization: Bearer <secret>`. El secreto aleatorio

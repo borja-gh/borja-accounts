@@ -460,6 +460,9 @@ def test_openapi_declares_204_and_real_response_schemas(api):
                  "getAccountKpis", "getConsolidatedKpis", "getMonthlyReport"]:
         success = next(resp for code, resp in operations[name]["responses"].items() if code in {"200", "201"})
         assert success.get("content", {}).get("application/json", {}).get("schema", {}).get("$ref"), name
-    for operation in operations.values():
-        assert {"401", "403", "422"} <= set(operation["responses"])
+    for name, operation in operations.items():
+        assert "401" in operation["responses"]
+        assert ("403" in operation["responses"]) == (name != "listGrantedAccounts")
+        assert ("422" in operation["responses"]) == (name != "listGrantedAccounts")
+        assert ("412" in operation["responses"]) == ("428" in operation["responses"])
     assert "transfers:delete" in json.dumps(schema)

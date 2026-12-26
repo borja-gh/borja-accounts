@@ -16,6 +16,8 @@ from domain.exceptions import DomainError
 from domain.services.currencies import CURRENCIES
 from infrastructure.persistence.sqlite.agent_tokens import AgentTokenRepository
 
+from .openapi_docs import install_openapi
+
 Permission = Literal[
     "movements:read", "movements:create", "movements:update", "movements:delete",
     "balances:read", "expenses:read",
@@ -662,15 +664,9 @@ def create_agent_api(repository):
                      "que identifican cada pata o lote afectado. Cada escritura del ledger puede invalidar "
                      "los ETag de toda la cuenta. La venta parcial de un lote no está disponible: solo el "
                      "cierre total de un lote, de un ticker o de una cartera."),
-        responses={code: {"model": ErrorResponse, "description": description} for code, description in {
-            400: "Regla de negocio incumplida", 401: "Token inválido, revocado o caducado",
-            403: "Operación o cuenta no concedida", 404: "Recurso no encontrado en la cuenta",
-            409: "Recurso protegido o clave idempotente reutilizada con otro cuerpo",
-            412: "Versión obsoleta; vuelve a leer y reaplica el cambio", 422: "Petición inválida",
-            428: "Falta If-Match con el ETag del recurso",
-        }.items()},
     )
     install_error_handlers(api)
+    install_openapi(api)
     integration = AgentIntegration(repository, AgentTokenRepository(repository))
     bearer = HTTPBearer(auto_error=False, scheme_name="AgentBearer")
 
