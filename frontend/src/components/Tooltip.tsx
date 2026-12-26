@@ -88,8 +88,8 @@ export function Tooltip({ label, content, className }: Props) {
         aria-controls={id}
         aria-describedby={open ? id : undefined}
         onClick={openAt}
-        onMouseEnter={openAt}
-        onMouseLeave={() => setOpen(false)}
+        onPointerEnter={(event) => { if (event.pointerType !== 'touch') openAt(); }}
+        onPointerLeave={(event) => { if (event.pointerType !== 'touch') setOpen(false); }}
         onFocus={() => { if (!suppressFocusOpen.current) openAt(); }}
         onBlur={() => setOpen(false)}
       >

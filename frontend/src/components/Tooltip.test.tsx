@@ -30,6 +30,24 @@ describe('Tooltip', () => {
     cleanup();
   });
 
+  it('no cierra ante pointerLeave táctil tras abrir por clic, pero sí ante pointerLeave de ratón', () => {
+    const { cleanup } = renderTooltip();
+    const trigger = screen.getByRole('button', { name: 'Ayuda de prueba' });
+    fireEvent.pointerEnter(trigger, { pointerType: 'touch' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    fireEvent.click(trigger);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    fireEvent.pointerLeave(trigger, { pointerType: 'touch' });
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    fireEvent.pointerEnter(trigger, { pointerType: 'mouse' });
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    fireEvent.pointerLeave(trigger, { pointerType: 'mouse' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    cleanup();
+  });
+
   it('cierra al pulsar fuera y al hacer scroll', () => {
     const { cleanup } = renderTooltip();
     fireEvent.click(screen.getByRole('button', { name: 'Ayuda de prueba' }));
