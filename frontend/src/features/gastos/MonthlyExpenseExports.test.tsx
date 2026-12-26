@@ -28,7 +28,7 @@ it('configura una carpeta y conserva meses pendientes e historial al reintentar 
         status = {
           ...status,
           history: [
-            { month, version: (previous?.version ?? 0) + 1, path: `${status.folder}/gastos-cash-${month}-v2.pdf`, exportedAt: '2026-12-02T10:00:00Z' },
+            { month, version: (previous?.version ?? 0) + 1, path: `${status.folder}/${month}/resumen-cash-${month}-v2.pdf`, csvPath: `${status.folder}/${month}/extracto-cash-${month}-v2.csv`, exportedAt: '2026-12-02T10:00:00Z' },
             ...status.history,
           ],
         };
@@ -36,7 +36,7 @@ it('configura una carpeta y conserva meses pendientes e historial al reintentar 
         status = {
           ...status,
           pending: status.pending.filter((item) => item !== month),
-          history: [{ month, version: 1, path: `${status.folder}/gastos-cash-${month}.pdf`, exportedAt: '2026-12-01T10:00:00Z' }],
+          history: [{ month, version: 1, path: `${status.folder}/${month}/resumen-cash-${month}.pdf`, csvPath: `${status.folder}/${month}/extracto-cash-${month}.csv`, exportedAt: '2026-12-01T10:00:00Z' }],
         };
       }
     }
@@ -51,23 +51,25 @@ it('configura una carpeta y conserva meses pendientes e historial al reintentar 
   fireEvent.click(save);
   expect(await screen.findByText('2 meses pendientes')).toBeInTheDocument();
 
-  const october = screen.getByRole('button', { name: 'Exportar PDF de oct 2026' });
+  const october = screen.getByRole('button', { name: 'Exportar PDF y CSV de oct 2026' });
   fireEvent.click(october);
   expect(await screen.findByRole('alert')).toHaveTextContent('Ya existe un archivo con ese nombre');
   expect(october).toBeEnabled();
   fireEvent.click(october);
   expect(await screen.findByText('1 mes pendiente')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Exportar PDF de oct 2026' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Exportar PDF de nov 2026' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Exportar PDF y CSV de oct 2026' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Exportar PDF y CSV de nov 2026' })).toBeEnabled();
   fireEvent.click(screen.getByText('Historial de exportaciones (1)'));
-  expect(screen.getByText('/tmp/Exportes sintéticos/gastos-cash-2026-10.pdf')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Regenerar PDF de oct 2026 versión 1' }));
-  expect(await screen.findByText('/tmp/Exportes sintéticos/gastos-cash-2026-10-v2.pdf')).toBeVisible();
+  expect(screen.getByText('/tmp/Exportes sintéticos/2026-10/resumen-cash-2026-10.pdf')).toBeVisible();
+  expect(screen.getByText('/tmp/Exportes sintéticos/2026-10/extracto-cash-2026-10.csv')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Regenerar PDF y CSV de oct 2026 versión 1' }));
+  expect(await screen.findByText('/tmp/Exportes sintéticos/2026-10/resumen-cash-2026-10-v2.pdf')).toBeVisible();
+  expect(screen.getByText('/tmp/Exportes sintéticos/2026-10/extracto-cash-2026-10-v2.csv')).toBeVisible();
   expect(screen.getByText('oct 2026 · v1')).toBeVisible();
   fireEvent.change(folder, { target: { value: '/tmp/Otra' } });
   fireEvent.click(save);
   await waitFor(() => expect(save).toBeDisabled());
-  expect(screen.getByText('/tmp/Exportes sintéticos/gastos-cash-2026-10.pdf')).toBeVisible();
+  expect(screen.getByText('/tmp/Exportes sintéticos/2026-10/resumen-cash-2026-10.pdf')).toBeVisible();
   expect(fetch).toHaveBeenCalledWith('/api/accounts/cash/expense-exports', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

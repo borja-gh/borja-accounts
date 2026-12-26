@@ -143,6 +143,26 @@ def _entries(movements: list[Movement], month: str) -> list[dict]:
     ]
 
 
+def monthly_extract_entries(movements: list[Movement], month: str) -> list[dict]:
+    return [
+        {
+            "id": str(movement.id),
+            "cuenta": movement.account_id,
+            "fecha": movement.occurred_at.strftime("%Y-%m-%d %H:%M:%S.%f"),
+            "tipo": _display_type(movement),
+            "tipoOriginal": movement.type,
+            "concepto": movement.concept,
+            "subconcepto": movement.subconcept,
+            "moneda": movement.currency,
+            "importe": _signed_amount(movement),
+            "saldo": _dec(movement.balance),
+            "transfer_link_id": str(movement.transfer_link_id) if movement.transfer_link_id else None,
+            "exchange_rate": _dec(movement.exchange_rate) if movement.exchange_rate is not None else None,
+        }
+        for movement in movements if _month_of(movement) == month
+    ]
+
+
 def _check(movements: list[Movement], month: str, reconciliation: dict, entries: list[dict], expected: list[float]) -> dict:
     variacion = reconciliation["saldoFinal"] - reconciliation["saldoInicial"]
     extracto = sum((entry["importe"] for entry in entries), Decimal("0"))

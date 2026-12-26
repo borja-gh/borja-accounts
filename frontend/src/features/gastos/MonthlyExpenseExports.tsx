@@ -107,11 +107,11 @@ export function MonthlyExpenseExports({ account }: { account: string }) {
                       <button
                         type="button"
                         className="btn btn-primary btn-compact"
-                        aria-label={`Exportar PDF de ${monthLabel(month)}`}
+                        aria-label={`Exportar PDF y CSV de ${monthLabel(month)}`}
                         disabled={busy}
                         onClick={() => void update(() => exportExpenseMonth(account, month))}
                       >
-                        Exportar PDF
+                        Exportar PDF y CSV
                       </button>
                     </li>
                   ))}
@@ -125,10 +125,13 @@ export function MonthlyExpenseExports({ account }: { account: string }) {
                       <li key={`${item.month}-v${item.version}`}>
                         <span>{monthLabel(item.month)} · v{item.version}</span>
                         <code>{item.path}</code>
+                        {item.csvPath
+                          ? <code>{item.csvPath}</code>
+                          : <span>CSV no generado (historial previo)</span>}
                         <button
                           type="button"
                           className="btn btn-ghost btn-compact"
-                          aria-label={`Regenerar PDF de ${monthLabel(item.month)} versión ${item.version}`}
+                          aria-label={`Regenerar PDF y CSV de ${monthLabel(item.month)} versión ${item.version}`}
                           disabled={busy}
                           onClick={() => void update(() => exportExpenseMonth(account, item.month, true))}
                         >

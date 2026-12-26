@@ -1,24 +1,27 @@
 import re
 from datetime import datetime
 from hashlib import sha256
-from pathlib import PurePath
+from pathlib import Path, PurePath
 from uuid import uuid4
 
 from domain.exceptions import ExpenseExportError, ExpenseExportUnavailable
 from domain.services.calendar import month_key
 from domain.services.currencies import CURRENCIES, MIXED, in_currency
-from domain.services.monthly_expenses import monthly_expense_section
+from domain.services.monthly_expenses import monthly_expense_section, monthly_extract_entries
 from domain.services.period_filter import months_between, shift_ym
 from domain.value_objects import AccountKind
 
 
 class MonthlyExpenseExports:
-    def __init__(self, repository, store, resolve_folder, render_pdf, publish_pdf):
+    def __init__(self, repository, store, resolve_folder, render_pdf, publish_pdf, render_csv, publish_file, ensure_directory):
         self.repository = repository
         self.store = store
         self.resolve_folder = resolve_folder
         self.render_pdf = render_pdf
         self.publish_pdf = publish_pdf
+        self.render_csv = render_csv
+        self.publish_file = publish_file
+        self.ensure_directory = ensure_directory
 
     def _cash_account(self, account_id):
         account = self.repository.get_account(account_id)
@@ -47,7 +50,8 @@ class MonthlyExpenseExports:
         return {
             "folder": folder, "firstMonth": first_month, "pending": pending,
             "history": [
-                {"month": item.month, "version": item.version, "path": item.path, "exportedAt": item.exported_at}
+                {"month": item.month, "version": item.version, "path": item.path,
+                 "csvPath": item.csv_path, "exportedAt": item.exported_at}
                 for item in history
             ],
         }
@@ -71,17 +75,21 @@ class MonthlyExpenseExports:
             if not first_month <= month <= self._last_closed(reference):
                 raise ExpenseExportError("Selecciona un mes cerrado dentro del periodo de seguimiento")
             pending = self.store.pending(account_id, month)
-            if pending is not None:
+            if pending is not None and pending.pdf is not None and pending.csv is not None:
                 item = pending
-            elif self.store.latest(account_id, month) is not None and not regenerate:
-                return self.status(account_id, reference)
             else:
+                if pending is not None:
+                    self.store.discard(account_id, month, pending.version)
+                if self.store.latest(account_id, month) is not None and not regenerate:
+                    return self.status(account_id, reference)
                 self.resolve_folder(folder)
                 slug = re.sub(r"[^a-z0-9-]", "-", account_id.lower())[:48].strip("-") or "cuenta"
                 identity = sha256(account_id.encode()).hexdigest()[:16]
                 version = self.store.next_version(account_id, month)
                 suffix = "" if version == 1 else f"-v{version}"
-                path = str(PurePath(folder) / f"gastos-{slug}-{identity}-{month}{suffix}.pdf")
+                month_dir = PurePath(folder) / month
+                path = str(month_dir / f"resumen-{slug}-{identity}-{month}{suffix}.pdf")
+                csv_path = str(month_dir / f"extracto-{slug}-{identity}-{month}{suffix}.csv")
                 movements = self.repository.load(account_id)
                 currencies = CURRENCIES if account.currency == MIXED else (account.currency,)
                 sections = [
@@ -89,17 +97,24 @@ class MonthlyExpenseExports:
                     for currency in currencies
                 ]
                 pdf = self.render_pdf(account.name, month, shift_ym(month, -1), sections, str(uuid4()))
-                self.store.prepare(account_id, month, version, path, pdf)
+                csv_data = self.render_csv(account_id, month, monthly_extract_entries(movements, month))
+                self.store.prepare(account_id, month, version, path, pdf, csv_path, csv_data)
                 item = self.store.pending(account_id, month)
 
-        # A committed copy identifies this exact PDF if publication succeeds but SQLite cannot record it.
         failure = None
         with self.store.transaction():
-            if item is None or item.pdf is None:
+            if item is None or item.pdf is None or item.csv is None or item.csv_path is None:
                 raise ExpenseExportError("No se pudo completar la exportación. Vuelve a intentarlo")
+            self.ensure_directory(str(Path(item.path).parent))
+            created_pdf = created_csv = False
             try:
-                self.publish_pdf(item.path, item.pdf)
+                created_pdf = self.publish_pdf(item.path, item.pdf)
+                created_csv = self.publish_file(item.csv_path, item.csv, prefix=".extracto-")
             except ExpenseExportError as exc:
+                if created_csv:
+                    Path(item.csv_path).unlink(missing_ok=True)
+                if created_pdf:
+                    Path(item.path).unlink(missing_ok=True)
                 self.store.discard(account_id, month, item.version)
                 failure = exc
             except OSError as exc:

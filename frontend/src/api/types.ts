@@ -191,7 +191,7 @@ export interface ExpenseExportStatus {
   folder: string | null;
   firstMonth: string | null;
   pending: string[];
-  history: { month: string; version: number; path: string; exportedAt: string }[];
+  history: { month: string; version: number; path: string; csvPath: string | null; exportedAt: string }[];
 }
 
 export interface EditMovementRequest {

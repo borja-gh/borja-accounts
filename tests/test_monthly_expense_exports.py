@@ -49,6 +49,20 @@ def pdf_text(file):
     return " ".join(" ".join(page.extract_text().split()) for page in PdfReader(file).pages)
 
 
+def csv_rows(file):
+    import csv as csv_module
+    with open(file, encoding="utf-8-sig", newline="") as handle:
+        return list(csv_module.DictReader(handle, delimiter=";"))
+
+
+def pdf_files(root):
+    return sorted(root.rglob("*.pdf"))
+
+
+def csv_files(root):
+    return sorted(root.rglob("*.csv"))
+
+
 def test_last_closed_month_backlog_gaps_history_and_integration_isolation(owner, tmp_path):
     client, environment = owner
     cash = create_account(client, "Cash")
@@ -75,7 +89,12 @@ def test_last_closed_month_backlog_gaps_history_and_integration_isolation(owner,
     status = generated.json()
     assert status["pending"] == ["2026-10"]
     november = Path(status["history"][0]["path"])
+    assert november.parent == tmp_path.resolve() / "2026-11"
+    assert november.name.startswith("resumen-") and november.name.endswith("-2026-11.pdf")
+    assert status["history"][0]["csvPath"] == str(november.parent / (november.name.replace("resumen-", "extracto-", 1).removesuffix(".pdf") + ".csv"))
+    assert Path(status["history"][0]["csvPath"]).is_file()
     assert "Sin apuntes en este mes." in pdf_text(november)
+    assert len(csv_rows(status["history"][0]["csvPath"])) == 0
 
     environment.setenv("BORJA_ACCOUNTS_REFERENCE_NOW", "2027-02-01T10:00:00+00:00")
     moved = tmp_path / "Carpeta nueva"
@@ -85,7 +104,7 @@ def test_last_closed_month_backlog_gaps_history_and_integration_isolation(owner,
     assert status["pending"] == ["2027-01", "2026-12", "2026-10"]
     october = export(client, cash, "2026-10").json()
     assert october["history"][0]["path"] == str(november)
-    assert Path(october["history"][1]["path"]).parent == moved
+    assert Path(october["history"][1]["path"]).parent == moved / "2026-10"
     assert october["pending"] == ["2027-01", "2026-12"]
 
     restarted = runpy.run_path(str(APP_PATH))["app"]
@@ -119,17 +138,24 @@ def test_pdf_signed_monthly_comparison_with_native_currency_and_subconcepts(owne
     path = Path(response.json()["history"][0]["path"])
     contents = pdf_text(path)
     assert f"¿Coche & café? · 2026-10 {currency}" in contents
-    assert "Resumen económico" in contents and "Extracto de apuntes" in contents
+    assert "Resumen económico" in contents and "Extracto de apuntes" not in contents
     assert "Ingreso +40,00 0,00 +40,00" in contents
     assert "Gasto 0,00 -110,00 +110,00" in contents
     assert "Taller +160,00 0,00 +160,00" in contents
     assert "Taller 0,00 -100,00 +100,00" in contents
     assert "Sin subconcepto +5,00 0,00 +5,00" in contents
     assert "Solo anterior 0,00 -10,00 +10,00" in contents
-    assert "2026-10-31 23:59:59.999999 Devolución Coche Sin subconcepto +5,00 -904,00" in contents
+    assert "Extracto de apuntes" not in contents
     assert "Evolución de 6 meses" not in contents
     assert not any(label in contents for label in ["Media", "Muy antiguo", "Fuera del cierre"])
-    assert path.parent == tmp_path.resolve()
+    assert path.parent == tmp_path.resolve() / "2026-10"
+    rows = csv_rows(path.with_name(path.name.replace("resumen-", "extracto-", 1).removesuffix(".pdf") + ".csv"))
+    assert rows[-1] == {
+        "Cuenta": account, "Fecha": "2026-10-31 23:59:59.999999", "Moneda": currency,
+        "Tipo": "Devolución", "Tipo original": "Devolución", "Concepto": "Coche",
+        "Subconcepto": "", "Importe": "+5", "Saldo": "-904", "ID": rows[-1]["ID"],
+        "TransferLinkId": "", "ExchangeRate": "",
+    }
 
 
 def test_mixed_pdf_partitions_both_months_and_persists_one_export(owner, tmp_path):
@@ -149,11 +175,17 @@ def test_mixed_pdf_partitions_both_months_and_persists_one_export(owner, tmp_pat
     assert client.get(export_path(account)).json()["pending"] == ["2026-11", "2026-10"]
 
     october = export(client, account, "2026-10").json()
-    october_file, = tmp_path.glob("*.pdf")
+    october_file, = pdf_files(tmp_path)
     assert october["pending"] == ["2026-11"]
     assert len(october["history"]) == 1
     assert october["history"][0]["path"] == str(october_file)
     eur, usd = pdf_text(october_file).split(" USD Resumen económico", 1)
+    assert "Extracto de apuntes" not in eur + usd
+    october_csv, = csv_files(tmp_path)
+    assert october_csv.parent == tmp_path / "2026-10"
+    assert [(row["Moneda"], row["Fecha"][:10], row["Importe"]) for row in csv_rows(october_csv)] == [
+        ("EUR", "2026-10-10", "-110"), ("USD", "2026-10-10", "+300"), ("EUR", "2026-10-15", "+10"),
+    ]
     assert "Gasto -110,00 -40,00 -70,00" in eur
     assert "Taller EUR -110,00 -40,00 -70,00" in eur
     assert "Ingreso +300,00 0,00 +300,00" in usd
@@ -165,13 +197,14 @@ def test_mixed_pdf_partitions_both_months_and_persists_one_export(owner, tmp_pat
     with TestClient(runpy.run_path(str(APP_PATH))["app"]) as restarted:
         assert restarted.get(export_path(account)).json() == october
         assert export(restarted, account, "2026-10").json() == october
-        assert list(tmp_path.glob("*.pdf")) == [october_file]
+        assert pdf_files(tmp_path) == [october_file]
         assert october_file.read_bytes() == original_bytes
         november = export(restarted, account, "2026-11").json()
     assert november["pending"] == []
     assert len(november["history"]) == 2
     november_file = Path(november["history"][0]["path"])
-    assert set(tmp_path.glob("*.pdf")) == {october_file, november_file}
+    assert set(pdf_files(tmp_path)) == {october_file, november_file}
+    assert len(csv_files(tmp_path)) == 2
     eur, usd = pdf_text(november_file).split(" USD Resumen económico", 1)
     assert "Gasto 0,00 -110,00 +110,00" in eur
     assert "Devolución +7,00 0,00 +7,00" in usd
@@ -184,7 +217,7 @@ def test_converting_to_mixed_preserves_fixed_pdf_history(owner, tmp_path):
     assert add(client, account, "Gasto", "Coche", 25, fecha="2026-10-10").status_code == 200
     assert configure(client, account, tmp_path).status_code == 200
     fixed = export(client, account, "2026-10").json()
-    pdf, = tmp_path.glob("*.pdf")
+    pdf, = pdf_files(tmp_path)
     original_bytes = pdf.read_bytes()
     assert client.put(f"/api/accounts/{account}", json={"currency": "MIXED"}).status_code == 200
     assert client.get(export_path(account)).json() == fixed
@@ -211,7 +244,7 @@ def test_collision_concurrent_retries_and_paused_commit_keep_one_pdf(owner, tmp_
 
     monkeypatch.setattr(SQLiteExpenseExportStore, "complete", failed_commit)
     assert export(client, cash, "2026-10").status_code == 500
-    pdf, = tmp_path.glob("*.pdf")
+    pdf, = pdf_files(tmp_path)
     original_bytes = pdf.read_bytes()
     assert client.get(export_path(cash)).json()["pending"] == ["2026-10"]
     monkeypatch.setattr(SQLiteExpenseExportStore, "complete", original_complete)
@@ -233,13 +266,15 @@ def test_collision_concurrent_retries_and_paused_commit_keep_one_pdf(owner, tmp_
     assert len(client.get(export_path(cash)).json()["history"]) == 1
 
     monkeypatch.setenv("BORJA_ACCOUNTS_REFERENCE_NOW", "2026-12-01T09:00:00+00:00")
-    next_pdf = reconfigured / pdf.name.replace("2026-10", "2026-11")
+    next_pdf = reconfigured / "2026-11" / pdf.name.replace("2026-10", "2026-11")
+    next_pdf.parent.mkdir(parents=True)
     next_pdf.write_bytes(b"foreign PDF")
     assert export(client, cash, "2026-11").status_code == 409
     assert next_pdf.read_bytes() == b"foreign PDF"
     assert client.get(export_path(cash)).json()["pending"] == ["2026-11"]
     assert configure(client, cash, tmp_path).status_code == 200
-    other_target = tmp_path / next_pdf.name
+    other_target = tmp_path / "2026-11" / next_pdf.name
+    other_target.parent.mkdir(parents=True, exist_ok=True)
     other_target.symlink_to(next_pdf)
     assert export(client, cash, "2026-11").status_code == 409
     assert other_target.is_symlink() and next_pdf.read_bytes() == b"foreign PDF"
@@ -257,8 +292,8 @@ def test_pdf_write_error_keeps_month_pending_and_retry_uses_latest_expenses(owne
         assert export(client, cash, "2026-10").status_code == 400
         assert client.get(export_path(cash)).json()["history"] == []
         assert client.get(export_path(cash)).json()["pending"] == ["2026-10"]
-        assert not list(tmp_path.glob("*.pdf"))
-        assert not list(tmp_path.glob(".gastos-*.tmp"))
+        assert not pdf_files(tmp_path)
+        assert not list(tmp_path.rglob(".gastos-*.tmp"))
     assert add(client, cash, "Gasto", "Registro tardío", 12, fecha="2026-10-10").status_code == 200
     response = export(client, cash, "2026-10")
     assert response.status_code == 200, response.text
@@ -283,7 +318,7 @@ def test_extract_summary_by_type_and_balances(owner, tmp_path):
     path = Path(response.json()["history"][0]["path"])
     text = pdf_text(path)
     assert response.json()["history"][0]["version"] == 1
-    assert "Resumen económico" in text and "Extracto de apuntes" in text
+    assert "Resumen económico" in text and "Extracto de apuntes" not in text
     assert "Evolución de 6 meses" not in text and "Ranking de conceptos" not in text
     assert "Ingresos ordinarios 2.000,00 1.050,00 +950,00" in text
     assert "Gastos brutos 120,00 0,00 +120,00" in text
@@ -297,7 +332,10 @@ def test_extract_summary_by_type_and_balances(owner, tmp_path):
     assert "Saldo final 3.100,00" in text
     assert "Variación de saldo +2.050,00" in text
     assert "Comprobación (extracto − variación) 0,00" in text
-    assert "2026-10-07 00:00:00.000000 Devolución Coche Taller +170,00 3.100,00" in text
+    assert "2026-10-07 00:00:00.000000" not in text
+    rows = csv_rows(response.json()["history"][0]["csvPath"])
+    assert rows[-1]["Fecha"] == "2026-10-07 00:00:00.000000"
+    assert rows[-1]["Importe"] == "+170" and rows[-1]["Saldo"] == "3100"
     assert len(PdfReader(path).pages) >= 1
 
 
@@ -317,21 +355,26 @@ def test_regenerate_preserves_previous_pdf_and_lists_versions(owner, tmp_path):
     second_pdf = Path(second["history"][0]["path"])
     assert second_pdf.name.endswith("-2026-10-v2.pdf")
     assert first_pdf.read_bytes() == first_bytes and "Coche -15,00 0,00 -15,00" in pdf_text(second_pdf)
-    assert len(list(tmp_path.glob("*.pdf"))) == 2
+    assert len(pdf_files(tmp_path)) == 2 and len(csv_files(tmp_path)) == 2
+    second_csv = Path(second["history"][0]["csvPath"])
+    assert second_csv.name.endswith("-2026-10-v2.csv")
+    assert Path(first["history"][0]["csvPath"]).read_bytes() != second_csv.read_bytes()
 
 
 def test_long_labels_paginate_detail_without_truncating_values(owner, tmp_path):
     client, _ = owner
     account = create_account(client, "Largos")
     long_name = "Concepto " + "muy largo " * 12
-    for index in range(30):
+    for index in range(80):
         assert add(client, account, "Gasto", long_name, index + 1, f"Subconcepto {index}", "2026-10-10").status_code == 200
     assert configure(client, account, tmp_path).status_code == 200
     response = export(client, account, "2026-10")
     assert response.status_code == 200, response.text
     path = Path(response.json()["history"][0]["path"])
-    assert len(PdfReader(path).pages) > 2
-    assert "Gasto -465,00 0,00 -465,00" in pdf_text(path)
+    pages = PdfReader(path).pages
+    assert len(pages) > 2
+    assert "Gasto -3.240,00 0,00 -3.240,00" in pdf_text(path)
+    assert sum("Concepto / subconcepto" in page.extract_text() for page in pages) > 1
 
 
 def test_empty_month_keeps_prior_balance_in_reconciliation(owner, tmp_path):
@@ -454,7 +497,9 @@ def test_extract_includes_aperture_bets_and_linked_incoming_once(owner, tmp_path
     assert "Otros movimientos +30,00" in text
     assert "Saldo final 1.050,00" in text
     assert "Comprobación (extracto − variación) 0,00" in text
-    assert "Vínculo " in text
+    assert "Vínculo " not in text
+    csv_entry = next(row for row in csv_rows(response.json()["history"][0]["csvPath"]) if row["Tipo"] == "Transferencia entrante")
+    assert csv_entry["TransferLinkId"] and len(csv_entry["TransferLinkId"]) == 36
 
 
 def test_extract_shows_link_and_fx_for_cross_currency_transfer(owner, tmp_path):
@@ -472,8 +517,11 @@ def test_extract_shows_link_and_fx_for_cross_currency_transfer(owner, tmp_path):
     text = pdf_text(Path(response.json()["history"][0]["path"]))
     usd = text.split("USD Resumen económico", 1)[1]
     assert "Transferencia entrante +15,00 0,00 +15,00" in usd
-    assert "FX 1,2500" in usd and "Vínculo " in usd
+    assert "FX 1,2500" not in usd
     assert "Saldo final 15,00" in usd
+    csv_entry, = csv_rows(response.json()["history"][0]["csvPath"])
+    assert csv_entry["Tipo original"] == "Ingreso" and csv_entry["ExchangeRate"] == "1.25"
+    assert csv_entry["TransferLinkId"]
 
 
 def test_section_includes_apertura_inside_month_once():
@@ -639,6 +687,104 @@ def test_migration_preserves_existing_export_rows(tmp_path):
     from infrastructure.persistence.sqlite.schema import ensure_schema
     conn = sqlite3.connect(db_path)
     ensure_schema(conn)
-    row = conn.execute("SELECT month, version, exported_at FROM expense_exports").fetchone()
-    assert row == ("2026-10", 1, "2026-11-01T00:00:00")
+    row = conn.execute("SELECT month, version, exported_at, csv_path, csv FROM expense_exports").fetchone()
+    assert row == ("2026-10", 1, "2026-11-01T00:00:00", None, None)
+    columns = {entry[1] for entry in conn.execute("PRAGMA table_info(expense_exports)")}
+    assert {"csv_path", "csv"} <= columns
     conn.close()
+
+
+def test_csv_extract_preserves_types_currency_precision_quoting_and_order(owner, tmp_path):
+    client, _ = owner
+    account = create_account(client, "CSV sintético", currency="MIXED")
+    assert add(client, account, "Ingreso", "Apertura; con, coma y \"comillas\"", 100.10, fecha="2026-09-01", currency="EUR").status_code == 200
+    assert add(client, account, "Gasto", "Coche", 1.004, "Taller", "2026-10-02T10:11:12.123456", currency="EUR").status_code == 200
+    assert add(client, account, "Gasto", "Coche", 25, "Seguro", "2026-10-03", currency="USD").status_code == 200
+    assert configure(client, account, tmp_path).status_code == 200
+    response = export(client, account, "2026-10")
+    assert response.status_code == 200, response.text
+    csv_path = Path(response.json()["history"][0]["csvPath"])
+    raw = csv_path.read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")
+    assert raw.decode("utf-8-sig").splitlines()[0] == "Cuenta;Fecha;Moneda;Tipo;Tipo original;Concepto;Subconcepto;Importe;Saldo;ID;TransferLinkId;ExchangeRate"
+    rows = csv_rows(csv_path)
+    assert [(row["Moneda"], row["Fecha"], row["Tipo"], row["Tipo original"], row["Importe"], row["Saldo"]) for row in rows] == [
+        ("EUR", "2026-10-02 10:11:12.123456", "Gasto", "Gasto", "-1.004", "99.1"),
+        ("USD", "2026-10-03 00:00:00.000000", "Gasto", "Gasto", "-25", "-25"),
+    ]
+    assert all(row["ID"] and len(row["ID"]) == 36 for row in rows)
+    assert all(row["Cuenta"] == account for row in rows)
+    text = pdf_text(response.json()["history"][0]["path"])
+    assert "1.004" not in text and "2026-10-02 10:11:12.123456" not in text
+
+
+def test_csv_collision_rolls_back_new_pdf_and_retry_succeeds(owner, tmp_path):
+    client, _ = owner
+    cash = create_account(client, "Par sintético")
+    assert add(client, cash, "Gasto", "Coche", 10, fecha="2026-10-10").status_code == 200
+    assert configure(client, cash, tmp_path).status_code == 200
+    month_dir = tmp_path / "2026-10"
+    month_dir.mkdir()
+    foreign = month_dir / "extracto-placeholder.csv"
+    # Occupying the CSV name only collides once the real name is known; reserve
+    # every candidate by failing the first export through a pre-created foreign
+    # file for the version-1 name computed from the account id.
+    from hashlib import sha256
+    import re as _re
+    slug = _re.sub(r"[^a-z0-9-]", "-", cash.lower())[:48].strip("-")
+    foreign = month_dir / f"extracto-{slug}-{sha256(cash.encode()).hexdigest()[:16]}-2026-10.csv"
+    foreign.write_bytes(b"foreign csv")
+    assert export(client, cash, "2026-10").status_code == 409
+    assert foreign.read_bytes() == b"foreign csv"
+    assert not pdf_files(tmp_path)
+    assert client.get(export_path(cash)).json()["history"] == []
+    assert client.get(export_path(cash)).json()["pending"] == ["2026-10"]
+    foreign.unlink()
+    response = export(client, cash, "2026-10")
+    assert response.status_code == 200, response.text
+    assert len(pdf_files(tmp_path)) == 1 and len(csv_files(tmp_path)) == 1
+
+
+def test_month_directory_symlink_is_rejected(owner, tmp_path):
+    client, _ = owner
+    cash = create_account(client, "Symlink sintético")
+    assert configure(client, cash, tmp_path).status_code == 200
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (tmp_path / "2026-10").symlink_to(outside, target_is_directory=True)
+    assert export(client, cash, "2026-10").status_code in (400, 409)
+    assert list(outside.iterdir()) == []
+    assert client.get(export_path(cash)).json()["history"] == []
+
+
+def test_migration_from_version_schema_adds_csv_columns_and_keeps_pdf_only_history(tmp_path):
+    db_path = tmp_path / "versioned.db"
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT, kind TEXT, currency TEXT DEFAULT 'EUR')")
+    conn.execute("INSERT INTO accounts VALUES ('cash', 'Cash', 'CASH', 'EUR')")
+    conn.execute("CREATE TABLE expense_export_settings (account_id TEXT PRIMARY KEY, folder TEXT, first_month TEXT)")
+    conn.execute("CREATE TABLE expense_exports (account_id TEXT, month TEXT, version INTEGER NOT NULL DEFAULT 1, path TEXT, pdf BLOB, exported_at TEXT, CHECK ((pdf IS NULL) != (exported_at IS NULL)), PRIMARY KEY (account_id, month, version))")
+    conn.execute("INSERT INTO expense_export_settings VALUES ('cash', '/tmp', '2026-10')")
+    conn.execute("INSERT INTO expense_exports VALUES ('cash', '2026-10', 2, '/tmp/gastos-v2.pdf', NULL, '2026-11-02T00:00:00')")
+    conn.commit()
+    conn.close()
+    from infrastructure.persistence.sqlite.schema import ensure_schema
+    conn = sqlite3.connect(db_path)
+    ensure_schema(conn)
+    row = conn.execute("SELECT month, version, path, csv_path, csv, exported_at FROM expense_exports").fetchone()
+    assert row == ("2026-10", 2, "/tmp/gastos-v2.pdf", None, None, "2026-11-02T00:00:00")
+    conn.close()
+
+
+def test_section_entries_keys_unchanged_and_extract_entries_separate():
+    from datetime import datetime
+    from domain.entities import Movement
+    from domain.services.monthly_expenses import monthly_expense_section, monthly_extract_entries
+
+    movement = Movement(account_id="cash", occurred_at=datetime(2026, 10, 3, 4, 5, 6, 7), type="Gasto",
+                        concept="Coche", amount=10, balance=90, currency="EUR")
+    section = monthly_expense_section("EUR", [movement], "2026-10")
+    assert list(section["entries"][0]) == ["fecha", "tipo", "concepto", "subconcepto", "importe", "saldo", "transfer_link_id", "exchange_rate"]
+    entry, = monthly_extract_entries([movement], "2026-10")
+    assert entry["id"] == str(movement.id) and entry["cuenta"] == "cash"
+    assert entry["tipoOriginal"] == "Gasto" and entry["moneda"] == "EUR"

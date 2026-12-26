@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS expense_exports (
     version INTEGER NOT NULL DEFAULT 1,
     path TEXT NOT NULL,
     pdf BLOB,
+    csv_path TEXT,
+    csv BLOB,
     exported_at TEXT,
     CHECK ((pdf IS NULL) != (exported_at IS NULL)),
     PRIMARY KEY (account_id, month, version)
@@ -27,21 +29,30 @@ CREATE TABLE expense_exports_new (
     version INTEGER NOT NULL DEFAULT 1,
     path TEXT NOT NULL,
     pdf BLOB,
+    csv_path TEXT,
+    csv BLOB,
     exported_at TEXT,
     CHECK ((pdf IS NULL) != (exported_at IS NULL)),
     PRIMARY KEY (account_id, month, version)
 )
 """
 
+_EXPECTED_COLUMNS = {"account_id", "month", "version", "path", "pdf", "csv_path", "csv", "exported_at"}
+
 
 def migrate_expense_exports(conn) -> None:
     columns = {row[1] for row in conn.execute("PRAGMA table_info(expense_exports)")}
-    if not columns or "version" in columns:
+    if not columns or columns == _EXPECTED_COLUMNS:
         return
     conn.execute(EXPENSE_EXPORTS_NEW_TABLE)
+    source = ", ".join(
+        name if name in columns else ("1" if name == "version" else "NULL")
+        for name in ("account_id", "month", "version", "path", "pdf", "csv_path", "csv", "exported_at")
+    )
     conn.execute(
-        "INSERT INTO expense_exports_new (account_id, month, version, path, pdf, exported_at) "
-        "SELECT account_id, month, 1, path, pdf, exported_at FROM expense_exports"
+        "INSERT INTO expense_exports_new "
+        "(account_id, month, version, path, pdf, csv_path, csv, exported_at) "
+        f"SELECT {source} FROM expense_exports"
     )
     conn.execute("DROP TABLE expense_exports")
     conn.execute("ALTER TABLE expense_exports_new RENAME TO expense_exports")
@@ -54,6 +65,8 @@ class ExpenseExport:
     pdf: bytes | None
     exported_at: str | None
     version: int = 1
+    csv_path: str | None = None
+    csv: bytes | None = None
 
 
 class SQLiteExpenseExportStore:
@@ -77,7 +90,7 @@ class SQLiteExpenseExportStore:
     def history(self, account_id: str) -> list[ExpenseExport]:
         with self.transaction(write=False) as conn:
             rows = conn.execute(
-                "SELECT month, path, pdf, exported_at, version FROM expense_exports "
+                "SELECT month, path, pdf, exported_at, version, csv_path, csv FROM expense_exports "
                 "WHERE account_id = ? AND exported_at IS NOT NULL ORDER BY month DESC, version DESC",
                 (account_id,),
             ).fetchall()
@@ -86,7 +99,7 @@ class SQLiteExpenseExportStore:
     def latest(self, account_id: str, month: str) -> ExpenseExport | None:
         with self.transaction(write=False) as conn:
             row = conn.execute(
-                "SELECT month, path, pdf, exported_at, version FROM expense_exports "
+                "SELECT month, path, pdf, exported_at, version, csv_path, csv FROM expense_exports "
                 "WHERE account_id = ? AND month = ? AND exported_at IS NOT NULL ORDER BY version DESC LIMIT 1",
                 (account_id, month),
             ).fetchone()
@@ -95,7 +108,7 @@ class SQLiteExpenseExportStore:
     def pending(self, account_id: str, month: str) -> ExpenseExport | None:
         with self.transaction(write=False) as conn:
             row = conn.execute(
-                "SELECT month, path, pdf, exported_at, version FROM expense_exports "
+                "SELECT month, path, pdf, exported_at, version, csv_path, csv FROM expense_exports "
                 "WHERE account_id = ? AND month = ? AND exported_at IS NULL ORDER BY version DESC LIMIT 1",
                 (account_id, month),
             ).fetchone()
@@ -109,17 +122,19 @@ class SQLiteExpenseExportStore:
             ).fetchone()
         return int(row[0]) + 1
 
-    def prepare(self, account_id: str, month: str, version: int, path: str, pdf: bytes) -> None:
+    def prepare(self, account_id: str, month: str, version: int, path: str, pdf: bytes, csv_path: str, csv: bytes) -> None:
         with self.transaction() as conn:
             conn.execute(
-                "INSERT INTO expense_exports (account_id, month, version, path, pdf) VALUES (?, ?, ?, ?, ?)",
-                (account_id, month, version, path, pdf),
+                "INSERT INTO expense_exports (account_id, month, version, path, pdf, csv_path, csv) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (account_id, month, version, path, pdf, csv_path, csv),
             )
 
     def complete(self, account_id: str, month: str, version: int, exported_at: str) -> None:
         with self.transaction() as conn:
             conn.execute(
-                "UPDATE expense_exports SET pdf = NULL, exported_at = ? WHERE account_id = ? AND month = ? AND version = ?",
+                "UPDATE expense_exports SET pdf = NULL, csv = NULL, exported_at = ? "
+                "WHERE account_id = ? AND month = ? AND version = ?",
                 (exported_at, account_id, month, version),
             )
 
