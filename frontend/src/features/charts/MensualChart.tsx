@@ -30,6 +30,8 @@ export function MensualChart({ report, currency = 'EUR' }: { report: MensualEvol
     const delta = Math.round((report.balance[index] - report.balance[previousIndex]) * 100) / 100;
     return `<br>Vs. mes anterior: ${delta >= 0 ? '+' : ''}${delta.toFixed(2)}${symbol}`;
   });
+  const mediaBalance = report.mediaBalance;
+  const showMedia = mediaBalance != null && Number.isFinite(mediaBalance);
 
   const traces: Data[] = [
     {
@@ -79,12 +81,27 @@ export function MensualChart({ report, currency = 'EUR' }: { report: MensualEvol
       hoverinfo: 'skip',
       line: { color: 'rgba(124,58,237,1)', width: 2, dash: 'dash' },
     } as Data,
+    ...(showMedia
+      ? [
+          {
+            x: [-0.5, Math.max(report.meses.length - 0.5, 0.5)],
+            y: [mediaBalance, mediaBalance],
+            type: 'scatter',
+            mode: 'lines',
+            xaxis: 'x2',
+            name: `Media neta · ${mediaBalance.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${symbol}`,
+            showlegend: true,
+            hoverinfo: 'skip',
+            line: { color: '#8a8d93', width: 1.5, dash: 'dot' },
+          } as Data,
+        ]
+      : []),
   ];
 
-  const mediaBalance = report.mediaBalance;
-  const showMedia = mediaBalance != null && Number.isFinite(mediaBalance);
   const layout: Partial<Layout> = {
     ...L,
+    margin: { ...L.margin, t: 56 },
+    legend: { ...L.legend, x: 0, xanchor: 'left' as const, y: 1, yanchor: 'bottom' as const },
     showlegend: true,
     barmode: 'group',
     bargap: BARGAP,
@@ -100,42 +117,6 @@ export function MensualChart({ report, currency = 'EUR' }: { report: MensualEvol
       fixedrange: true,
     },
     yaxis: { ...L.yaxis, ticksuffix: symbol, zeroline: true, zerolinecolor: 'rgba(0,0,0,.1)' },
-    ...(showMedia
-      ? {
-          shapes: [
-            {
-              type: 'line' as const,
-              xref: 'paper' as const,
-              x0: 0,
-              x1: 1,
-              yref: 'y' as const,
-              y0: mediaBalance,
-              y1: mediaBalance,
-              line: { color: '#8a8d93', width: 1.5, dash: 'dot' as const },
-              layer: 'below' as const,
-            },
-          ],
-          annotations: [
-            {
-              xref: 'paper' as const,
-              x: 1,
-              xanchor: 'right' as const,
-              y: mediaBalance,
-              yref: 'y' as const,
-              yanchor: 'bottom' as const,
-              xshift: -8,
-              yshift: 4,
-              showarrow: false,
-              bgcolor: 'rgba(255,255,255,0.85)',
-              bordercolor: 'rgba(0,0,0,0.08)',
-              borderwidth: 1,
-              borderpad: 4,
-              text: `Media neta · ${mediaBalance.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${symbol}`,
-              font: { size: 10, color: '#6F6E6A' },
-            },
-          ],
-        }
-      : {}),
   };
 
   return <PlotlyChart traces={traces} layout={layout} />;

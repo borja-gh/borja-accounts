@@ -17,7 +17,7 @@ describe('MensualChart', () => {
       devoluciones: [40, 30, 10], gastos: [60, -30, 50], balance: [440, 230, 250], mediaBalance: 306.67,
     }} currency="USD" />);
     const [, traces, layout] = newPlot.mock.calls[0];
-    expect(traces).toHaveLength(5);
+    expect(traces).toHaveLength(6);
     expect(traces.slice(0, 4).map((trace: { type: string; name: string }) => [trace.type, trace.name])).toEqual([
       ['bar', 'Gastos brutos'], ['bar', 'Ingresos'], ['bar', 'Devoluciones'], ['bar', 'Neto total'],
     ]);
@@ -39,11 +39,15 @@ describe('MensualChart', () => {
       expect(trace).not.toHaveProperty('textposition');
       expect(trace).not.toHaveProperty('cliponaxis');
     }
-    expect(layout.shapes).toHaveLength(1);
-    expect(layout.shapes[0]).toMatchObject({ type: 'line', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: 306.67, y1: 306.67, line: { dash: 'dot' } });
-    expect(layout.annotations).toHaveLength(1);
-    expect(layout.annotations[0].text).toBe('Media neta · 306,67$');
-    expect(layout.annotations[0].bgcolor).toBe('rgba(255,255,255,0.85)');
+    expect(traces[5]).toMatchObject({
+      type: 'scatter', mode: 'lines', xaxis: 'x2', x: [-0.5, 2.5], y: [306.67, 306.67],
+      name: 'Media neta · 306,67$', showlegend: true, hoverinfo: 'skip',
+      line: { color: '#8a8d93', width: 1.5, dash: 'dot' },
+    });
+    expect(layout.shapes).toBeUndefined();
+    expect(layout.annotations).toBeUndefined();
+    expect(layout.margin).toMatchObject({ t: 56 });
+    expect(layout.legend).toMatchObject({ orientation: 'h', x: 0, xanchor: 'left', y: 1, yanchor: 'bottom' });
   });
 
   it('reserva los cuatro huecos con ancho y offset fijos en cada barra', () => {
@@ -107,10 +111,15 @@ describe('MensualChart', () => {
       ingresos: [0, 0], gastosBrutos: [0, 0], devoluciones: [0, 0], gastos: [0, 0], balance: [0, 0],
     };
     const { unmount } = render(<MensualChart report={{ ...base, meses: ['2026-09', '2026-10'], mediaBalance: 0 }} />);
-    expect(newPlot.mock.calls.at(-1)?.[2].shapes[0].y0).toBe(0);
+    const mediaZero = newPlot.mock.calls.at(-1)?.[1][5];
+    expect(mediaZero).toMatchObject({ name: 'Media neta · 0,00€', showlegend: true, hoverinfo: 'skip', y: [0, 0] });
+    expect(newPlot.mock.calls.at(-1)?.[2].shapes).toBeUndefined();
+    expect(newPlot.mock.calls.at(-1)?.[2].annotations).toBeUndefined();
     unmount();
     render(<MensualChart report={{ ...base, meses: ['2026-09', '2026-10'], mediaBalance: null }} />);
+    expect(newPlot.mock.calls.at(-1)?.[1]).toHaveLength(5);
     expect(newPlot.mock.calls.at(-1)?.[2].shapes).toBeUndefined();
+    expect(newPlot.mock.calls.at(-1)?.[2].annotations).toBeUndefined();
   });
 
   it('coincide con el backend del golden master en las cuatro series', () => {
@@ -126,7 +135,13 @@ describe('MensualChart', () => {
     expect(traces[4].x).toEqual(report.meses.map((_: string, index: number) => index + 0.31875));
     expect(traces[4].y).toEqual(report.balance);
     expect(layout.barmode).toBe('group');
-    expect(layout.shapes).toHaveLength(1);
-    expect(layout.shapes[0].y0).toBe(report.mediaBalance);
+    expect(layout.shapes).toBeUndefined();
+    expect(layout.annotations).toBeUndefined();
+    expect(traces[5]).toMatchObject({
+      type: 'scatter', mode: 'lines', xaxis: 'x2',
+      x: [-0.5, report.meses.length - 0.5], y: [report.mediaBalance, report.mediaBalance],
+      name: `Media neta · ${report.mediaBalance.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€`,
+      showlegend: true, hoverinfo: 'skip', line: { dash: 'dot' },
+    });
   });
 });
