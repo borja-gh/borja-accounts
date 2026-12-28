@@ -143,7 +143,7 @@ export const CashAccountView = forwardRef<AccountViewHandle, Props>(function Cas
             {visiblePanels.has('expenses') && gastosRanking && (
               <div className="chart-card full">
                 <div className="chart-head">
-                  <div className="chart-label">
+                  <div className="chart-label chart-label--with-help">
                     Gastos por concepto
                     <Tooltip
                       label="Cómo se calculan los gastos por concepto"

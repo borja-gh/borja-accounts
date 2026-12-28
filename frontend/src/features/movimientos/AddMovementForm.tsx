@@ -129,6 +129,7 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
     return ranked;
   }
 
+  const hint = kind === 'CASH' && (tipo === 'Gasto' || tipo === 'Devolución') ? '' : tipoHint(tipo, kind);
   return (
     <div className="form-body">
       <div className="fg date-time-form-field">
@@ -147,7 +148,7 @@ export const AddMovementForm = forwardRef<AddMovementFormHandle, Props>(function
           ))}
         </select>
       </div>
-      <p className="mov-type-hint" aria-live="polite">{tipoHint(tipo, kind)}</p>
+      {hint && <p className="mov-type-hint" aria-live="polite">{hint}</p>}
       <div className="fg full">
         <label>Concepto</label>
         <ConceptAutocomplete

@@ -20,7 +20,7 @@ export function Tooltip({ label, content, className }: Props) {
   function measure() {
     const rect = buttonRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const width = Math.min(320, window.innerWidth - 24);
+    const width = Math.min(320, Math.max(120, window.innerWidth - 24));
     const left = Math.min(Math.max(rect.left, 12), window.innerWidth - width - 12);
     setPosition({ top: rect.top - 8, left, width, below: false });
   }
@@ -41,11 +41,17 @@ export function Tooltip({ label, content, className }: Props) {
 
   useEffect(() => {
     if (!open || !position) return;
+    const rect = buttonRef.current?.getBoundingClientRect();
     const height = popoverRef.current?.offsetHeight ?? 0;
-    if (!position.below && position.top - height < 12) {
-      const rect = buttonRef.current?.getBoundingClientRect();
-      if (rect) setPosition({ ...position, top: rect.bottom + 8, below: true });
-    }
+    if (!rect || !height) return;
+    const aboveTop = rect.top - 8 - height;
+    const belowTop = rect.bottom + 8;
+    const next = aboveTop >= 12
+      ? { top: rect.top - 8, below: false }
+      : belowTop + height <= window.innerHeight - 12
+        ? { top: belowTop, below: true }
+        : { top: Math.min(Math.max(belowTop, 12), Math.max(window.innerHeight - height - 12, 12)), below: true };
+    if (next.top !== position.top || next.below !== position.below) setPosition({ ...position, ...next });
   }, [open, position]);
 
   useEffect(() => {

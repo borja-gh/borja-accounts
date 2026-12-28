@@ -25,6 +25,8 @@ def compute_mensual(movements: list[Movement], range_type: str, year: int | str 
     return {
         "meses": meses,
         "ingresos": [f["ingresos"] for f in flows],
+        "gastosBrutos": [f["gastosBrutos"] for f in flows],
+        "devoluciones": [f["devoluciones"] for f in flows],
         "gastos": [f["gastos"] for f in flows],
         "balance": [f["balance"] for f in flows],
     }

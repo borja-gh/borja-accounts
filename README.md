@@ -262,7 +262,7 @@ Línea de saldo a lo largo del tiempo, en la divisa de la cuenta, con **media m�
 
 #### Gráfico: Evolución del gasto mensual
 
-Panel CASH situado después de Gastos por concepto y antes de Movimientos. Muestra el gasto neto mensual (`Gasto` − `Devolución`), sin aplicar medias y conservando valores negativos. Permite seleccionar el total, un concepto o uno de sus subconceptos. Los movimientos sin subconcepto aparecen como **Otros (sin subconcepto)**.
+Panel CASH situado después de Gastos por concepto y antes de Movimientos. Muestra el gasto mensual en tres vistas: **Gastos brutos** (inicial, `Gasto` y salidas externas, positivos), **Devoluciones** (positivas) y **Gasto neto** (`Gasto` − `Devolución`, firmado, conservando valores negativos), sin aplicar medias. El selector conserva el rango, la divisa, el concepto y el subconcepto al cambiar de vista. Permite seleccionar el total, un concepto o uno de sus subconceptos. Los movimientos sin subconcepto aparecen como **Otros (sin subconcepto)**.
 
 Tiene un rango temporal propio: todo el histórico, últimos meses de calendario, año o intervalo personalizado. Incluye meses sin gasto a cero; el histórico empieza en el primer movimiento de la cuenta y termina en el mes actual. Los años en curso terminan en el mes actual; los intervalos personalizados incluyen ambos meses extremos. El mes actual contiene lo registrado hasta el momento. Los selectores conservan el catálogo histórico al cambiar de rango.
 
@@ -270,7 +270,7 @@ El panel usa el tema y la divisa de la cuenta y se refresca al modificar movimie
 
 #### Gráfico: Evolución mensual
 
-Barras de ingresos y gastos por mes, con línea de balance neto. Respeta el RangeFilterBar.
+Tres series de barras agrupadas por mes: **Ingresos** (verde, hacia arriba; excluye devoluciones), **Gastos brutos** (rojo, hacia abajo) y **Devoluciones** (azul, hacia arriba), con leyenda e importes en el tooltip al pasar el cursor. El API conserva además `gastos` (neto) y `balance`. Respeta el RangeFilterBar.
 
 #### Gráfico: Gastos por concepto
 
@@ -461,10 +461,10 @@ La API local se compone en `app/main.py` y traduce excepciones de dominio a JSON
 | POST | `/api/accounts/{cuenta}/portfolio-holdings/close-position` | Cierra los lotes abiertos de un ticker con una `saleCommission` total opcional |
 | POST | `/api/accounts/{cuenta}/portfolio-holdings/close-portfolio` | Cierra todos los lotes abiertos de una cartera con una `saleCommission` opcional en cada elemento de `prices` |
 | GET | `/api/accounts/{cuenta}/portfolio-holdings/closed` | Lotes vendidos con `buyCommission`, `saleCommission`, `capital`, `proceeds`, `pnl` y `closedAt` |
-| GET | `/api/accounts/{cuenta}/mensual-evolucion` | Ingresos/gastos por mes |
+| GET | `/api/accounts/{cuenta}/mensual-evolucion` | Por mes: `meses`, `ingresos`, `gastosBrutos`, `devoluciones`, `gastos` (neto) y `balance` |
 | GET | `/api/accounts/{cuenta}/carteras-ranking` | Ranking de conceptos `Inversión` (media/total) |
 | GET | `/api/accounts/{cuenta}/gastos-ranking` | Ranking de conceptos `Gasto` (media/total) |
-| GET | `/api/accounts/{cuenta}/gastos-evolucion` | Netos mensuales `meses`, `gastos` y `conceptos` con `subconceptos`; acepta `range` y `year` como los demás gráficos |
+| GET | `/api/accounts/{cuenta}/gastos-evolucion` | Mensual `meses`, `gastosBrutos`, `devoluciones` y `gastos` (neto) en total y por `conceptos` con `subconceptos`; acepta `range` y `year` como los demás gráficos |
 | GET | `/api/accounts/{cuenta}/expense-exports` | Carpeta local, primer mes en seguimiento, meses pendientes e historial por cuenta CASH |
 | PUT | `/api/accounts/{cuenta}/expense-exports` | Guarda la ruta de destino con `{ "folder": "/ruta/absoluta" }` y devuelve el estado |
 | POST | `/api/accounts/{cuenta}/expense-exports` | Escribe el par `resumen-…pdf` / `extracto-…csv` de `{ "month": "YYYY-MM" }` en la subcarpeta `YYYY-MM` de la carpeta configurada y devuelve el estado. Repetir un mes exportado devuelve su entrada de historial sin escribir otro archivo. Con `{ "month": "YYYY-MM", "regenerate": true }` crea un par nuevo conservando los anteriores; el historial incluye `version`, `path` y `csvPath` (nulo en exportaciones previas solo con PDF) en cada entrada |

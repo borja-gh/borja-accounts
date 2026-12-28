@@ -469,18 +469,26 @@ export interface SaldoEvolucionReport {
 export interface MensualEvolucionReport {
   meses: string[];
   ingresos: number[];
+  gastosBrutos: number[];
+  devoluciones: number[];
   gastos: number[];
   balance: number[];
 }
 
-export interface GastosEvolucionReport {
-  meses: string[];
+export interface GastosEvolucionSeries {
+  gastosBrutos: number[];
+  devoluciones: number[];
   gastos: number[];
-  conceptos: {
-    concepto: string;
-    gastos: number[];
-    subconceptos: { subconcepto: string | null; gastos: number[] }[];
-  }[];
+}
+
+export interface GastosEvolucionConcepto extends GastosEvolucionSeries {
+  concepto: string;
+  subconceptos: Array<{ subconcepto: string | null } & GastosEvolucionSeries>;
+}
+
+export interface GastosEvolucionReport extends GastosEvolucionSeries {
+  meses: string[];
+  conceptos: GastosEvolucionConcepto[];
 }
 
 export interface RankingEntry {

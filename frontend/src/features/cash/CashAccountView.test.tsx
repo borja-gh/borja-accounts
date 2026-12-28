@@ -81,8 +81,8 @@ describe('CashAccountView expense periods', () => {
         if (path.includes('/mensual-evolucion')) return backendFixture.cash1_mensual_evolucion_all;
         if (path.includes('/apuestas')) return backendFixture.cash1_apuestas_report_3m;
         if (path.includes('/gastos-evolucion')) return {
-          meses: ['2027-01'], gastos: [-30],
-          conceptos: [{ concepto: 'Salida', gastos: [-30], subconceptos: [] }],
+          meses: ['2027-01'], gastosBrutos: [50], devoluciones: [80], gastos: [-30],
+          conceptos: [{ concepto: 'Salida', gastosBrutos: [50], devoluciones: [80], gastos: [-30], subconceptos: [] }],
         };
         const params = new URL(path, 'http://localhost').searchParams;
         return { ranking: params.get('year') === '2027-02:2027-02'
@@ -97,7 +97,7 @@ describe('CashAccountView expense periods', () => {
     }} onDataChanged={vi.fn()} /></ToastProvider>);
 
     await screen.findByText('Media mensual');
-    await screen.findByText('Total de gastos · Gasto neto mensual: gastos − devoluciones.');
+    await screen.findByText('Total de gastos · Gastos brutos mensuales: Gasto y salidas externas.');
     const otherRequests = () => fetch.mock.calls.map(([path]) => path).filter((path) => !path.includes('/gastos-ranking'));
     const initialOtherRequests = otherRequests();
     fireEvent.click(screen.getByRole('button', { name: 'Ver detalle de Salida' }));

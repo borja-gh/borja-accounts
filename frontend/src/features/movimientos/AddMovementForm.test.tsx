@@ -11,6 +11,21 @@ describe('AddMovementForm', () => {
     vi.mocked(addMovement).mockResolvedValue({ ok: true, saldo: 0, conceptoNuevo: true });
   });
 
+  it('no muestra ayuda del reembolso en Gasto o Devolución CASH, pero sí en otros tipos', () => {
+    const { container } = render(
+      <ToastProvider>
+        <AddMovementForm account="cash1" kind="CASH" currency="EUR" data={[]} onSaved={vi.fn()} />
+      </ToastProvider>,
+    );
+    expect(screen.queryByText(/reembolso/i)).not.toBeInTheDocument();
+    expect(container.querySelector('.mov-type-hint')).not.toBeInTheDocument();
+    const tipoSelect = screen.getAllByRole('combobox')[1];
+    fireEvent.change(tipoSelect, { target: { value: 'Devolución' } });
+    expect(container.querySelector('.mov-type-hint')).not.toBeInTheDocument();
+    fireEvent.change(tipoSelect, { target: { value: 'Apuestas' } });
+    expect(screen.getByText(/indica el subconcepto/)).toBeInTheDocument();
+  });
+
   it.each(['.', ','])('acepta importes con %s y guarda sin pedir clasificación del concepto nuevo', async (separator) => {
     render(
       <ToastProvider>

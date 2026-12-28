@@ -60,7 +60,8 @@ def test_refund_reclassification_keeps_fields_and_updates_cash_reports(owner, cu
     evolution = client.get(f"/api/accounts/{account}/gastos-evolucion?range=1m").json()
     assert evolution["gastos"] == [-405.12]
     assert evolution["conceptos"][0]["subconceptos"] == [
-        {"subconcepto": "Lavado", "gastos": [20.0]}, {"subconcepto": "Seguro", "gastos": [-425.12]},
+        {"subconcepto": "Lavado", "gastosBrutos": [20.0], "devoluciones": [0.0], "gastos": [20.0]},
+        {"subconcepto": "Seguro", "gastosBrutos": [0.0], "devoluciones": [425.12], "gastos": [-425.12]},
     ]
     assert client.get(f"/api/accounts/{account}/gastos-ranking?range=1m&mode=total").json()["ranking"]["entries"][0]["valor"] == -405.12
     assert add(client, account, "Devolución", "Viaje", 10).status_code == 200
