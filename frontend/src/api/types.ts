@@ -473,6 +473,7 @@ export interface MensualEvolucionReport {
   devoluciones: number[];
   gastos: number[];
   balance: number[];
+  mediaBalance: number | null;
 }
 
 export interface GastosEvolucionSeries {

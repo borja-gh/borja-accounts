@@ -270,7 +270,9 @@ El panel usa el tema y la divisa de la cuenta y se refresca al modificar movimie
 
 #### Gráfico: Evolución mensual
 
-Cuatro series de barras agrupadas por mes, en este orden: **Gastos brutos** (roja, hacia abajo, con importe positivo en el tooltip), **Ingresos** (verde, hacia arriba), **Devoluciones** (azul, hacia arriba) y **Neto total** (violeta, con signo, directamente de `balance`), con leyenda e importes en el tooltip unificado al pasar el cursor. El tooltip de Neto total añade la variación con signo frente al mes natural inmediatamente anterior solo cuando ese mes está en el informe. El API conserva además `gastos` (neto). Respeta el RangeFilterBar.
+Las barras de cada mes muestran, de izquierda a derecha, **Gastos brutos** (rojo, hacia abajo), **Ingresos** (verde), **Devoluciones** (azul) y **Neto total** (violeta, con signo). La línea discontinua une los extremos de las barras de neto y se oculta junto con ellas desde la leyenda. El tooltip muestra el gasto bruto en positivo y la variación del neto si el informe incluye el mes natural inmediatamente anterior.
+
+La línea horizontal punteada indica la media del neto mensual del periodo seleccionado. El cálculo incluye los meses sin movimientos como cero y el mes en curso con lo registrado hasta la fecha. La media se redondea a céntimos al final. Se oculta en periodos de un solo mes o sin datos.
 
 #### Gráfico: Gastos por concepto
 
@@ -461,7 +463,7 @@ La API local se compone en `app/main.py` y traduce excepciones de dominio a JSON
 | POST | `/api/accounts/{cuenta}/portfolio-holdings/close-position` | Cierra los lotes abiertos de un ticker con una `saleCommission` total opcional |
 | POST | `/api/accounts/{cuenta}/portfolio-holdings/close-portfolio` | Cierra todos los lotes abiertos de una cartera con una `saleCommission` opcional en cada elemento de `prices` |
 | GET | `/api/accounts/{cuenta}/portfolio-holdings/closed` | Lotes vendidos con `buyCommission`, `saleCommission`, `capital`, `proceeds`, `pnl` y `closedAt` |
-| GET | `/api/accounts/{cuenta}/mensual-evolucion` | Por mes: `meses`, `ingresos`, `gastosBrutos`, `devoluciones`, `gastos` (neto) y `balance` |
+| GET | `/api/accounts/{cuenta}/mensual-evolucion` | Series mensuales `meses`, `ingresos`, `gastosBrutos`, `devoluciones`, `gastos` (neto) y `balance`. La media del periodo, `mediaBalance`, vale `null` si hay un solo mes o faltan datos en todo el periodo. |
 | GET | `/api/accounts/{cuenta}/carteras-ranking` | Ranking de conceptos `Inversión` (media/total) |
 | GET | `/api/accounts/{cuenta}/gastos-ranking` | Ranking de conceptos `Gasto` (media/total) |
 | GET | `/api/accounts/{cuenta}/gastos-evolucion` | Mensual `meses`, `gastosBrutos`, `devoluciones` y `gastos` (neto) en total y por `conceptos` con `subconceptos`; acepta `range` y `year` como los demás gráficos |
