@@ -40,6 +40,80 @@ describe('GastosChart', () => {
     expect(rows[4].querySelector('.gastos-ranking-bar strong')).toHaveTextContent('-10000.00$');
   });
 
+  it('colorea por signo el neto: negativo verde, positivo rojo y cero neutro', () => {
+    const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
+    const hslOf = (color: string): number[] => {
+      const hsl = color.match(/hsl\(([\d.]+)[ ,]+([\d.]+)%[ ,]+([\d.]+)%/);
+      if (hsl) return hsl.slice(1).map(Number);
+      const rgb = color.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/)?.slice(1).map(Number) ?? [0, 0, 0];
+      const [r, g, b] = rgb.map((channel) => channel / 255);
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const delta = max - min;
+      const lightness = (max + min) / 2;
+      if (delta === 0) return [0, 0, lightness * 100];
+      const saturation = lightness > 0.5 ? delta / (2 - max - min) : delta / (max + min);
+      const hue = max === r ? ((g - b) / delta + (g < b ? 6 : 0)) * 60
+        : max === g ? ((b - r) / delta + 2) * 60
+        : ((r - g) / delta + 4) * 60;
+      return [hue, saturation * 100, lightness * 100];
+    };
+    const expectHsl = (color: string, expected: number[]) => {
+      const actual = hslOf(color);
+      expected.forEach((value, index) => expect(actual[index]).toBeCloseTo(value, -1));
+    };
+    const entries = [
+      {
+        concepto: 'Gasto grande', valor: 2500,
+        desglose: [
+          { subconcepto: 'Devolución', valor: -3600 },
+          { subconcepto: 'Gasto menor', valor: 900 },
+          { subconcepto: 'Gasto mayor', valor: 3600 },
+        ],
+      },
+      { concepto: 'Gasto pequeño', valor: 0.01, desglose: [] },
+      { concepto: 'Compensado', valor: 0, desglose: [] },
+      { concepto: 'Devolución parcial', valor: -2500, desglose: [] },
+      { concepto: 'Devolución dominante', valor: -10000, desglose: [] },
+    ].map((entry) => ({ ...source.entries[0], ...entry }));
+    const movements = [{
+      Fecha: '2026-03-05', Tipo: 'Devolución', Total: 40,
+      Concepto: 'Devolución dominante', Subconcepto: null, Saldo: 0, _idx: 0,
+    }];
+    const { container } = render(
+      <GastosChart ranking={{ ...source, entries, hoverSuffix: '$' }} movements={movements} />,
+    );
+
+    const rows = [...container.querySelectorAll('.gastos-ranking-row')];
+    const bars = rows.map((row) => row.querySelector<HTMLElement>('.gastos-ranking-track span')!);
+    const amounts = rows.map((row) => row.querySelector<HTMLElement>('.gastos-ranking-bar strong')!);
+    expectHsl(bars[0].style.backgroundColor, [4, 43.75, 72]);
+    expect(hslOf(bars[1].style.backgroundColor)[0]).toBeCloseTo(4, -1);
+    expectHsl(bars[2].style.backgroundColor, [0, 0, 65]);
+    expectHsl(bars[3].style.backgroundColor, [145, 43.75, 72]);
+    expectHsl(bars[4].style.backgroundColor, [145, 70, 33]);
+    expectHsl(amounts[0].style.color, [4, 43.75, 38.5]);
+    expect(hslOf(amounts[1].style.color)[0]).toBeCloseTo(4, -1);
+    expectHsl(amounts[2].style.color, [0, 0, 44]);
+    expectHsl(amounts[3].style.color, [145, 43.75, 38.5]);
+    expectHsl(amounts[4].style.color, [145, 70, 34]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar desglose de Gasto grande' }));
+    const subgroupRows = [...container.querySelectorAll('.gastos-subconcept-row')];
+    const subgroupBars = subgroupRows.map((row) => row.querySelector<HTMLElement>('.gastos-subconcept-track span')!);
+    const subgroupAmounts = subgroupRows.map((row) => row.querySelector<HTMLElement>('strong')!);
+    expectHsl(subgroupBars[0].style.backgroundColor, [4, 70, 33]);
+    expectHsl(subgroupAmounts[0].style.color, [4, 70, 34]);
+    expectHsl(subgroupBars[1].style.backgroundColor, [4, 43.75, 72]);
+    expectHsl(subgroupAmounts[1].style.color, [4, 43.75, 38.5]);
+    expectHsl(subgroupBars[2].style.backgroundColor, [145, 70, 33]);
+    expectHsl(subgroupAmounts[2].style.color, [145, 70, 34]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle de Devolución dominante' }));
+    const trace = newPlot.mock.calls.at(-1)?.[1][0] as { marker: { color: string } };
+    expectHsl(trace.marker.color, [145, 70, 33]);
+  });
+
   it.each([
     { amounts: [25, 100], side: 'left', anchor: '0px', widths: ['100%', '50%'], signed: false },
     { amounts: [-100, -25], side: 'right', anchor: '50%', widths: ['25%', '50%'], signed: true },

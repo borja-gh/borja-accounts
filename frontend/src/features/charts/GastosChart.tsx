@@ -5,9 +5,12 @@ import { PlotlyChart } from '../../components/PlotlyChart';
 import { baseLayout } from './baseLayout';
 import { expenseAmount, isExternalOutflow } from '../../domain/expenses';
 
-function conceptColor(value: number, maxValue: number) {
+function signedColor(value: number, maxValue: number, text = false) {
+  if (value === 0) return text ? 'hsl(0 0% 44%)' : 'hsl(0 0% 65%)';
   const intensity = Math.abs(value) / maxValue;
-  return `hsl(170 ${35 + 35 * intensity}% ${85 - 52 * intensity}%)`;
+  const hue = value < 0 ? 145 : 4;
+  const lightness = text ? 40 - 6 * intensity : 85 - 52 * intensity;
+  return `hsl(${hue} ${35 + 35 * intensity}% ${lightness}%)`;
 }
 
 function barGeometry(value: number, maxValue: number, signed: boolean) {
@@ -19,8 +22,6 @@ function barGeometry(value: number, maxValue: number, signed: boolean) {
     minWidth: value === 0 ? 0 : undefined,
   };
 }
-
-const subconceptColors = ['#8250df', '#0969da', '#bf8700', '#d1246e', '#0e7490'];
 
 function monthDistance(from: string, to: string) {
   return (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12
@@ -190,7 +191,7 @@ export function GastosChart({
       x: bins,
       y: counts,
       type: 'bar',
-      marker: { color: conceptColor(entry.valor, maxValue) },
+      marker: { color: signedColor(entry.valor, maxValue) },
       text: counts.map((count) => bins.length <= 16 && count ? String(count) : ''),
       textposition: 'outside',
       cliponaxis: false,
@@ -288,11 +289,11 @@ export function GastosChart({
                   <span
                     style={{
                       ...barGeometry(entry.valor, maxValue, signedBars),
-                      backgroundColor: conceptColor(entry.valor, maxValue),
+                      backgroundColor: signedColor(entry.valor, maxValue),
                     }}
                   />
                 </div>
-                <strong style={{ width: `${amountWidth}ch` }}>{(entry.valor * scale).toFixed(2)}{symbol}</strong>
+                <strong style={{ width: `${amountWidth}ch`, color: signedColor(entry.valor, maxValue, true) }}>{(entry.valor * scale).toFixed(2)}{symbol}</strong>
               </div>
               {showMonthlyMetrics && (
                 <span className="gastos-ranking-deviation">
@@ -325,7 +326,7 @@ export function GastosChart({
             )}
             {isBreakdownOpen && (
               <div className="gastos-subconcept-detail" aria-label={`Desglose por subconcepto de ${entry.concepto}`}>
-                {breakdown.map((group, index) => {
+                {breakdown.map((group) => {
                   const subgroupComparison = comparison(movements, entry.concepto, selectedMonth, group.subconcepto);
                   return (
                     <div className={`gastos-subconcept-row ${showMonthComparison ? 'is-current-month' : ''}`} key={group.subconcepto ?? '__otros__'}>
@@ -333,10 +334,10 @@ export function GastosChart({
                       <div className={`gastos-subconcept-track ${signedBreakdown ? 'is-signed' : ''}`} aria-hidden="true">
                         <span style={{
                           ...barGeometry(group.valor, maxSubgroupValue, signedBreakdown),
-                          backgroundColor: subconceptColors[index % subconceptColors.length],
+                          backgroundColor: signedColor(group.valor, maxSubgroupValue),
                         }} />
                       </div>
-                      <strong style={{ width: `${subgroupAmountWidth}ch` }}>{(group.valor * scale).toFixed(2)}{symbol}{unit}</strong>
+                      <strong style={{ width: `${subgroupAmountWidth}ch`, color: signedColor(group.valor, maxSubgroupValue, true) }}>{(group.valor * scale).toFixed(2)}{symbol}{unit}</strong>
                       {showMonthComparison && (
                         <span className="gastos-subconcept-comparison">
                           {comparisonChips(subgroupComparison.historicalAverage, subgroupComparison.thisMonth, subgroupComparison.lastMonth, true)}
