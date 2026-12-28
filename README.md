@@ -262,7 +262,7 @@ Línea de saldo a lo largo del tiempo, en la divisa de la cuenta, con **media m�
 
 #### Gráfico: Evolución del gasto mensual
 
-Panel CASH situado después de Gastos por concepto y antes de Movimientos. Muestra el gasto mensual en tres vistas: **Gastos brutos** (inicial, `Gasto` y salidas externas, positivos), **Devoluciones** (positivas) y **Gasto neto** (`Gasto` − `Devolución`, firmado, conservando valores negativos), sin aplicar medias. El selector conserva el rango, la divisa, el concepto y el subconcepto al cambiar de vista. Permite seleccionar el total, un concepto o uno de sus subconceptos. Los movimientos sin subconcepto aparecen como **Otros (sin subconcepto)**.
+Panel CASH situado después de Gastos por concepto y antes de Movimientos. Muestra tres series mensuales superpuestas: **Gastos brutos** (roja, `Gasto` y salidas externas, positiva), **Devoluciones** (azul, positiva) y **Gasto neto** (violeta discontinua, `Gasto` − `Devolución`, firmado, conservando valores negativos), sin aplicar medias. La leyenda interactiva activa o desactiva cada serie de forma independiente (nunca las tres a la vez a cero); las tres están visibles al inicio y la visibilidad se conserva al cambiar de concepto, subconcepto o rango. Permite seleccionar el total, un concepto o uno de sus subconceptos. Los movimientos sin subconcepto aparecen como **Otros (sin subconcepto)**.
 
 Tiene un rango temporal propio: todo el histórico, últimos meses de calendario, año o intervalo personalizado. Incluye meses sin gasto a cero; el histórico empieza en el primer movimiento de la cuenta y termina en el mes actual. Los años en curso terminan en el mes actual; los intervalos personalizados incluyen ambos meses extremos. El mes actual contiene lo registrado hasta el momento. Los selectores conservan el catálogo histórico al cambiar de rango.
 
@@ -270,7 +270,7 @@ El panel usa el tema y la divisa de la cuenta y se refresca al modificar movimie
 
 #### Gráfico: Evolución mensual
 
-Tres series de barras agrupadas por mes: **Ingresos** (verde, hacia arriba; excluye devoluciones), **Gastos brutos** (rojo, hacia abajo) y **Devoluciones** (azul, hacia arriba), con leyenda e importes en el tooltip al pasar el cursor. El API conserva además `gastos` (neto) y `balance`. Respeta el RangeFilterBar.
+Cuatro series de barras agrupadas por mes, en este orden: **Gastos brutos** (roja, hacia abajo, con importe positivo en el tooltip), **Ingresos** (verde, hacia arriba), **Devoluciones** (azul, hacia arriba) y **Neto total** (violeta, con signo, directamente de `balance`), con leyenda e importes en el tooltip unificado al pasar el cursor. El tooltip de Neto total añade la variación con signo frente al mes natural inmediatamente anterior solo cuando ese mes está en el informe. El API conserva además `gastos` (neto). Respeta el RangeFilterBar.
 
 #### Gráfico: Gastos por concepto
 

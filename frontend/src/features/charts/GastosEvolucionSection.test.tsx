@@ -21,7 +21,9 @@ const report: GastosEvolucionReport = {
   ],
 };
 const props = { account: 'cash', currency: 'USD', movements: [], reloadToken: 0 };
-const latestTrace = () => newPlot.mock.calls.at(-1)?.[1][0];
+const latestTraces = () => newPlot.mock.calls.at(-1)?.[1] as any[];
+const traceNames = () => latestTraces().map((trace) => trace.name);
+const button = (name: string) => screen.getByRole('button', { name });
 
 describe('GastosEvolucionSection', () => {
   beforeEach(() => {
@@ -29,71 +31,114 @@ describe('GastosEvolucionSection', () => {
     vi.mocked(fetchGastosEvolucion).mockResolvedValue(report);
   });
 
-  it('empieza en gastos brutos y alterna devoluciones y neto sin refetch', async () => {
+  it('muestra las tres series por defecto con colores y el neto discontinua', async () => {
     render(<GastosEvolucionSection {...props} />);
-    await waitFor(() => expect(latestTrace()?.y).toEqual([30, 0, 60]));
-    expect(screen.getByRole('radio', { name: 'Gastos brutos' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByText(/Gastos brutos mensuales/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('radio', { name: 'Devoluciones' }));
-    expect(latestTrace().y).toEqual([0, 0, 15]);
-    fireEvent.click(screen.getByRole('radio', { name: 'Gasto neto' }));
-    expect(latestTrace().y).toEqual([30, 0, 45]);
-    expect(screen.getByText(/Gasto neto mensual/)).toBeInTheDocument();
+    await waitFor(() => expect(traceNames()).toEqual(['Gastos brutos', 'Devoluciones', 'Gasto neto']));
+    expect(latestTraces()[0].y).toEqual([30, 0, 60]);
+    expect(latestTraces()[1].y).toEqual([0, 0, 15]);
+    expect(latestTraces()[2].y).toEqual([30, 0, 45]);
+    expect(latestTraces()[0].line.color).toBe('#d92d20');
+    expect(latestTraces()[1].line.color).toBe('#1f77b4');
+    expect(latestTraces()[2].line.color).toBe('#7c3aed');
+    expect(latestTraces()[2].line.dash).toBe('dash');
+    expect(latestTraces()[0].hovertemplate).toContain('Gastos brutos:');
+    expect(latestTraces()[0].hovertemplate).toContain('$');
+    for (const name of ['Gastos brutos', 'Devoluciones', 'Gasto neto']) {
+      expect(button(name)).toHaveAttribute('aria-pressed', 'true');
+    }
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+  });
+
+  it('permite las siete combinaciones no vacías e impide apagar la última serie', async () => {
+    render(<GastosEvolucionSection {...props} />);
+    await waitFor(() => expect(traceNames()).toHaveLength(3));
+    const combos: string[][] = [
+      ['Devoluciones', 'Gasto neto'],
+      ['Gasto neto'],
+      ['Devoluciones', 'Gasto neto'],
+      ['Gastos brutos', 'Gasto neto'],
+      ['Gasto neto'],
+      ['Gastos brutos'],
+      ['Devoluciones'],
+      ['Gastos brutos', 'Devoluciones'],
+      ['Gastos brutos', 'Devoluciones', 'Gasto neto'],
+    ];
+    for (const expected of combos) {
+      const current = new Set(traceNames());
+      for (const name of ['Gastos brutos', 'Devoluciones', 'Gasto neto']) {
+        if (!current.has(name) && expected.includes(name)) fireEvent.click(button(name));
+      }
+      for (const name of ['Gastos brutos', 'Devoluciones', 'Gasto neto']) {
+        if (current.has(name) && !expected.includes(name)) fireEvent.click(button(name));
+      }
+      expect(traceNames()).toEqual(expected);
+    }
+    fireEvent.click(button('Gastos brutos'));
+    fireEvent.click(button('Devoluciones'));
+    expect(traceNames()).toEqual(['Gasto neto']);
+    fireEvent.click(button('Gasto neto'));
+    expect(traceNames()).toEqual(['Gasto neto']);
+    expect(button('Gasto neto')).toHaveAttribute('aria-pressed', 'true');
     expect(fetchGastosEvolucion).toHaveBeenCalledTimes(1);
   });
 
-  it('conserva concepto y subconcepto, incluido sin subconcepto, al cambiar de vista', async () => {
+  it('las entradas de leyenda son botones enfocables para teclado', async () => {
     render(<GastosEvolucionSection {...props} />);
-    await waitFor(() => expect(latestTrace()?.y).toEqual([30, 0, 60]));
+    await waitFor(() => expect(traceNames()).toHaveLength(3));
+    const toggle = button('Devoluciones');
+    toggle.focus();
+    expect(toggle).toHaveFocus();
+    fireEvent.click(toggle);
+    expect(traceNames()).toEqual(['Gastos brutos', 'Gasto neto']);
+  });
+
+  it('conserva la visibilidad al cambiar concepto y subconcepto, incluido sin subconcepto', async () => {
+    render(<GastosEvolucionSection {...props} />);
+    await waitFor(() => expect(traceNames()).toHaveLength(3));
+    fireEvent.click(button('Devoluciones'));
     fireEvent.change(screen.getByLabelText('Concepto'), { target: { value: 'Comida' } });
-    expect(latestTrace().y).toEqual([30, 0, 40]);
+    expect(traceNames()).toEqual(['Gastos brutos', 'Gasto neto']);
+    expect(latestTraces().map((trace) => trace.y)).toEqual([[30, 0, 40], [30, 0, 25]]);
     fireEvent.change(screen.getByLabelText('Subconcepto'), { target: { value: 'null' } });
-    expect(latestTrace().y).toEqual([0, 0, 15]);
-    fireEvent.click(screen.getByRole('radio', { name: 'Devoluciones' }));
-    expect(latestTrace().y).toEqual([0, 0, 15]);
-    fireEvent.click(screen.getByRole('radio', { name: 'Gasto neto' }));
-    expect(latestTrace().y).toEqual([0, 0, 0]);
-    fireEvent.click(screen.getByRole('radio', { name: 'Gastos brutos' }));
-    expect(screen.getByLabelText('Subconcepto')).toHaveValue('null');
-    expect(latestTrace().y).toEqual([0, 0, 15]);
+    expect(latestTraces().map((trace) => trace.y)).toEqual([[0, 0, 15], [0, 0, 0]]);
+    expect(button('Devoluciones')).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(button('Devoluciones'));
+    expect(latestTraces().map((trace) => trace.y)).toEqual([[0, 0, 15], [0, 0, 15], [0, 0, 0]]);
     expect(fetchGastosEvolucion).toHaveBeenCalledTimes(1);
   });
 
-  it('representa meses de devoluciones con gasto neto negativo', async () => {
+  it('distingue el neto del bruto cuando coinciden, con signo y divisa de la cuenta', async () => {
     vi.mocked(fetchGastosEvolucion).mockResolvedValue({
       ...report, gastosBrutos: [100, 0, 0], devoluciones: [0, 0, 60], gastos: [100, 0, -60],
     });
     render(<GastosEvolucionSection {...props} />);
-    await waitFor(() => expect(latestTrace()?.y).toEqual([100, 0, 0]));
-    fireEvent.click(screen.getByRole('radio', { name: 'Gasto neto' }));
-    expect(latestTrace().y).toEqual([100, 0, -60]);
+    await waitFor(() => expect(traceNames()).toHaveLength(3));
+    expect(latestTraces()[0].y).toEqual([100, 0, 0]);
+    expect(latestTraces()[2].y).toEqual([100, 0, -60]);
+    expect(latestTraces()[2].line.dash).toBe('dash');
+    expect(latestTraces()[2].hovertemplate).toContain('$');
   });
 
-  it('mueve el foco con las flechas del teclado en el selector', async () => {
-    render(<GastosEvolucionSection {...props} />);
-    await waitFor(() => expect(latestTrace()).toBeDefined());
-    const brutos = screen.getByRole('radio', { name: 'Gastos brutos' });
-    fireEvent.keyDown(brutos, { key: 'ArrowRight' });
-    expect(screen.getByRole('radio', { name: 'Devoluciones' })).toHaveFocus();
-    expect(latestTrace().y).toEqual([0, 0, 15]);
+  it('conserva la visibilidad al cambiar el rango sin duplicar la leyenda de Plotly', async () => {
+    render(<GastosEvolucionSection {...props} movements={[{ Fecha: '2026-01-01' } as Movement]} />);
+    await waitFor(() => expect(traceNames()).toHaveLength(3));
+    fireEvent.click(button('Gastos brutos'));
+    fireEvent.click(screen.getByRole('button', { name: '2026' }));
+    await waitFor(() => expect(fetchGastosEvolucion).toHaveBeenLastCalledWith('cash', { type: 'year', year: 2026 }, undefined));
+    await waitFor(() => expect(traceNames()).toEqual(['Devoluciones', 'Gasto neto']));
+    expect(newPlot.mock.calls.at(-1)?.[2].showlegend).toBe(false);
   });
 
-  it('permite total, concepto y subconcepto, conserva ceros y usa la divisa de la cuenta', async () => {
+  it('permite total, concepto y subconcepto y conserva ceros', async () => {
     render(<GastosEvolucionSection {...props} />);
-    await waitFor(() => expect(latestTrace()?.y).toEqual([30, 0, 60]));
-    expect(latestTrace().hovertemplate).toContain('$');
+    await waitFor(() => expect(traceNames()).toHaveLength(3));
     expect(screen.getByLabelText('Subconcepto')).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Concepto'), { target: { value: 'Comida' } });
-    expect(latestTrace().y).toEqual([30, 0, 40]);
-    fireEvent.change(screen.getByLabelText('Subconcepto'), { target: { value: 'null' } });
-    expect(latestTrace().y).toEqual([0, 0, 15]);
+    expect(latestTraces().map((trace) => trace.y)).toEqual([[30, 0, 40], [0, 0, 15], [30, 0, 25]]);
     fireEvent.change(screen.getByLabelText('Subconcepto'), { target: { value: '"Otros"' } });
-    expect(latestTrace().y).toEqual([0, 0, 5]);
-    fireEvent.change(screen.getByLabelText('Concepto'), { target: { value: 'Ocio' } });
-    expect(screen.getByLabelText('Subconcepto')).toHaveValue('');
-    expect(latestTrace().y).toEqual([0, 0, 20]);
+    expect(latestTraces().map((trace) => trace.y)).toEqual([[0, 0, 5], [0, 0, 0], [0, 0, 5]]);
     fireEvent.change(screen.getByLabelText('Concepto'), { target: { value: '' } });
-    expect(latestTrace().y).toEqual([30, 0, 60]);
+    expect(latestTraces().map((trace) => trace.y)).toEqual([[30, 0, 60], [0, 0, 15], [30, 0, 45]]);
     expect(fetchGastosEvolucion).toHaveBeenCalledTimes(1);
   });
 
@@ -105,7 +150,7 @@ describe('GastosEvolucionSection', () => {
     rerender(<GastosEvolucionSection {...props} reloadToken={1} />);
     await waitFor(() => {
       expect(screen.getByLabelText('Concepto')).toHaveValue('');
-      expect(latestTrace()?.y).toEqual([0, 0, 20]);
+      expect(latestTraces().map((trace) => trace.y)).toEqual([[0, 0, 20], [0, 0, 0], [0, 0, 20]]);
     });
   });
 
@@ -118,7 +163,7 @@ describe('GastosEvolucionSection', () => {
     expect(fetchGastosEvolucion).toHaveBeenLastCalledWith('cash', { type: 'year', year: 2026 }, undefined);
     await act(async () => resolveOld({ meses: [], gastosBrutos: [], devoluciones: [], gastos: [], conceptos: [] }));
     expect(screen.queryByText('No hay gastos para mostrar.')).not.toBeInTheDocument();
-    expect(latestTrace().y).toEqual(report.gastosBrutos);
+    expect(traceNames()).toEqual(['Gastos brutos', 'Devoluciones', 'Gasto neto']);
   });
 
   it('muestra estados vacío y de error', async () => {

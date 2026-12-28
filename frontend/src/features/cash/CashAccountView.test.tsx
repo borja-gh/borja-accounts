@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CashAccountView } from './CashAccountView';
 import type { GastosRankingSection } from '../../api/types';
@@ -97,7 +97,10 @@ describe('CashAccountView expense periods', () => {
     }} onDataChanged={vi.fn()} /></ToastProvider>);
 
     await screen.findByText('Media mensual');
-    await screen.findByText('Total de gastos · Gastos brutos mensuales: Gasto y salidas externas.');
+    const evolution = within(await screen.findByRole('region', { name: 'Evolución del gasto mensual', busy: false }));
+    const legend = within(evolution.getByRole('group', { name: 'Series visibles' }));
+    expect(legend.getAllByRole('button', { pressed: true })).toHaveLength(3);
+    fireEvent.click(legend.getByRole('button', { name: 'Devoluciones' }));
     const otherRequests = () => fetch.mock.calls.map(([path]) => path).filter((path) => !path.includes('/gastos-ranking'));
     const initialOtherRequests = otherRequests();
     fireEvent.click(screen.getByRole('button', { name: 'Ver detalle de Salida' }));
@@ -129,6 +132,7 @@ describe('CashAccountView expense periods', () => {
     expect(await screen.findByText('No hay gastos para mostrar.')).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith('/api/accounts/cash/gastos-ranking?range=custom&mode=total&year=2027-02%3A2027-02');
     expect(screen.getByRole('button', { name: 'feb 2027' })).toHaveClass('active');
+    expect(legend.getByRole('button', { name: 'Devoluciones', pressed: false })).toBeInTheDocument();
     expect(otherRequests()).toEqual(initialOtherRequests);
     expect(useAccountKpis).toHaveBeenLastCalledWith('cash', { type: 'mes' }, undefined);
     expect(vi.mocked(MovimientosSection).mock.calls.at(-1)?.[0].data).toBe(movements);

@@ -1,21 +1,27 @@
 import type { Currency } from '../../api/types';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Data, Layout } from 'plotly.js-dist-min';
 import { fetchGastosEvolucion } from '../../api/client';
 import type { GastosEvolucionReport, GastosEvolucionSeries, Movement } from '../../api/types';
 import { PlotlyChart } from '../../components/PlotlyChart';
 import { CURRENCY_SUFFIX } from '../../lib/format';
-import { chartLineColor, type ThemeName } from '../../styles/themes';
+import type { ThemeName } from '../../styles/themes';
 import { DEFAULT_RANGE_FILTER, type RangeFilter } from '../filters/RangeFilter';
 import { RangeFilterBar } from '../filters/RangeFilterBar';
 import { baseLayout } from './baseLayout';
 
-type EvolutionView = 'brutos' | 'devoluciones' | 'neto';
+type EvolutionKey = 'brutos' | 'devoluciones' | 'neto';
 
-const VIEW_OPTIONS: { value: EvolutionView; label: string; copy: string }[] = [
-  { value: 'brutos', label: 'Gastos brutos', copy: 'Gastos brutos mensuales: Gasto y salidas externas.' },
-  { value: 'devoluciones', label: 'Devoluciones', copy: 'Devoluciones mensuales.' },
-  { value: 'neto', label: 'Gasto neto', copy: 'Gasto neto mensual: gastos brutos − devoluciones.' },
+const SERIES: {
+  key: EvolutionKey;
+  label: string;
+  color: string;
+  dashed: boolean;
+  values: (node: GastosEvolucionSeries) => number[];
+}[] = [
+  { key: 'brutos', label: 'Gastos brutos', color: '#d92d20', dashed: false, values: (node) => node.gastosBrutos },
+  { key: 'devoluciones', label: 'Devoluciones', color: '#1f77b4', dashed: false, values: (node) => node.devoluciones },
+  { key: 'neto', label: 'Gasto neto', color: '#7c3aed', dashed: true, values: (node) => node.gastos },
 ];
 
 interface Props {
@@ -27,7 +33,7 @@ interface Props {
   reloadToken: number;
 }
 
-export function GastosEvolucionSection({ account, currency, reportCurrency, theme, movements, reloadToken }: Props) {
+export function GastosEvolucionSection({ account, currency, reportCurrency, movements, reloadToken }: Props) {
   const [filter, setFilter] = useState<RangeFilter>(DEFAULT_RANGE_FILTER);
   const [response, setResponse] = useState<{
     report: GastosEvolucionReport | null;
@@ -38,8 +44,7 @@ export function GastosEvolucionSection({ account, currency, reportCurrency, them
   } | null>(null);
   const [concept, setConcept] = useState('');
   const [subconcept, setSubconcept] = useState('');
-  const [view, setView] = useState<EvolutionView>('brutos');
-  const viewButtons = useRef<Array<HTMLButtonElement | null>>([]);
+  const [visible, setVisible] = useState<Record<EvolutionKey, boolean>>({ brutos: true, devoluciones: true, neto: true });
   const loading = !response || response.account !== account || response.filter !== filter || response.reloadToken !== reloadToken;
   const report = response?.report;
   const error = loading ? '' : response.error;
@@ -59,23 +64,18 @@ export function GastosEvolucionSection({ account, currency, reportCurrency, them
   const selectedConcept = report?.conceptos.find((item) => item.concepto === concept);
   const selectedSubconcept = selectedConcept?.subconceptos.find((item) => JSON.stringify(item.subconcepto) === subconcept);
   const node: GastosEvolucionSeries | undefined = selectedSubconcept ?? selectedConcept ?? report ?? undefined;
-  const values = node ? (view === 'brutos' ? node.gastosBrutos : view === 'devoluciones' ? node.devoluciones : node.gastos) : [];
-  const label = selectedSubconcept
-    ? `${selectedConcept?.concepto} · ${selectedSubconcept.subconcepto ?? 'Otros'}`
-    : selectedConcept?.concepto ?? 'Total de gastos';
-  const viewCopy = VIEW_OPTIONS.find((option) => option.value === view)?.copy ?? '';
   const symbol = CURRENCY_SUFFIX[currency] ?? currency;
   const base = baseLayout();
-  const traces: Data[] = [{
+  const traces: Data[] = SERIES.filter((series) => visible[series.key] && node).map((series) => ({
     x: report?.meses,
-    y: values,
+    y: series.values(node!),
     type: 'scatter',
     mode: 'lines+markers',
-    name: label,
-    line: { color: chartLineColor(theme, 'CASH'), width: 2.5 },
-    marker: { size: 6 },
-    hovertemplate: `%{x}: <b>%{y:,.2f}${symbol}</b><extra></extra>`,
-  }];
+    name: series.label,
+    line: { color: series.color, width: 2.5, dash: series.dashed ? 'dash' : undefined },
+    marker: { color: series.color, size: 6 },
+    hovertemplate: `${series.label}: <b>%{y:,.2f}${symbol}</b><extra></extra>`,
+  } as Data));
   const layout: Partial<Layout> = {
     ...base,
     showlegend: false,
@@ -83,17 +83,11 @@ export function GastosEvolucionSection({ account, currency, reportCurrency, them
     yaxis: { ...base.yaxis, ticksuffix: symbol, rangemode: 'tozero' },
   };
 
-  function onViewKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
-    const index = VIEW_OPTIONS.findIndex((option) => option.value === view);
-    let next = index;
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % VIEW_OPTIONS.length;
-    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index + VIEW_OPTIONS.length - 1) % VIEW_OPTIONS.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = VIEW_OPTIONS.length - 1;
-    else return;
-    event.preventDefault();
-    setView(VIEW_OPTIONS[next].value);
-    viewButtons.current[next]?.focus();
+  function toggleSeries(key: EvolutionKey) {
+    setVisible((current) => {
+      if (current[key] && Object.values(current).filter(Boolean).length === 1) return current;
+      return { ...current, [key]: !current[key] };
+    });
   }
 
   return (
@@ -103,23 +97,6 @@ export function GastosEvolucionSection({ account, currency, reportCurrency, them
         <RangeFilterBar data={movements} filter={filter} onChange={setFilter} />
       </div>
       <div className="expense-evolution-controls">
-        <div className="segmented-control" role="radiogroup" aria-label="Tipo de gasto">
-          {VIEW_OPTIONS.map((option, index) => (
-            <button
-              key={option.value}
-              ref={(element) => { viewButtons.current[index] = element; }}
-              type="button"
-              role="radio"
-              aria-checked={view === option.value}
-              tabIndex={view === option.value ? 0 : -1}
-              className={view === option.value ? 'is-active' : ''}
-              onClick={() => setView(option.value)}
-              onKeyDown={onViewKeyDown}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
         <label>
           Concepto
           <select value={selectedConcept?.concepto ?? ''} disabled={loading || !!error} onChange={(event) => {
@@ -143,7 +120,24 @@ export function GastosEvolucionSection({ account, currency, reportCurrency, them
           </select>
         </label>
       </div>
-      <p className="expense-evolution-copy">{label} · {viewCopy}</p>
+      <div className="expense-evolution-legend" role="group" aria-label="Series visibles">
+        {SERIES.map((series) => (
+          <button
+            key={series.key}
+            type="button"
+            aria-pressed={visible[series.key]}
+            className={`expense-evolution-legend-item${visible[series.key] ? '' : ' is-off'}`}
+            onClick={() => toggleSeries(series.key)}
+          >
+            <span
+              aria-hidden="true"
+              className={`expense-evolution-legend-swatch${series.dashed ? ' is-dashed' : ''}`}
+              style={{ borderTopColor: series.color }}
+            />
+            {series.label}
+          </button>
+        ))}
+      </div>
       {loading ? <p role="status">Cargando evolución…</p>
         : error ? <p role="alert">{error}</p>
           : !report?.conceptos.length || !report.meses.length ? <p>No hay gastos para mostrar.</p>
