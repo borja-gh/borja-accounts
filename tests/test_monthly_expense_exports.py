@@ -89,9 +89,9 @@ def test_last_closed_month_backlog_gaps_history_and_integration_isolation(owner,
     status = generated.json()
     assert status["pending"] == ["2026-10"]
     november = Path(status["history"][0]["path"])
-    assert november.parent == tmp_path.resolve() / "2026-11"
-    assert november.name.startswith("resumen-") and november.name.endswith("-2026-11.pdf")
-    assert status["history"][0]["csvPath"] == str(november.parent / (november.name.replace("resumen-", "extracto-", 1).removesuffix(".pdf") + ".csv"))
+    assert november.parent == tmp_path.resolve() / "11-26"
+    assert november.name == "11-26-Cash.pdf"
+    assert status["history"][0]["csvPath"] == str(november.parent / "detalle-Cash.csv")
     assert Path(status["history"][0]["csvPath"]).is_file()
     assert "Sin apuntes en este mes." in pdf_text(november)
     assert len(csv_rows(status["history"][0]["csvPath"])) == 0
@@ -104,7 +104,8 @@ def test_last_closed_month_backlog_gaps_history_and_integration_isolation(owner,
     assert status["pending"] == ["2027-01", "2026-12", "2026-10"]
     october = export(client, cash, "2026-10").json()
     assert october["history"][0]["path"] == str(november)
-    assert Path(october["history"][1]["path"]).parent == moved / "2026-10"
+    assert Path(october["history"][1]["path"]).parent == moved / "10-26"
+    assert Path(october["history"][1]["path"]).name == "10-26-Cash.pdf"
     assert october["pending"] == ["2027-01", "2026-12"]
 
     restarted = runpy.run_path(str(APP_PATH))["app"]
@@ -148,8 +149,10 @@ def test_pdf_signed_monthly_comparison_with_native_currency_and_subconcepts(owne
     assert "Extracto de apuntes" not in contents
     assert "Evolución de 6 meses" not in contents
     assert not any(label in contents for label in ["Media", "Muy antiguo", "Fuera del cierre"])
-    assert path.parent == tmp_path.resolve() / "2026-10"
-    rows = csv_rows(path.with_name(path.name.replace("resumen-", "extracto-", 1).removesuffix(".pdf") + ".csv"))
+    assert path.parent == tmp_path.resolve() / "10-26"
+    assert path.name == "10-26-¿Coche & café.pdf"
+    rows = csv_rows(response.json()["history"][0]["csvPath"])
+    assert Path(response.json()["history"][0]["csvPath"]).name == "detalle-¿Coche & café.csv"
     assert rows[-1] == {
         "Cuenta": account, "Fecha": "2026-10-31 23:59:59.999999", "Moneda": currency,
         "Tipo": "Devolución", "Tipo original": "Devolución", "Concepto": "Coche",
@@ -182,7 +185,8 @@ def test_mixed_pdf_partitions_both_months_and_persists_one_export(owner, tmp_pat
     eur, usd = pdf_text(october_file).split(" USD Resumen económico", 1)
     assert "Extracto de apuntes" not in eur + usd
     october_csv, = csv_files(tmp_path)
-    assert october_csv.parent == tmp_path / "2026-10"
+    assert october_csv.parent == tmp_path / "10-26"
+    assert october_csv.name == "detalle-Caja mixta.csv"
     assert [(row["Moneda"], row["Fecha"][:10], row["Importe"]) for row in csv_rows(october_csv)] == [
         ("EUR", "2026-10-10", "-110"), ("USD", "2026-10-10", "+300"), ("EUR", "2026-10-15", "+10"),
     ]
@@ -266,14 +270,14 @@ def test_collision_concurrent_retries_and_paused_commit_keep_one_pdf(owner, tmp_
     assert len(client.get(export_path(cash)).json()["history"]) == 1
 
     monkeypatch.setenv("BORJA_ACCOUNTS_REFERENCE_NOW", "2026-12-01T09:00:00+00:00")
-    next_pdf = reconfigured / "2026-11" / pdf.name.replace("2026-10", "2026-11")
+    next_pdf = reconfigured / "11-26" / "11-26-Cash.pdf"
     next_pdf.parent.mkdir(parents=True)
     next_pdf.write_bytes(b"foreign PDF")
     assert export(client, cash, "2026-11").status_code == 409
     assert next_pdf.read_bytes() == b"foreign PDF"
     assert client.get(export_path(cash)).json()["pending"] == ["2026-11"]
     assert configure(client, cash, tmp_path).status_code == 200
-    other_target = tmp_path / "2026-11" / next_pdf.name
+    other_target = tmp_path / "11-26" / next_pdf.name
     other_target.parent.mkdir(parents=True, exist_ok=True)
     other_target.symlink_to(next_pdf)
     assert export(client, cash, "2026-11").status_code == 409
@@ -353,12 +357,63 @@ def test_regenerate_preserves_previous_pdf_and_lists_versions(owner, tmp_path):
     assert second["pending"] == []
     assert [item["version"] for item in second["history"]] == [2, 1]
     second_pdf = Path(second["history"][0]["path"])
-    assert second_pdf.name.endswith("-2026-10-v2.pdf")
+    assert second_pdf.name == "10-26-Regenerable-v2.pdf"
+    assert second_pdf.parent == first_pdf.parent == tmp_path / "10-26"
     assert first_pdf.read_bytes() == first_bytes and "Coche -15,00 0,00 -15,00" in pdf_text(second_pdf)
     assert len(pdf_files(tmp_path)) == 2 and len(csv_files(tmp_path)) == 2
     second_csv = Path(second["history"][0]["csvPath"])
-    assert second_csv.name.endswith("-2026-10-v2.csv")
+    assert second_csv.name == "detalle-Regenerable-v2.csv"
     assert Path(first["history"][0]["csvPath"]).read_bytes() != second_csv.read_bytes()
+
+
+def test_export_paths_use_visible_name_without_traversal(owner, tmp_path):
+    client, _ = owner
+    account = create_account(client, "../Secreto\\José?")
+    assert configure(client, account, tmp_path).status_code == 200
+    response = export(client, account, "2026-10")
+    assert response.status_code == 200, response.text
+    history = response.json()["history"][0]
+    pdf = Path(history["path"])
+    assert pdf.parent == tmp_path / "10-26"
+    assert pdf.name == "10-26-Secreto-José.pdf"
+    assert Path(history["csvPath"]).name == "detalle-Secreto-José.csv"
+    assert not list(tmp_path.glob("Secreto*"))
+
+
+def test_colliding_visible_names_do_not_overwrite_other_account(owner, tmp_path):
+    client, _ = owner
+    first = create_account(client, "Banco/Principal")
+    second = create_account(client, "Banco-Principal")
+    assert configure(client, first, tmp_path).status_code == 200
+    assert configure(client, second, tmp_path).status_code == 200
+    exported = export(client, first, "2026-10")
+    assert exported.status_code == 200, exported.text
+    pdf = Path(exported.json()["history"][0]["path"])
+    assert pdf.name == "10-26-Banco-Principal.pdf"
+    original_bytes = pdf.read_bytes()
+    assert export(client, second, "2026-10").status_code == 409
+    assert pdf.read_bytes() == original_bytes
+    assert client.get(export_path(second)).json()["history"] == []
+    assert client.get(export_path(second)).json()["pending"] == ["2026-10"]
+
+
+@pytest.mark.parametrize("name,expected", [
+    (" Banco ", "Banco"),
+    ("../..\\Secreto..", "Secreto"),
+    ("/", "Cuenta"),
+    ("   ", "Cuenta"),
+    ('A/B\\C:D*E?F"G<H>I|J', "A-B-C-D-E-F-G-H-I-J"),
+    ("José & María", "José & María"),
+    ("a\x01b", "a-b"),
+])
+def test_visible_name_sanitizes_separators_and_preserves_case_and_accents(name, expected):
+    from application.use_cases.monthly_expense_exports import MonthlyExpenseExports
+    assert MonthlyExpenseExports._visible_name(name) == expected
+
+
+def test_visible_name_caps_utf8_bytes():
+    from application.use_cases.monthly_expense_exports import MonthlyExpenseExports
+    assert len(MonthlyExpenseExports._visible_name("á" * 100).encode("utf-8")) <= 120
 
 
 def test_long_labels_paginate_detail_without_truncating_values(owner, tmp_path):
@@ -723,16 +778,9 @@ def test_csv_collision_rolls_back_new_pdf_and_retry_succeeds(owner, tmp_path):
     cash = create_account(client, "Par sintético")
     assert add(client, cash, "Gasto", "Coche", 10, fecha="2026-10-10").status_code == 200
     assert configure(client, cash, tmp_path).status_code == 200
-    month_dir = tmp_path / "2026-10"
+    month_dir = tmp_path / "10-26"
     month_dir.mkdir()
-    foreign = month_dir / "extracto-placeholder.csv"
-    # Occupying the CSV name only collides once the real name is known; reserve
-    # every candidate by failing the first export through a pre-created foreign
-    # file for the version-1 name computed from the account id.
-    from hashlib import sha256
-    import re as _re
-    slug = _re.sub(r"[^a-z0-9-]", "-", cash.lower())[:48].strip("-")
-    foreign = month_dir / f"extracto-{slug}-{sha256(cash.encode()).hexdigest()[:16]}-2026-10.csv"
+    foreign = month_dir / "detalle-Par sintético.csv"
     foreign.write_bytes(b"foreign csv")
     assert export(client, cash, "2026-10").status_code == 409
     assert foreign.read_bytes() == b"foreign csv"
@@ -751,7 +799,7 @@ def test_month_directory_symlink_is_rejected(owner, tmp_path):
     assert configure(client, cash, tmp_path).status_code == 200
     outside = tmp_path / "outside"
     outside.mkdir()
-    (tmp_path / "2026-10").symlink_to(outside, target_is_directory=True)
+    (tmp_path / "10-26").symlink_to(outside, target_is_directory=True)
     assert export(client, cash, "2026-10").status_code in (400, 409)
     assert list(outside.iterdir()) == []
     assert client.get(export_path(cash)).json()["history"] == []

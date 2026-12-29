@@ -1,6 +1,5 @@
 import re
 from datetime import datetime
-from hashlib import sha256
 from pathlib import Path, PurePath
 from uuid import uuid4
 
@@ -32,6 +31,18 @@ class MonthlyExpenseExports:
     @staticmethod
     def _last_closed(reference: datetime) -> str:
         return month_key(reference.astimezone(), -1)
+
+    @staticmethod
+    def _visible_name(name: str) -> str:
+        sanitized = "".join(
+            "-" if char in '/\\:*?"<>|' or ord(char) < 32 or ord(char) == 127 else char
+            for char in (name or "")
+        )
+        sanitized = re.sub(r"\s+", " ", sanitized)
+        sanitized = re.sub(r"-+", "-", sanitized).strip(" .-")
+        while len(sanitized.encode("utf-8")) > 120:
+            sanitized = sanitized[:-1].rstrip(" .-")
+        return sanitized or "Cuenta"
 
     def status(self, account_id: str, reference: datetime) -> dict:
         with self.store.transaction(write=False):
@@ -83,13 +94,13 @@ class MonthlyExpenseExports:
                 if self.store.latest(account_id, month) is not None and not regenerate:
                     return self.status(account_id, reference)
                 self.resolve_folder(folder)
-                slug = re.sub(r"[^a-z0-9-]", "-", account_id.lower())[:48].strip("-") or "cuenta"
-                identity = sha256(account_id.encode()).hexdigest()[:16]
+                visible = self._visible_name(account.name)
                 version = self.store.next_version(account_id, month)
                 suffix = "" if version == 1 else f"-v{version}"
-                month_dir = PurePath(folder) / month
-                path = str(month_dir / f"resumen-{slug}-{identity}-{month}{suffix}.pdf")
-                csv_path = str(month_dir / f"extracto-{slug}-{identity}-{month}{suffix}.csv")
+                short_month = f"{month[5:7]}-{month[2:4]}"
+                month_dir = PurePath(folder) / short_month
+                path = str(month_dir / f"{short_month}-{visible}{suffix}.pdf")
+                csv_path = str(month_dir / f"detalle-{visible}{suffix}.csv")
                 movements = self.repository.load(account_id)
                 currencies = CURRENCIES if account.currency == MIXED else (account.currency,)
                 sections = [
@@ -109,7 +120,7 @@ class MonthlyExpenseExports:
             created_pdf = created_csv = False
             try:
                 created_pdf = self.publish_pdf(item.path, item.pdf)
-                created_csv = self.publish_file(item.csv_path, item.csv, prefix=".extracto-")
+                created_csv = self.publish_file(item.csv_path, item.csv, prefix=".detalle-")
             except ExpenseExportError as exc:
                 if created_csv:
                     Path(item.csv_path).unlink(missing_ok=True)
