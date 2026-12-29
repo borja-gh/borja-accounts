@@ -1,5 +1,10 @@
 export const permissions = [
-  'movements:read', 'movements:create', 'movements:update', 'balances:read', 'expenses:read',
+  'movements:read', 'movements:create', 'movements:update', 'movements:delete',
+  'balances:read', 'expenses:read',
+  'budgets:read', 'budgets:write', 'budgets:delete',
+  'transfers:read', 'transfers:write', 'transfers:delete',
+  'holdings:read', 'holdings:write',
+  'kpis:read', 'consolidated:read', 'monthly:read',
 ] as const;
 
 export type Permission = typeof permissions[number];

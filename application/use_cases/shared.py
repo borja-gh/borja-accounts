@@ -11,14 +11,14 @@ from domain.exceptions import InvalidAmountError, InvalidDateError
 _ALLOW_ZERO_TYPES = {"Apuestas_r"}
 
 
-def parse_total(data: dict) -> float:
+def parse_total(data: dict, *, allow_zero: bool = False) -> float:
     try:
         total = float(data["total"])
     except (KeyError, TypeError, ValueError):
         raise InvalidAmountError("Importe inválido")
     if math.isnan(total) or math.isinf(total) or total < 0:
         raise InvalidAmountError("El importe debe ser mayor que cero")
-    if total == 0 and data.get("tipo") not in _ALLOW_ZERO_TYPES:
+    if total == 0 and not allow_zero and data.get("tipo") not in _ALLOW_ZERO_TYPES:
         raise InvalidAmountError("El importe debe ser mayor que cero")
     return total
 
@@ -35,24 +35,21 @@ def clean_text(raw) -> str:
 
 
 def optional_positive_number(raw, message: str, decimals: int) -> float | None:
-    if raw is None or raw == "":
-        return None
-    try:
-        value = float(raw)
-    except (TypeError, ValueError):
+    value = optional_non_negative_number(raw, message, decimals)
+    if value == 0:
         raise InvalidAmountError(message)
-    if not math.isfinite(value) or value <= 0:
-        raise InvalidAmountError(message)
-    return round(value, decimals)
+    return value
 
 
-def optional_non_negative_number(raw, message: str) -> float | None:
+def optional_non_negative_number(raw, message: str, decimals: int = 2) -> float | None:
     if raw is None or raw == "":
         return None
+    if isinstance(raw, bool):
+        raise InvalidAmountError(message)
     try:
         value = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise InvalidAmountError(message)
     if not math.isfinite(value) or value < 0:
         raise InvalidAmountError(message)
-    return round(value, 2)
+    return round(value, decimals)

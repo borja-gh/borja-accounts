@@ -6,8 +6,8 @@ Las dos patas nacen con el mismo `transfer_link_id`
 entrante si lleva ese id: «Desde el trabajo» cuenta como ingreso.
 Una Transferencia (tipo) es siempre una salida.
 
-El CSV de import no trae el id: se reconstruye al abrir/guardar SQLite
-(ver infrastructure/persistence/sqlite/transfer_links.py).
+En cuentas fijas, los CSV antiguos sin enlace se emparejan por concepto
+y fecha. El formato ampliado conserva el UUID de ambas patas.
 """
 from dataclasses import dataclass
 

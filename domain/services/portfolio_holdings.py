@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from domain.entities import Movement, PortfolioHolding
+from domain.services.currencies import in_currency
+from domain.services.holding_amounts import sale_proceeds
 from domain.services.ledger import LedgerService
 from domain.services.positions import OpenPosition, compute_open_positions
 
@@ -35,6 +37,8 @@ class HoldingView:
     pnl_usd: float | None
     pnl_pct: float | None
     note: str | None
+    buy_commission: float
+    sale_commission: float
 
 
 @dataclass
@@ -65,6 +69,7 @@ def holdings_as_synthetic_movements(holdings: list[PortfolioHolding]) -> list[Mo
             type="Inversión",
             concept=h.portfolio,
             amount=h.capital_usd,
+            currency=h.currency,
         )
         for h in holdings
         if h.close_price_usd is None
@@ -92,17 +97,22 @@ def compute_open_portfolios(holdings: list[PortfolioHolding]) -> list[OpenPortfo
             # RefreshHoldingPricesUseCase) -- no realizado hasta cerrar.
             # El precio de mercado se redondea a céntimos: yfinance trae
             # floats IEEE que reventaban el input de la tabla.
-            close_price = _r2(h.close_price_usd) if h.close_price_usd is not None else None
             current_price = _r2(h.current_price_usd) if h.current_price_usd is not None else None
-            price = close_price if close_price is not None else current_price
-            if price is not None:
-                pnl = _r2(h.shares * price - h.capital_usd)
+            value = None
+            if h.close_price_usd is not None:
+                value = sale_proceeds(h.shares, h.close_price_usd, h.sale_commission)
+            elif current_price is not None:
+                value = h.shares * current_price
+            if value is not None:
+                pnl = _r2(value - h.capital_usd)
                 pnl_pct = _r2(pnl / capital * 100) if capital > 0 else None
             holding_views.append(HoldingView(
                 id=h.id, ticker=h.ticker, company=h.company, shares=h.shares,
-                avg_price_usd=round(h.price_usd, 4), capital_usd=capital,
-                close_price_usd=close_price, current_price_usd=current_price,
+                avg_price_usd=h.price_usd, capital_usd=capital,
+                close_price_usd=_r2(h.close_price_usd) if h.close_price_usd is not None else None,
+                current_price_usd=current_price,
                 pnl_usd=pnl, pnl_pct=pnl_pct, note=h.note,
+                buy_commission=h.buy_commission, sale_commission=h.sale_commission,
             ))
 
         portfolio_capital = _r2(sum(h.capital_usd for h in open_rows))
@@ -183,30 +193,21 @@ def build_investment_ledger(account_id: str, movements: list[Movement], holdings
     abrir (ver ledger.py), así que el balance de las filas reales no
     cambia por esta fusión.
 
-    Si el lote ya tiene una Inversión persistida (alta desde la UI, o
-    venta), no se duplica con una fila sintética de esa cartera."""
-    portfolios = compute_open_portfolios(holdings)
-    skip = _portfolios_already_on_ledger(holdings, movements)
-    synthetic = [
-        Movement(
-            account_id=account_id, occurred_at=pd.Timestamp(p.opened_at),
-            type="Inversión", concept=p.portfolio, amount=p.capital_usd,
+    En cada divisa la fila sintética incluye solo los lotes abiertos sin
+    una Inversión persistida."""
+    synthetic = []
+    for currency in dict.fromkeys(h.currency for h in holdings):
+        persisted = {m.concept for m in movements if m.type == "Inversión" and m.currency == currency}
+        lots = [
+            h for h in in_currency(holdings, currency)
+            if h.close_price_usd is not None or holding_sale_concept(h) not in persisted
+        ]
+        synthetic.extend(
+            Movement(
+                account_id=account_id, occurred_at=pd.Timestamp(p.opened_at),
+                type="Inversión", concept=p.portfolio, amount=p.capital_usd, currency=currency,
+            )
+            for p in compute_open_portfolios(lots)
         )
-        for p in portfolios
-        if p.portfolio not in skip
-    ]
     combined = sorted([copy.copy(m) for m in movements] + synthetic, key=lambda m: m.occurred_at)
     return ledger.recalculate_balances(combined)
-
-
-def _portfolios_already_on_ledger(holdings: list[PortfolioHolding], movements: list[Movement]) -> set[str]:
-    persisted = {m.concept for m in movements if m.type == "Inversión"}
-    by_portfolio: dict[str, list[PortfolioHolding]] = {}
-    for h in holdings:
-        if h.close_price_usd is None:
-            by_portfolio.setdefault(h.portfolio, []).append(h)
-    skip: set[str] = set()
-    for portfolio, lots in by_portfolio.items():
-        if lots and all(holding_sale_concept(h) in persisted for h in lots):
-            skip.add(portfolio)
-    return skip

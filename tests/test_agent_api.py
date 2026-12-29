@@ -25,6 +25,7 @@ from app.agent_api import create_agent_api
 from application.use_cases.add_movement import AddMovementUseCase
 from application.use_cases.create_portfolio_holding import CreatePortfolioHoldingUseCase
 from application.use_cases.transfer_between_accounts import TransferBetweenAccountsUseCase
+from application.use_cases.update_portfolio_holding import UpdatePortfolioHoldingUseCase
 from domain.entities import Account, Movement
 from domain.services.ledger import LedgerService
 from domain.value_objects import AccountKind
@@ -224,7 +225,8 @@ def test_investment_balance_kind_rules_and_no_synthetic_writes(api):
     repository.create_account(Account("investment", "Synthetic investment", AccountKind.INVESTMENT),
                               Movement("investment", datetime(2025, 1, 1), "Saldo Inicial", "Opening", 1000, 1000))
     holding = CreatePortfolioHoldingUseCase(repository, LedgerService()).execute("investment", {
-        "portfolio": "Synthetic portfolio", "ticker": "SYN", "shares": 4, "price": 100, "fecha": "2025-01-02",
+        "portfolio": "Synthetic portfolio", "ticker": "SYN", "shares": 4, "price": 100,
+        "buyCommission": 1.50, "fecha": "2025-01-02",
     })
     token = AgentTokenRepository(repository).issue(
         "Investment", {"investment": sorted(PERMISSIONS)}, datetime.now(timezone.utc) + timedelta(days=1),
@@ -237,6 +239,7 @@ def test_investment_balance_kind_rules_and_no_synthetic_writes(api):
     assert len(rows) == before
     assert not any(row["concept"] == "Synthetic portfolio" for row in rows)
     persisted = next(row for row in rows if row["type"] == "Inversión")
+    assert persisted["amount"] == 401.50
     assert client.patch(base + "/movements/" + persisted["id"], json={"amount": 2}).status_code == 409
     for kind in ["Devolución", "Nómina"]:
         response = client.post(base + "/movements", headers={"Idempotency-Key": str(uuid4())}, json={
@@ -245,6 +248,15 @@ def test_investment_balance_kind_rules_and_no_synthetic_writes(api):
         assert response.status_code == 400
     assert len(repository.load("investment")) == before
     assert repository.list_portfolio_holdings("investment")[0].id == holding["id"]
+    UpdatePortfolioHoldingUseCase(repository, LedgerService()).execute("investment", holding["id"], {
+        "closePrice": 121.005, "saleCommission": 2.25, "fecha": "2025-01-04",
+    })
+    assert client.get(base + "/balance").json()["balance"] == 1080.27
+    sale = next(row for row in client.get(base + "/movements").json()["items"] if row["type"] == "Inversión_r")
+    assert (sale["amount"], sale["editable"]) == (481.77, False)
+    assert "saleCommission" not in sale
+    assert client.patch(base + "/movements/" + sale["id"], json={"amount": 2}).status_code == 409
+    assert client.get(base + "/holdings/closed").status_code == 200
 
 
 def test_finite_input_cannot_overflow_ledger(api):
@@ -254,16 +266,19 @@ def test_finite_input_cannot_overflow_ledger(api):
     assert len(repository.load("cash")) == 1
 
 
-def test_refund_rules_and_rollback(api):
+def test_refunds_need_no_source_and_keep_their_own_concept(api):
     client, repository, _ = api
-    assert create(client, type="Devolución").status_code == 400
-    movement = create(client).json()
+    refund = create(client, type="Devolución", concept="Coche", subconcept="Seguro", amount=15)
+    assert refund.status_code == 201
+    movement = create(client, "source").json()
     assert create(client, "refund", type="Devolución").status_code == 201
     path = "/api/v1/accounts/cash/movements/" + movement["id"]
     current = client.get(path)
-    assert client.patch(path, headers={"If-Match": current.headers["etag"]}, json={"concept": "No source"}).status_code == 400
-    assert client.get(path).json() == current.json()
-    assert len(repository.load("cash")) == 2
+    assert client.patch(path, headers={"If-Match": current.headers["etag"]}, json={"type": "Devolución"}).status_code == 200
+    expenses = client.get("/api/v1/accounts/cash/expenses").json()
+    assert expenses["total"] == -35
+    assert {"concept": "Coche", "net_expense": -15} in expenses["concepts"]
+    assert len(repository.load("cash")) == 3
 
 
 @pytest.mark.parametrize("data", [
@@ -290,7 +305,7 @@ def test_initial_linked_and_synthetic_protection(api):
             assert row["concept"] is None and row["subconcept"] is None
             assert "Hidden" not in json.dumps(row)
     assert client.patch("/api/v1/accounts/cash/movements/" + str(uuid4()), json={"amount": 2}).status_code == 404
-    assert client.delete("/api/v1/accounts/cash/movements/" + str(uuid4())).status_code == 405
+    assert client.delete("/api/v1/accounts/cash/movements/" + str(uuid4())).status_code == 404
 
 
 def test_revocation_expiry_and_slug_recreation(api):
@@ -525,7 +540,7 @@ assert all('/agent-tokens' not in path and '/assistant' not in path for path in 
 catalog = schema['paths']['/accounts/{account_id}/concepts']['get']
 assert catalog['operationId'] == 'listMovementConcepts'
 assert catalog['security'] == [{'AgentBearer': []}]
-assert len({operation['operationId'] for path in schema['paths'].values() for operation in path.values()}) == 8
+assert len({operation['operationId'] for path in schema['paths'].values() for operation in path.values()}) == 32
 """
     result = subprocess.run([sys.executable, "-c", code], env={**os.environ, "BORJA_ACCOUNTS_DB": str(tmp_path / "server.db")},
                             capture_output=True, text=True)

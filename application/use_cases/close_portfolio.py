@@ -1,15 +1,14 @@
 from .atomic import atomic_write
 
-import math
+from dataclasses import replace
 
-import pandas as pd
-
-from domain.entities import Movement
 from domain.exceptions import InvalidAmountError, PortfolioHoldingNotFoundError
+from domain.services.currencies import in_currency, resolve_currency
+from domain.services.holding_amounts import EXECUTION_DECIMALS, allocate_sale_commission, execution_gross
 from domain.services.ledger import LedgerService
-from domain.services.portfolio_holdings import holding_sale_concept
 
-from .shared import parse_fecha
+from .holding_sale import parse_sale_date, record_holding_sale
+from .shared import optional_non_negative_number
 
 
 class ClosePortfolioUseCase:
@@ -20,8 +19,9 @@ class ClosePortfolioUseCase:
     @atomic_write
     def execute(self, account_id: str, data: dict) -> dict:
         portfolio = data.get("portfolio")
+        currency = resolve_currency(self.repository.get_account(account_id).currency, data.get("currency"))
         open_holdings = [
-            holding for holding in self.repository.list_portfolio_holdings(account_id)
+            holding for holding in in_currency(self.repository.list_portfolio_holdings(account_id), currency)
             if holding.portfolio == portfolio and holding.close_price_usd is None
         ]
         if not open_holdings:
@@ -34,19 +34,22 @@ class ClosePortfolioUseCase:
         for item in raw_prices:
             try:
                 holding_id = int(item["holdingId"])
-                close_price = float(item["closePrice"])
-            except (KeyError, TypeError, ValueError):
+                raw_price = item["closePrice"]
+            except (KeyError, TypeError, ValueError, OverflowError):
                 raise InvalidAmountError("Precio de cierre inválido")
-            if not math.isfinite(close_price) or close_price < 0:
-                raise InvalidAmountError("Precio de cierre inválido")
-            prices[holding_id] = round(close_price, 2)
+            prices[holding_id] = (
+                _parse_close_price(raw_price),
+                optional_non_negative_number(
+                    item.get("saleCommission"), "Comisión de venta inválida", EXECUTION_DECIMALS,
+                ) or 0,
+            )
 
         holding_ids = {holding.id for holding in open_holdings}
         if len(prices) != len(raw_prices) or set(prices) != holding_ids:
             raise InvalidAmountError("Debe incluirse exactamente una cotización para cada posición abierta")
         if not data.get("fecha"):
             raise InvalidAmountError("Introduce la fecha de cierre")
-        close_at = parse_fecha(data)
+        close_at = parse_sale_date(data)
 
         self._close_holdings(account_id, open_holdings, prices, close_at)
         return {"ok": True, "portfolio": portfolio, "closed": len(open_holdings)}
@@ -62,8 +65,9 @@ class ClosePortfolioUseCase:
 
         portfolio = portfolio.strip()
         ticker = ticker.strip()
+        currency = resolve_currency(self.repository.get_account(account_id).currency, data.get("currency"))
         open_holdings = [
-            holding for holding in self.repository.list_portfolio_holdings(account_id)
+            holding for holding in in_currency(self.repository.list_portfolio_holdings(account_id), currency)
             if holding.portfolio == portfolio and holding.ticker == ticker
             and holding.close_price_usd is None
         ]
@@ -72,17 +76,18 @@ class ClosePortfolioUseCase:
                 f"No hay posiciones abiertas de '{ticker}' en la cartera '{portfolio}'"
             )
 
-        try:
-            close_price = float(data["closePrice"])
-        except (KeyError, TypeError, ValueError):
-            raise InvalidAmountError("Precio de cierre inválido")
-        if not math.isfinite(close_price) or close_price < 0:
-            raise InvalidAmountError("Precio de cierre inválido")
+        close_price = _parse_close_price(data.get("closePrice"))
         if not data.get("fecha"):
             raise InvalidAmountError("Introduce la fecha de cierre")
 
-        close_at = parse_fecha(data)
-        prices = {holding.id: round(close_price, 2) for holding in open_holdings}
+        close_at = parse_sale_date(data)
+        commission = optional_non_negative_number(
+            data.get("saleCommission"), "Comisión de venta inválida", EXECUTION_DECIMALS,
+        ) or 0
+        allocations = allocate_sale_commission(
+            {holding.id: execution_gross(holding.shares, close_price) for holding in open_holdings}, commission,
+        )
+        prices = {holding.id: (close_price, allocations[holding.id]) for holding in open_holdings}
         self._close_holdings(account_id, open_holdings, prices, close_at)
         return {
             "ok": True,
@@ -92,39 +97,21 @@ class ClosePortfolioUseCase:
             "shares": round(sum(holding.shares for holding in open_holdings), 8),
         }
 
-    def _close_holdings(self, account_id: str, open_holdings, prices: dict[int, float], close_at) -> None:
+    def _close_holdings(self, account_id: str, open_holdings, prices: dict[int, tuple[float, float]], close_at) -> None:
         movements = list(self.repository.load(account_id))
+        closed = []
         for holding in open_holdings:
-            concept = holding_sale_concept(holding)
-            invested = next(
-                (m for m in movements if m.type == "Inversión" and m.concept == concept),
-                None,
-            )
-            returned = next(
-                (m for m in movements if m.type == "Inversión_r" and m.concept == concept),
-                None,
-            )
-            if invested is None:
-                movements.append(Movement(
-                    account_id=account_id,
-                    occurred_at=pd.Timestamp(holding.contributed_at),
-                    type="Inversión",
-                    concept=concept,
-                    amount=holding.capital_usd,
-                ))
-            proceeds = round(holding.shares * prices[holding.id], 2)
-            if returned is None:
-                movements.append(Movement(
-                    account_id=account_id,
-                    occurred_at=close_at,
-                    type="Inversión_r",
-                    concept=concept,
-                    amount=proceeds,
-                ))
-            else:
-                returned.amount = proceeds
-                returned.occurred_at = close_at
+            price, commission = prices[holding.id]
+            updated = replace(holding, close_price_usd=price, sale_commission=commission)
+            record_holding_sale(movements, updated, close_at, recalculate_proceeds=True)
+            closed.append(updated)
 
         movements.sort(key=lambda movement: movement.occurred_at)
-        movements = self.ledger.recalculate_balances(movements)
-        self.repository.save_portfolio_closure(account_id, prices, movements)
+        self.repository.save_holdings_and_movements(account_id, closed, self.ledger.recalculate_balances(movements))
+
+
+def _parse_close_price(raw) -> float:
+    price = optional_non_negative_number(raw, "Precio de cierre inválido", EXECUTION_DECIMALS)
+    if price is None:
+        raise InvalidAmountError("Precio de cierre inválido")
+    return price

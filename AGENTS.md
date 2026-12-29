@@ -30,9 +30,9 @@ Regla de dependencias: `domain` no importa `application` ni `infrastructure`; `a
 
 ## Invariantes de negocio relevantes
 
-- Una cuenta tiene `kind` `CASH` o `INVESTMENT`, una única divisa interna (`EUR` o `USD`) y se crea desde la UI.
+- Una cuenta `CASH` o `INVESTMENT` es fija (`EUR`/`USD`) o mixta (`MIXED`). Cada movimiento, presupuesto y lote tiene moneda nativa `EUR` o `USD`.
 - Los gastos no llevan marca de recurrencia. La media del ranking divide entre los meses de calendario de la ventana, incluyendo meses sin movimientos (rango fijo: meses del rango; `all`: desde el primer movimiento de la cuenta hasta el mes de referencia). La columna `recurrente` de bases existentes queda inerte.
-- `movements.balance` se recalcula completo en cada escritura. El orden estable por fecha usa `mergesort`; no perder microsegundos de `occurred_at` sin validar el efecto.
+- `movements.balance` se recalcula por moneda. El orden es estable por fecha y conserva los microsegundos de `occurred_at`. Los agregados de una cuenta filtran por moneda y el consolidado aplica FX después del cálculo nativo.
 - Una transferencia son dos movimientos enlazados por `transfer_link_id`; un `Ingreso` sin ese enlace es ingreso real. Al borrar una pata, se elimina la otra.
 - En cuentas INVESTMENT, `Saldo` se deriva de `build_investment_ledger`. `En carteras` es un desglose a coste, no una cifra que se sume al saldo. `Caja = Saldo - En carteras`.
 - Las holdings abiertas añaden movimientos `Inversión` sintéticos al ledger; no persistir esas filas como si fueran movimientos originales.

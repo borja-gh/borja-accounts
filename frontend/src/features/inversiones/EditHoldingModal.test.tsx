@@ -6,7 +6,7 @@ import { EditHoldingModal } from './EditHoldingModal';
 
 const holding: PortfolioHoldingDetail = {
   id: 7, ticker: 'AAPL', company: 'Apple Inc.', shares: 4, avgPrice: 100, capital: 400,
-  closePrice: null, currentPrice: null, pnl: null, pnlPct: null, note: null,
+  closePrice: null, currentPrice: null, pnl: null, pnlPct: null, note: null, buyCommission: 0, saleCommission: 0,
 };
 
 function renderModal(override: Partial<PortfolioHoldingDetail> = {}, onSaved = vi.fn()) {
@@ -49,6 +49,21 @@ describe('EditHoldingModal', () => {
     expect(screen.getByDisplayValue('100')).toBeDisabled();
     expect(screen.getByDisplayValue('400')).toBeDisabled();
     expect(screen.queryByText('Fecha y hora de compra (vacía: sin cambios)')).toBeNull();
+  });
+
+  it('corrige la comisión de compra de un lote vendido', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const onSaved = vi.fn();
+    renderModal({ closePrice: 120, buyCommission: 1.25 }, onSaved);
+
+    const commission = screen.getByLabelText('Comisión de compra (USD)');
+    expect(commission).toHaveValue('1.25');
+    fireEvent.change(commission, { target: { value: '2,5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ buyCommission: 2.5 });
   });
 
   it('no envía una cantidad inválida', () => {

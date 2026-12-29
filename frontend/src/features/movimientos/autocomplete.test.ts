@@ -32,6 +32,12 @@ describe('candidatesForSubconcept', () => {
       .toEqual(['Artista A', 'Artista B']);
   });
 
+  it('sugiere conceptos y subconceptos de devoluciones sin gasto original', () => {
+    const refunds = [...rows, { ...rows[0], _idx: 6, Tipo: 'Devolución', Concepto: 'Coche', Subconcepto: 'Seguro' }];
+    expect(candidatesForTipo(refunds, 'Devolución', null).map(({ concepto }) => concepto)).toContain('Coche');
+    expect(candidatesForSubconcept(refunds, 'Coche', null, 'Devolución').map(({ concepto }) => concepto)).toEqual(['Seguro']);
+  });
+
   it('empareja apuestas y cobros por concepto y subconcepto', () => {
     const bets: Movement[] = [
       { Fecha: '2026-01-01', Tipo: 'Apuestas', Concepto: 'B365', Subconcepto: '1', Total: 50, Saldo: 50, _idx: 0 },
@@ -50,5 +56,31 @@ describe('candidatesForSubconcept', () => {
     expect(subconceptCandidatesForSearch(rows, 'Ingreso', 'Concierto').map(({ concepto }) => concepto))
       .toEqual(['No gasto']);
     expect(subconceptCandidatesForSearch(rows, '', 'Otro concepto')).toEqual([]);
+  });
+});
+
+describe('sugerencias con clasificación funcional', () => {
+  const transferRows: Movement[] = [
+    { Fecha: '2026-01-01', Tipo: 'Transferencia', Concepto: 'A externa', Subconcepto: 'Detalle', Total: 40, Saldo: 60, _idx: 0 },
+    { Fecha: '2026-01-02', Tipo: 'Transferencia', Concepto: 'A destino', Subconcepto: null, Total: 30, Saldo: 30, _idx: 1, transferLinked: true },
+    { Fecha: '2026-01-03', Tipo: 'Ingreso', Concepto: 'Desde origen', Subconcepto: null, Total: 30, Saldo: 60, _idx: 2, transferLinked: true },
+  ];
+
+  it('al crear una Devolución en CASH se sugiere el concepto de la salida sin enlace', () => {
+    expect(candidatesForTipo(transferRows, 'Devolución', null, 'CASH').map(({ concepto }) => concepto)).toEqual(['A externa']);
+    expect(candidatesForSubconcept(transferRows, 'A externa', null, 'Devolución', 'CASH').map(({ concepto }) => concepto)).toEqual(['Detalle']);
+  });
+
+  it('no sugiere la salida sin enlace como Devolución en INVESTMENT', () => {
+    expect(candidatesForTipo(transferRows, 'Devolución', null, 'INVESTMENT')).toEqual([]);
+  });
+
+  it('filtra Gasto por clasificación funcional en CASH', () => {
+    expect(candidatesForTipo(transferRows, 'Gasto', null, 'CASH').map(({ concepto }) => concepto)).toEqual(['A externa']);
+  });
+
+  it('filtra la búsqueda de subconceptos por patas enlazadas', () => {
+    expect(subconceptCandidatesForSearch(transferRows, 'Transferencia_saliente', 'A destino')).toEqual([]);
+    expect(subconceptCandidatesForSearch(transferRows, 'Transferencia_entrante', 'Desde origen')).toEqual([]);
   });
 });

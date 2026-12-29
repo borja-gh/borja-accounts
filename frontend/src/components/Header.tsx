@@ -1,12 +1,20 @@
 import { useEffect, useState } from 'react';
 import { fetchFxRate } from '../api/client';
 import { money } from '../lib/format';
-import type { AccountSummary } from '../api/types';
+import type { AccountSummary, Currency } from '../api/types';
 
-function totalsByCurrency(accounts: AccountSummary[]): [string, number][] {
-  const totals = new Map<string, number>();
+function balances(account: AccountSummary): [Currency, number][] {
+  return account.currency === 'MIXED'
+    ? [['EUR', account.balances.EUR], ['USD', account.balances.USD]]
+    : [[account.currency, account.saldo]];
+}
+
+function totalsByCurrency(accounts: AccountSummary[]): [Currency, number][] {
+  const totals = new Map<Currency, number>();
   for (const a of accounts) {
-    totals.set(a.currency, (totals.get(a.currency) ?? 0) + a.saldo);
+    for (const [currency, saldo] of balances(a)) {
+      totals.set(currency, (totals.get(currency) ?? 0) + saldo);
+    }
   }
   return [...totals.entries()];
 }
@@ -18,31 +26,27 @@ export function Header({ accounts, onOpenTransfer, onOpenSettings }: {
 }) {
   const totals = accounts ? totalsByCurrency(accounts) : [];
   const hasMultipleCurrencies = totals.length > 1;
-  const [estimateCurrency, setEstimateCurrency] = useState<AccountSummary['currency']>('EUR');
-  const [exchangeRate, setExchangeRate] = useState<number | null>(null);
+  const [estimateCurrency, setEstimateCurrency] = useState<Currency>('EUR');
+  const [quote, setQuote] = useState<{ currency: Currency; rate: number } | null>(null);
   const [expanded, setExpanded] = useState(true);
 
   useEffect(() => {
-    if (!hasMultipleCurrencies) {
-      setExchangeRate(null);
-      return;
-    }
-    setExchangeRate(null);
+    if (!hasMultipleCurrencies) return;
     let active = true;
     const source = estimateCurrency === 'EUR' ? 'USD' : 'EUR';
     fetchFxRate(source, estimateCurrency)
       .then((result) => {
-        if (active) setExchangeRate(result.ok && typeof result.rate === 'number' ? result.rate : null);
+        if (active) setQuote(result.ok && typeof result.rate === 'number' ? { currency: estimateCurrency, rate: result.rate } : null);
       })
       .catch(() => {
-        if (active) setExchangeRate(null);
+        if (active) setQuote(null);
       });
     return () => { active = false; };
   }, [estimateCurrency, hasMultipleCurrencies]);
 
-  const estimatedTotal = hasMultipleCurrencies && exchangeRate !== null && accounts
-    ? accounts.reduce(
-        (total, account) => total + account.saldo * (account.currency === estimateCurrency ? 1 : exchangeRate),
+  const estimatedTotal = hasMultipleCurrencies && quote?.currency === estimateCurrency
+    ? totals.reduce(
+        (total, [currency, saldo]) => total + saldo * (currency === estimateCurrency ? 1 : quote.rate),
         0,
       )
     : null;
@@ -69,7 +73,7 @@ export function Header({ accounts, onOpenTransfer, onOpenSettings }: {
       >
         <span aria-hidden="true">{expanded ? '−' : '+'}</span> Todas las cuentas
       </button>
-      {accounts && accounts.length >= 2 && (
+      {accounts && (accounts.length >= 2 || accounts.some((a) => a.currency === 'MIXED')) && (
         <button className="btn-transfer" onClick={onOpenTransfer}>
           ⇄ Transferencia
         </button>
@@ -120,7 +124,7 @@ export function Header({ accounts, onOpenTransfer, onOpenSettings }: {
                 <span className="patrimonio-accounts">
                   {accounts.map((a) => (
                     <span key={a.id} className="patrimonio-account">
-                      {a.name} {money(a.saldo, a.currency)}
+                      {a.name} {balances(a).map(([currency, saldo]) => money(saldo, currency)).join(' · ')}
                     </span>
                   ))}
                 </span>

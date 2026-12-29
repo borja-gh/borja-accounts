@@ -4,7 +4,10 @@ import App from './App';
 import { fetchAccounts } from './api/client';
 import type { AccountSummary } from './api/types';
 
-vi.mock('./api/client', () => ({ fetchAccounts: vi.fn() }));
+vi.mock('./api/client', () => ({
+  fetchAccounts: vi.fn(),
+  fetchCurrencyOptions: vi.fn(() => Promise.resolve(null)),
+}));
 vi.mock('./features/kpis/useAccountKpis', () => ({
   useAccountKpis: () => ({ kpi: null, reload: vi.fn() }),
 }));
@@ -71,15 +74,15 @@ describe('App', () => {
     fireEvent.click(gear);
 
     expect(screen.getByRole('dialog', { name: 'Ajustes' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Cuenta', level: 3 })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'KPIs generales', level: 3 })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Agentes', level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Cuenta' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'KPIs generales' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Agentes' })).toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'Resumen general' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cuenta' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Cuenta' }));
     expect(await screen.findByRole('checkbox', { name: 'Resumen general' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Agentes' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Agentes' }));
     await screen.findByText('No hay tokens emitidos.');
     expect(screen.queryByRole('checkbox', { name: 'Resumen general' })).not.toBeInTheDocument();
 

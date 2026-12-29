@@ -1,3 +1,4 @@
+import type { Currency } from '../../api/types';
 import { useEffect, useState, type SyntheticEvent } from 'react';
 import { closePortfolio, closePortfolioPosition, fetchClosedPortfolioHoldings, updatePortfolioHolding } from '../../api/client';
 import type { AccountId, ClosedInvestPosition, ClosedPortfolioHolding, OpenInvestPosition, PortfolioHoldingDetail, PortfolioReport } from '../../api/types';
@@ -7,6 +8,7 @@ import { useToast } from '../../components/ToastContext';
 import { fd, money, priceInputValue, localISODateTime } from '../../lib/format';
 import { parseDecimal } from '../../lib/math';
 import { EditHoldingModal } from './EditHoldingModal';
+import { HoldingSaleModal } from './HoldingSaleModal';
 import { RenamePortfolioModal } from './RenamePortfolioModal';
 
 function pnlClass(v: number | null): string {
@@ -40,9 +42,11 @@ function HoldingRow({
   closePositionMessage,
   closeDate,
   positionClosePrice,
+  positionSaleCommission,
   onClosePosition,
   onCloseDateChange,
   onClosePriceChange,
+  onSaleCommissionChange,
   onCancelClosePosition,
   onConfirmClosePosition,
 }: {
@@ -57,13 +61,16 @@ function HoldingRow({
   closePositionMessage: string;
   closeDate: string;
   positionClosePrice: string;
+  positionSaleCommission: string;
   onCloseDateChange: (date: string) => void;
   onClosePriceChange: (price: string) => void;
+  onSaleCommissionChange: (commission: string) => void;
   onCancelClosePosition: () => void;
   onConfirmClosePosition: () => void;
 }) {
   const [currentPrice, setCurrentPrice] = useState(priceInputValue(holding.currentPrice));
   const [note, setNote] = useState(holding.note ?? '');
+  const [selling, setSelling] = useState(false);
   const showToast = useToast();
   const isClosed = holding.closePrice !== null;
 
@@ -137,7 +144,7 @@ function HoldingRow({
           {isClosed ? (
             <span className="pnl-stack">
               <span className="badge b-transferencia">Cerrado</span>
-              <span>{holding.closePrice == null ? '—' : money(holding.closePrice, currency)}</span>
+              <span>{holding.closePrice == null ? '—' : money(holding.closePrice, currency, 4)}</span>
             </span>
           ) : (
             <div className="pnl-stack">
@@ -151,6 +158,9 @@ function HoldingRow({
                   Cerrar
                 </button>
               )}
+              <button className="btn btn-ghost btn-compact" onClick={() => setSelling(true)}>
+                Vender lote
+              </button>
             </div>
           )}
           <button className="btn btn-ghost btn-compact holding-edit-trigger" onClick={() => onEdit(holding)}>
@@ -184,13 +194,22 @@ function HoldingRow({
               </div>
               <div className="portfolio-close-prices">
                 <label>
-                  <span>{`Precio de venta (${currency})`}</span>
+                  <span>{`Precio de venta bruto (${currency})`}</span>
                   <input
                     type="text"
                     inputMode="decimal"
                     value={positionClosePrice}
                     onChange={(e) => onClosePriceChange(e.target.value)}
                     aria-label={`Precio de venta ${holding.ticker}`}
+                  />
+                </label>
+                <label>
+                  <span>{`Comisión total de venta (${currency})`}</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={positionSaleCommission}
+                    onChange={(e) => onSaleCommissionChange(e.target.value)}
                   />
                 </label>
               </div>
@@ -202,14 +221,22 @@ function HoldingRow({
           </td>
         </tr>
       )}
+      {selling && (
+        <tr>
+          <td colSpan={9}>
+            <HoldingSaleModal account={account} currency={currency} holding={holding} onClose={() => setSelling(false)} onSaved={onSaved} />
+          </td>
+        </tr>
+      )}
     </>
   );
 }
 
-function OpenPortfolioRow({ account, p, currency, onSaved, onRename }: {
+function OpenPortfolioRow({ account, p, currency, reportCurrency, onSaved, onRename }: {
   account: AccountId;
   p: OpenInvestPosition;
   currency: string;
+  reportCurrency?: Currency;
   onSaved: () => void;
   onRename: (portfolio: string) => void;
 }) {
@@ -218,8 +245,10 @@ function OpenPortfolioRow({ account, p, currency, onSaved, onRename }: {
   const [closing, setClosing] = useState(false);
   const [closeDate, setCloseDate] = useState(localISODateTime());
   const [closePrices, setClosePrices] = useState<Record<number, string>>({});
+  const [saleCommissions, setSaleCommissions] = useState<Record<number, string>>({});
   const [closingTicker, setClosingTicker] = useState<string | null>(null);
   const [positionClosePrice, setPositionClosePrice] = useState('');
+  const [positionSaleCommission, setPositionSaleCommission] = useState('');
   const showToast = useToast();
 
   const firstOpenLotByTicker = new Map<string, number>();
@@ -247,8 +276,16 @@ function OpenPortfolioRow({ account, p, currency, onSaved, onRename }: {
       showToast('Completa un precio válido para cada posición abierta', 'err');
       return;
     }
-    const prices = rawPrices.map(({ holdingId, raw }) => ({ holdingId, closePrice: parseDecimal(raw) }));
-    const result = await closePortfolio(account, { portfolio: p.concepto, fecha: closeDate, prices });
+    const prices = rawPrices.map(({ holdingId, raw }) => ({
+      holdingId,
+      closePrice: parseDecimal(raw),
+      saleCommission: saleCommissions[holdingId]?.trim() ? parseDecimal(saleCommissions[holdingId]) : undefined,
+    }));
+    if (prices.some(({ saleCommission }) => saleCommission !== undefined && (!Number.isFinite(saleCommission) || saleCommission < 0))) {
+      showToast('Introduce una comisión de venta válida para cada lote', 'err');
+      return;
+    }
+    const result = await closePortfolio(account, { portfolio: p.concepto, fecha: closeDate, prices, ...(reportCurrency ? { currency: reportCurrency } : {}) });
     if (!result.ok) {
       showToast(result.error || 'Error al cerrar la cartera', 'err');
       return;
@@ -270,11 +307,18 @@ function OpenPortfolioRow({ account, p, currency, onSaved, onRename }: {
       showToast('Introduce un precio de cierre válido', 'err');
       return;
     }
+    const saleCommission = positionSaleCommission.trim() ? parseDecimal(positionSaleCommission) : undefined;
+    if (saleCommission !== undefined && (!Number.isFinite(saleCommission) || saleCommission < 0)) {
+      showToast('Introduce una comisión de venta válida', 'err');
+      return;
+    }
     const result = await closePortfolioPosition(account, {
       portfolio: p.concepto,
       ticker,
       closePrice: parseDecimal(price),
       fecha: closeDate,
+      saleCommission,
+      ...(reportCurrency ? { currency: reportCurrency } : {}),
     });
     if (!result.ok) {
       showToast(result.error || 'Error al cerrar la posición', 'err');
@@ -293,6 +337,7 @@ function OpenPortfolioRow({ account, p, currency, onSaved, onRename }: {
     const firstLot = openHoldings.find((holding) => holding.ticker === ticker);
     setCloseDate(localISODateTime());
     setPositionClosePrice(firstLot?.currentPrice == null ? '' : priceInputValue(firstLot.currentPrice));
+    setPositionSaleCommission('');
     setClosingTicker(ticker);
     setClosing(false);
   }
@@ -358,8 +403,10 @@ function OpenPortfolioRow({ account, p, currency, onSaved, onRename }: {
                   }
                   closeDate={closeDate}
                   positionClosePrice={positionClosePrice}
+                  positionSaleCommission={positionSaleCommission}
                   onCloseDateChange={setCloseDate}
                   onClosePriceChange={setPositionClosePrice}
+                  onSaleCommissionChange={setPositionSaleCommission}
                   onCancelClosePosition={() => setClosingTicker(null)}
                   onConfirmClosePosition={confirmClosePosition}
                 />
@@ -387,16 +434,28 @@ function OpenPortfolioRow({ account, p, currency, onSaved, onRename }: {
               </div>
               <div className="portfolio-close-prices">
                 {openHoldings.map((holding) => (
-                  <label key={holding.id}>
-                    <span>{`${holding.ticker} #${holding.id} · ${holding.shares} acciones · cierre (${currency})`}</span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={closePrices[holding.id] ?? ''}
-                      onChange={(e) => setClosePrices((previous) => ({ ...previous, [holding.id]: e.target.value }))}
-                      aria-label={`Precio de cierre ${holding.ticker}`}
-                    />
-                  </label>
+                  <div className="portfolio-close-lot" key={holding.id}>
+                    <label>
+                      <span>{`${holding.ticker} #${holding.id} · ${holding.shares} acciones · precio bruto (${currency})`}</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={closePrices[holding.id] ?? ''}
+                        onChange={(e) => setClosePrices((previous) => ({ ...previous, [holding.id]: e.target.value }))}
+                        aria-label={`Precio de cierre ${holding.ticker}`}
+                      />
+                    </label>
+                    <label>
+                      <span>{`Comisión de venta (${currency})`}</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={saleCommissions[holding.id] ?? ''}
+                        onChange={(e) => setSaleCommissions((previous) => ({ ...previous, [holding.id]: e.target.value }))}
+                        aria-label={`Comisión de venta ${holding.ticker} #${holding.id}`}
+                      />
+                    </label>
+                  </div>
                 ))}
               </div>
               <div className="portfolio-close-actions">
@@ -408,6 +467,7 @@ function OpenPortfolioRow({ account, p, currency, onSaved, onRename }: {
             <button className="btn btn-ghost btn-compact portfolio-close-trigger" onClick={() => {
               setCloseDate(localISODateTime());
               setClosingTicker(null);
+              setSaleCommissions({});
               setClosing(true);
             }}>
               Cerrar cartera
@@ -441,22 +501,34 @@ function tickerOfClosedRow(concepto: string): string | null {
   return segments.length > 1 ? segments[1] : null;
 }
 
-function ClosedPositionRow({ account, row, currency, onRename }: {
+function ClosedPositionRow({ account, row, currency, reportCurrency, onRename, onSaved }: {
   account: AccountId;
   row: ClosedInvestPosition;
   currency: string;
+  reportCurrency?: Currency;
   onRename: (portfolio: string) => void;
+  onSaved: () => void;
 }) {
   const portfolio = portfolioOfClosedRow(row.Concepto);
   const ticker = tickerOfClosedRow(row.Concepto);
   const [lots, setLots] = useState<ClosedPortfolioHolding[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [editing, setEditing] = useState<{ lot: ClosedPortfolioHolding; sale: boolean } | null>(null);
 
-  function handleToggle(event: SyntheticEvent<HTMLDetailsElement>) {
-    if (!event.currentTarget.open || lots !== null || failed) return;
-    fetchClosedPortfolioHoldings(account)
+  function loadLots() {
+    setFailed(false);
+    fetchClosedPortfolioHoldings(account, reportCurrency)
       .then((all) => setLots(all.filter((h) => h.portfolio === portfolio && (ticker === null || h.ticker === ticker))))
       .catch(() => setFailed(true));
+  }
+
+  function handleToggle(event: SyntheticEvent<HTMLDetailsElement>) {
+    if (event.currentTarget.open && lots === null && !failed) loadLots();
+  }
+
+  function refreshAfterEdit() {
+    loadLots();
+    onSaved();
   }
 
   return (
@@ -500,17 +572,19 @@ function ClosedPositionRow({ account, row, currency, onRename }: {
                 <col className="col-num" />
                 <col className="col-num" />
                 <col className="col-pnl" />
+                <col className="col-actions" />
               </colgroup>
               <thead>
                 <tr>
                   <th>Ticker</th>
                   <th className="r">Acciones</th>
                   <th>Empresa</th>
-                  <th className="r">Medio</th>
+                  <th className="r">Compra bruta</th>
                   <th className="r">Invertido</th>
-                  <th className="r">Cierre</th>
-                  <th className="r">Devuelto</th>
+                  <th className="r">Venta bruta</th>
+                  <th className="r">Cobrado neto</th>
                   <th className="r">PnL</th>
+                  <th className="r">Operaciones</th>
                 </tr>
               </thead>
               <tbody>
@@ -521,13 +595,21 @@ function ClosedPositionRow({ account, row, currency, onRename }: {
                     <td className="holdings-company" title={lot.company}>{lot.company}</td>
                     <td className="r">{money(lot.avgPrice, currency, 4)}</td>
                     <td className="r">{money(lot.capital, currency)}</td>
-                    <td className="r">{money(lot.closePrice, currency)}</td>
+                    <td className="r">{money(lot.closePrice, currency, 4)}</td>
                     <td className="r">{money(lot.proceeds, currency)}</td>
                     <td className={`r ${pnlClass(lot.pnl)}`}>
                       <span className="pnl-stack">
                         <span>{money(lot.pnl, currency)}</span>
                         {lot.pnlPct != null && <span className="pnl-pct">{lot.pnlPct.toFixed(2)}%</span>}
                       </span>
+                    </td>
+                    <td className="r">
+                      <button className="btn btn-ghost btn-compact" onClick={() => setEditing({ lot, sale: false })}>
+                        Editar compra
+                      </button>
+                      <button className="btn btn-ghost btn-compact" onClick={() => setEditing({ lot, sale: true })}>
+                        Editar venta
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -536,6 +618,11 @@ function ClosedPositionRow({ account, row, currency, onRename }: {
           </div>
         )}
       </div>
+      {editing && (editing.sale ? (
+        <HoldingSaleModal account={account} currency={currency} holding={editing.lot} onClose={() => setEditing(null)} onSaved={refreshAfterEdit} />
+      ) : (
+        <EditHoldingModal account={account} currency={currency} holding={editing.lot} onClose={() => setEditing(null)} onSaved={refreshAfterEdit} />
+      ))}
     </details>
   );
 }
@@ -544,6 +631,7 @@ interface Props {
   account: AccountId;
   report: PortfolioReport;
   currency: string;
+  reportCurrency?: Currency;
   onSaved: () => void;
 }
 
@@ -555,7 +643,7 @@ interface Props {
  * tienen algún precio. Todo se muestra en la divisa nativa de la cuenta,
  * incluido el historial legado (Cartera 1, sin CSV) -- ver
  * scripts/backfill_exchange_rates.py. */
-export function InversionesBody({ account, report, currency, onSaved }: Props) {
+export function InversionesBody({ account, report, currency, reportCurrency, onSaved }: Props) {
   const [renamingPortfolio, setRenamingPortfolio] = useState<string | null>(null);
   if (!report.openCount && !report.closedCount) {
     return <div className="empty">No hay carteras registradas todavía.</div>;
@@ -588,6 +676,7 @@ export function InversionesBody({ account, report, currency, onSaved }: Props) {
                 account={account}
                 p={p}
                 currency={currency}
+                reportCurrency={reportCurrency}
                 onSaved={onSaved}
                 onRename={setRenamingPortfolio}
               />
@@ -623,7 +712,9 @@ export function InversionesBody({ account, report, currency, onSaved }: Props) {
                 account={account}
                 row={row}
                 currency={currency}
+                reportCurrency={reportCurrency}
                 onRename={setRenamingPortfolio}
+                onSaved={onSaved}
               />
             ))}
           </div>

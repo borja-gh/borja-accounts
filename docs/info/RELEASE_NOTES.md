@@ -1,5 +1,16 @@
 # Notas de release
 
+## 0.3.0
+
+- Cuentas de ahorro e inversión en EUR, USD o ambas monedas. El historial conjunto muestra la divisa de cada apunte. Los saldos y las posiciones conservan su moneda nativa.
+- La conversión de una cuenta fija a mixta conserva el histórico. Solo se puede volver a la moneda de origen cuando consta cuál era y la segunda moneda nunca se ha utilizado.
+- Las comisiones de compra y venta se incluyen en el coste y el cobro neto de los lotes.
+- Los gastos de ahorro incluyen las transferencias salientes sin contraparte registrada. Las devoluciones reducen el gasto de su propio periodo y pueden dejarlo en negativo. Las transferencias enlazadas son neutras para el resultado.
+- Reclasificación de movimientos y totales por concepto con detalle opcional. Ajustes permite conciliar cada cuenta y moneda con los saldos de apertura y cierre.
+- El informe mensual de ahorro incluye ingresos, devoluciones, balance, gráficos y desglose por concepto y subconcepto. Al regenerarlo se conserva cada versión anterior.
+
+Antes de actualizar, guarda una copia de la base con la aplicación detenida. El primer arranque migra SQLite. Para volver a una versión anterior, recupera su copia de la base.
+
 ## 0.2.0
 
 Versión local de borja-accounts para macOS y Linux. Pule el análisis de gastos, corrige una carrera en los filtros de rango y unifica la versión declarada en 0.2.0. No modifica el esquema de la base.

@@ -25,6 +25,7 @@ class Movement:
     solo es transferencia entrante si lleva este id; un concepto
     «Desde el trabajo» sin enlace cuenta como ingreso real."""
     subconcept: str | None = None
+    currency: str | None = None
 
 
 @dataclass
@@ -35,6 +36,8 @@ class Account:
     currency: str = "EUR"
     theme: str | None = None
     visible_panels: list[str] | None = None
+    currency_origin: str | None = None
+    second_currency_used: bool = False
 
 
 @dataclass
@@ -45,6 +48,7 @@ class CashBudget:
     year: int
     month: int
     amount: float
+    currency: str | None = None
 
 
 @dataclass
@@ -54,7 +58,10 @@ class PortfolioHolding:
     nombre de fichero, que puede ser la de la última aportación).
     close_price_usd, note y current_price_usd son editables desde la UI.
     El PnL usa close_price_usd si ya se vendió; si no, current_price_usd
-    (yfinance bajo demanda, no un stream en vivo)."""
+    (yfinance bajo demanda, no un stream en vivo). Los importes se expresan
+    en la divisa nativa del lote (los campos con sufijo histórico _usd lo
+    son también). capital_usd incluye la comisión de compra; fee_usd es
+    metadato legado."""
     id: int
     account_id: str
     portfolio: str
@@ -73,3 +80,6 @@ class PortfolioHolding:
     mientras la holding sigue abierta -- editable a mano o vía el refresh
     masivo (RefreshHoldingPricesUseCase). Deja de actualizarse una vez que
     close_price_usd tiene valor (la posición ya está cerrada)."""
+    currency: str | None = None
+    buy_commission: float = 0
+    sale_commission: float = 0

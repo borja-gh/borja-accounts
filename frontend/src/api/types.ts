@@ -3,8 +3,31 @@ import type { ThemeName } from '../styles/themes';
 export type AccountId = string;
 export type AccountKind = 'CASH' | 'INVESTMENT';
 export type Currency = 'EUR' | 'USD';
+export type AccountCurrency = Currency | 'MIXED';
 export type KpiPeriod = 'mes' | 'trimestre' | 'año';
 export type KpiPeriodType = KpiPeriod | 'custom';
+
+export interface ConsolidatedKpiBreakdownRow {
+  accountId: string;
+  name: string;
+  kind: 'CASH' | 'INVESTMENT';
+  currency: 'EUR' | 'USD';
+  rate: number;
+  ingresosCash: number;
+  ingresosPnl: number;
+  gastosBrutos: number;
+  devoluciones: number;
+  gastos: number;
+  balance: number;
+  balanceConvertido: number;
+  conciliacion: {
+    saldoInicial: number;
+    transferenciasEntrantes: number;
+    transferenciasSalientes: number;
+    otros: number;
+    saldoFinal: number;
+  };
+}
 
 export interface ConsolidatedKpis {
   currency: 'EUR' | 'USD';
@@ -16,6 +39,13 @@ export interface ConsolidatedKpis {
   ingresosDelta: Delta;
   gastosDelta: Delta;
   balanceDelta: Delta;
+  gastosBrutos?: number;
+  devoluciones?: number;
+  gastosBrutosDelta?: Delta;
+  devolucionesDelta?: Delta;
+  ingresosCashDelta?: Delta;
+  ingresosPnlDelta?: Delta;
+  desglose?: ConsolidatedKpiBreakdownRow[];
   historicalAverage: {
     periods: number;
     fromYm: string;
@@ -36,21 +66,25 @@ export interface KpiPeriodFilter {
   toYm?: string;
 }
 
-export interface AccountSummary {
+interface AccountDetails {
   id: AccountId;
   name: string;
   kind: AccountKind;
-  currency: Currency;
-  saldo: number;
   theme?: ThemeName | null;
   visiblePanels?: string[] | null;
 }
 
+export type AccountSummary = AccountDetails & (
+  | { currency: Currency; saldo: number }
+  | { currency: 'MIXED'; balances: Record<Currency, number> }
+);
+
 export interface CreateAccountRequest {
   name: string;
   kind: AccountKind;
-  currency: Currency;
+  currency: AccountCurrency;
   initialBalance?: number;
+  initialCurrency?: Currency;
   theme?: ThemeName;
 }
 
@@ -59,16 +93,30 @@ export interface CreateAccountResult {
   id: string;
   name: string;
   kind: AccountKind;
-  currency: Currency;
+  currency: AccountCurrency;
   theme?: ThemeName | null;
   error?: string;
 }
 
 export interface UpdateAccountThemeResult {
   ok: boolean;
+  currency?: AccountCurrency;
   id: string;
   theme?: ThemeName | null;
   error?: string;
+}
+
+export interface CurrencyOptionsByCurrency {
+  movementCount: number;
+  holdingCount: number;
+  balance: number;
+}
+
+export interface CurrencyOptions {
+  currency: 'EUR' | 'USD' | 'MIXED';
+  revertTo: 'EUR' | 'USD' | null;
+  blockedReason: string | null;
+  byCurrency: Record<'EUR' | 'USD', CurrencyOptionsByCurrency>;
 }
 
 export interface UpdateAccountViewResult {
@@ -95,6 +143,12 @@ export interface AccountKpis {
   gastosDelta: Delta;
   balance: number;
   balanceDelta: Delta;
+  gastosBrutos?: number;
+  devoluciones?: number;
+  gastosBrutosDelta?: Delta;
+  devolucionesDelta?: Delta;
+  entradas?: number;
+  entradasDelta?: Delta;
 }
 
 export interface InvestmentKpis {
@@ -118,9 +172,14 @@ export interface Movement {
   Saldo: number;
   _idx: number | null;
   _etag?: string | null;
+  _linkedTransfer?: boolean;
+  Moneda?: Currency;
+  transferLinked?: boolean;
+  holdingManaged?: boolean;
 }
 
 export interface AddMovementRequest {
+  currency?: Currency;
   fecha: string;
   tipo: string;
   concepto: string;
@@ -128,12 +187,20 @@ export interface AddMovementRequest {
   subconcepto?: string | null;
 }
 
+export interface ExpenseExportStatus {
+  folder: string | null;
+  firstMonth: string | null;
+  pending: string[];
+  history: { month: string; version: number; path: string; csvPath: string | null; exportedAt: string }[];
+}
+
 export interface EditMovementRequest {
+  currency?: Currency;
   idx: number;
-  tipo: string;
-  concepto: string;
-  total: number;
-  fecha: string;
+  tipo?: string;
+  concepto?: string;
+  total?: number;
+  fecha?: string;
   subconcepto?: string | null;
 }
 
@@ -192,6 +259,8 @@ export interface PortfolioHoldingDetail {
   shares: number;
   avgPrice: number;
   capital: number;
+  buyCommission: number;
+  saleCommission: number;
   closePrice: number | null;
   currentPrice: number | null;
   pnl: number | null;
@@ -238,6 +307,8 @@ export interface TransferRequest {
   total: number;
   fecha: string;
   exchangeRate?: number;
+  originCurrency?: Currency;
+  destinationCurrency?: Currency;
   subconcepto?: string | null;
 }
 
@@ -253,9 +324,11 @@ export interface UpdatePortfolioHoldingRequest {
   currentPrice?: number | null;
   note?: string | null;
   fecha?: string;
+  saleCommission?: number;
 }
 
 export interface CreateHoldingRequest {
+  currency?: Currency;
   portfolio: string;
   ticker: string;
   company?: string;
@@ -263,6 +336,7 @@ export interface CreateHoldingRequest {
   price: number;
   capital?: number;
   fee?: number;
+  buyCommission?: number;
   fecha?: string;
 }
 
@@ -272,6 +346,7 @@ export interface CreateHoldingResult {
   portfolio?: string;
   ticker?: string;
   capital?: number;
+  buyCommission?: number;
   caja?: number;
   error?: string;
 }
@@ -289,6 +364,8 @@ export interface UpdatePortfolioHoldingResult {
   closePrice: number | null;
   currentPrice: number | null;
   note: string | null;
+  saleCommission?: number;
+  proceeds?: number;
   error?: string;
 }
 
@@ -299,12 +376,15 @@ export interface EditPortfolioHoldingRequest {
   price?: number;
   capital?: number;
   fee?: number;
+  buyCommission?: number;
   contributedAt?: string;
 }
 
 export interface EditPortfolioHoldingResult {
   ok: boolean;
   id?: number;
+  capital?: number;
+  buyCommission?: number;
   error?: string;
 }
 
@@ -316,11 +396,15 @@ export interface ClosedPortfolioHolding {
   shares: number;
   avgPrice: number;
   capital: number;
+  buyCommission: number;
+  saleCommission: number;
   closePrice: number;
   proceeds: number;
   pnl: number;
   pnlPct: number | null;
   contributedAt: string;
+  closedAt: string | null;
+  currency?: Currency;
 }
 
 export interface RenamePortfolioRequest {
@@ -345,9 +429,10 @@ export interface RefreshHoldingPricesResult {
 }
 
 export interface ClosePortfolioRequest {
+  currency?: Currency;
   portfolio: string;
   fecha: string;
-  prices: Array<{ holdingId: number; closePrice: number }>;
+  prices: Array<{ holdingId: number; closePrice: number; saleCommission?: number }>;
 }
 
 export interface ClosePortfolioResult {
@@ -358,10 +443,12 @@ export interface ClosePortfolioResult {
 }
 
 export interface ClosePortfolioPositionRequest {
+  currency?: Currency;
   portfolio: string;
   ticker: string;
   closePrice: number;
   fecha: string;
+  saleCommission?: number;
 }
 
 export interface ClosePortfolioPositionResult {
@@ -382,18 +469,27 @@ export interface SaldoEvolucionReport {
 export interface MensualEvolucionReport {
   meses: string[];
   ingresos: number[];
+  gastosBrutos: number[];
+  devoluciones: number[];
   gastos: number[];
   balance: number[];
+  mediaBalance: number | null;
 }
 
-export interface GastosEvolucionReport {
-  meses: string[];
+export interface GastosEvolucionSeries {
+  gastosBrutos: number[];
+  devoluciones: number[];
   gastos: number[];
-  conceptos: {
-    concepto: string;
-    gastos: number[];
-    subconceptos: { subconcepto: string | null; gastos: number[] }[];
-  }[];
+}
+
+export interface GastosEvolucionConcepto extends GastosEvolucionSeries {
+  concepto: string;
+  subconceptos: Array<{ subconcepto: string | null } & GastosEvolucionSeries>;
+}
+
+export interface GastosEvolucionReport extends GastosEvolucionSeries {
+  meses: string[];
+  conceptos: GastosEvolucionConcepto[];
 }
 
 export interface RankingEntry {
@@ -440,6 +536,7 @@ export interface GastosMesActualReport {
 export type BudgetPeriodType = 'month' | 'year';
 
 export interface CashBudget {
+  currency?: Currency;
   id: number;
   accountId: AccountId;
   periodType: BudgetPeriodType;
@@ -465,6 +562,7 @@ export interface CashBudgetStatus {
 }
 
 export interface SaveCashBudgetRequest {
+  currency?: Currency;
   periodType: BudgetPeriodType;
   year: number;
   month: number;

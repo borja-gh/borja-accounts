@@ -1,22 +1,15 @@
-from .atomic import atomic_write
+from dataclasses import replace
 
-import pandas as pd
-
-from domain.entities import Movement
 from domain.exceptions import InvalidAmountError, PortfolioHoldingNotFoundError
+from domain.services.holding_amounts import EXECUTION_DECIMALS
 from domain.services.ledger import LedgerService
-from domain.services.portfolio_holdings import holding_sale_concept
 
-from .shared import parse_fecha
+from .atomic import atomic_write
+from .holding_sale import parse_sale_date, record_holding_sale
+from .shared import clean_text, optional_non_negative_number
 
 
 class UpdatePortfolioHoldingUseCase:
-    """Edita close_price_usd/note/current_price_usd. Cerrar (pasar de
-    closePrice vacío a un precio) es un hecho de caja: persiste Inversión
-    (coste del lote) + Inversión_r (shares × precio) y recálcula el saldo
-    por el P&L neto, igual que un cierre legado. Reescribir el precio de
-    un lote ya vendido actualiza el Inversión_r."""
-
     def __init__(self, repository, ledger: LedgerService):
         self.repository = repository
         self.ledger = ledger
@@ -27,62 +20,45 @@ class UpdatePortfolioHoldingUseCase:
         holding = next((h for h in holdings if h.id == holding_id), None)
         if holding is None:
             raise PortfolioHoldingNotFoundError(f"Holding {holding_id} no encontrada en '{account_id}'")
+        if "currency" in data and data["currency"] != holding.currency:
+            raise InvalidAmountError("La divisa de un lote se fija en la compra")
 
-        def _parse_price(raw, error_message):
-            if raw is None or raw == "":
-                return None
-            try:
-                value = float(raw)
-            except (TypeError, ValueError):
-                raise InvalidAmountError(error_message)
-            if value < 0:
-                raise InvalidAmountError(error_message)
-            return round(value, 2)
-
-        close_price = holding.close_price_usd
+        updated = holding
         if "closePrice" in data:
-            close_price = _parse_price(data["closePrice"], "Precio de cierre inválido")
-
-        current_price = holding.current_price_usd
+            close_price = optional_non_negative_number(data["closePrice"], "Precio de cierre inválido", EXECUTION_DECIMALS)
+            if close_price is None and holding.close_price_usd is not None:
+                raise InvalidAmountError("Un lote vendido debe conservar su precio de cierre")
+            updated = replace(updated, close_price_usd=close_price)
+        if "saleCommission" in data:
+            commission = optional_non_negative_number(
+                data["saleCommission"], "Comisión de venta inválida", EXECUTION_DECIMALS,
+            ) or 0
+            updated = replace(updated, sale_commission=commission)
         if "currentPrice" in data:
-            current_price = _parse_price(data["currentPrice"], "Precio actual inválido")
-
-        note = holding.note
+            price = optional_non_negative_number(data["currentPrice"], "Precio actual inválido")
+            updated = replace(updated, current_price_usd=price)
         if "note" in data:
-            raw_note = data["note"]
-            note = raw_note.strip() if isinstance(raw_note, str) and raw_note.strip() else None
+            updated = replace(updated, note=clean_text(data["note"]) or None)
 
-        if close_price is not None:
-            self._realize_sale(account_id, holding, close_price, data)
+        sale_date = parse_sale_date(data) if data.get("fecha") else None
+        sale_changed = (
+            updated.close_price_usd != holding.close_price_usd
+            or updated.sale_commission != holding.sale_commission
+        )
+        if updated.close_price_usd is None and (updated.sale_commission or sale_date is not None):
+            raise InvalidAmountError("Introduce el precio de cierre para registrar la venta")
 
-        self.repository.update_portfolio_holding(holding_id, close_price, note, current_price)
-        return {"ok": True, "closePrice": close_price, "note": note, "currentPrice": current_price}
-
-    def _realize_sale(self, account_id: str, holding, close_price: float, data: dict) -> None:
-        proceeds = round(holding.shares * close_price, 2)
-        concept = holding_sale_concept(holding)
-        close_at = parse_fecha(data) if data.get("fecha") else pd.Timestamp.now()
-        buy_at = pd.Timestamp(holding.contributed_at)
-
-        movements = list(self.repository.load(account_id))
-        inv = next((m for m in movements if m.type == "Inversión" and m.concept == concept), None)
-        inv_r = next((m for m in movements if m.type == "Inversión_r" and m.concept == concept), None)
-
-        if inv is None:
-            movements.append(Movement(
-                account_id=account_id, occurred_at=buy_at, type="Inversión",
-                concept=concept, amount=holding.capital_usd,
-            ))
-        if inv_r is None:
-            movements.append(Movement(
-                account_id=account_id, occurred_at=close_at, type="Inversión_r",
-                concept=concept, amount=proceeds,
-            ))
-        else:
-            inv_r.amount = proceeds
-            if data.get("fecha"):
-                inv_r.occurred_at = close_at
-
-        movements = sorted(movements, key=lambda m: m.occurred_at)
-        movements = self.ledger.recalculate_balances(movements)
-        self.repository.save(account_id, movements)
+        result = {
+            "ok": True, "closePrice": updated.close_price_usd, "note": updated.note,
+            "currentPrice": updated.current_price_usd, "saleCommission": updated.sale_commission,
+        }
+        if updated.close_price_usd is not None and (sale_changed or sale_date is not None):
+            movements = list(self.repository.load(account_id))
+            result["proceeds"] = record_holding_sale(movements, updated, sale_date, recalculate_proceeds=sale_changed)
+            movements.sort(key=lambda m: m.occurred_at)
+            self.repository.save_holdings_and_movements(
+                account_id, [updated], self.ledger.recalculate_balances(movements),
+            )
+        elif updated != holding:
+            self.repository.update_portfolio_holding(updated)
+        return result

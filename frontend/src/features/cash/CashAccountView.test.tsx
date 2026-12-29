@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CashAccountView } from './CashAccountView';
 import type { GastosRankingSection } from '../../api/types';
@@ -32,7 +32,9 @@ describe('CashAccountView expense periods', () => {
     vi.setSystemTime(new Date(2027, 0, 1, 0, 30));
     const source = backendFixture.cash1_gastos_ranking_all_media.ranking as GastosRankingSection;
     const fetch = vi.fn(async (path: string) => ({
+      ok: true,
       json: async () => {
+        if (path.endsWith('/expense-exports')) return { folder: null, pending: [], history: [], firstMonth: null };
         const params = new URL(path, 'http://localhost').searchParams;
         return { ranking: params.get('range') === 'custom'
           ? { ...source, hasGastos: false, entries: [] }
@@ -74,12 +76,13 @@ describe('CashAccountView expense periods', () => {
     const fetch = vi.fn(async (path: string) => ({
       ok: true,
       json: async () => {
+        if (path.endsWith('/expense-exports')) return { folder: null, pending: [], history: [], firstMonth: null };
         if (path.includes('/saldo-evolucion')) return backendFixture.cash1_saldo_evolucion_all;
         if (path.includes('/mensual-evolucion')) return backendFixture.cash1_mensual_evolucion_all;
         if (path.includes('/apuestas')) return backendFixture.cash1_apuestas_report_3m;
         if (path.includes('/gastos-evolucion')) return {
-          meses: ['2027-01'], gastos: [-30],
-          conceptos: [{ concepto: 'Salida', gastos: [-30], subconceptos: [] }],
+          meses: ['2027-01'], gastosBrutos: [50], devoluciones: [80], gastos: [-30],
+          conceptos: [{ concepto: 'Salida', gastosBrutos: [50], devoluciones: [80], gastos: [-30], subconceptos: [] }],
         };
         const params = new URL(path, 'http://localhost').searchParams;
         return { ranking: params.get('year') === '2027-02:2027-02'
@@ -94,7 +97,10 @@ describe('CashAccountView expense periods', () => {
     }} onDataChanged={vi.fn()} /></ToastProvider>);
 
     await screen.findByText('Media mensual');
-    await screen.findByText('Total de gastos · Gasto neto mensual: gastos − devoluciones.');
+    const evolution = within(await screen.findByRole('region', { name: 'Evolución del gasto mensual', busy: false }));
+    const legend = within(evolution.getByRole('group', { name: 'Series visibles' }));
+    expect(legend.getAllByRole('button', { pressed: true })).toHaveLength(3);
+    fireEvent.click(legend.getByRole('button', { name: 'Devoluciones' }));
     const otherRequests = () => fetch.mock.calls.map(([path]) => path).filter((path) => !path.includes('/gastos-ranking'));
     const initialOtherRequests = otherRequests();
     fireEvent.click(screen.getByRole('button', { name: 'Ver detalle de Salida' }));
@@ -126,8 +132,9 @@ describe('CashAccountView expense periods', () => {
     expect(await screen.findByText('No hay gastos para mostrar.')).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith('/api/accounts/cash/gastos-ranking?range=custom&mode=total&year=2027-02%3A2027-02');
     expect(screen.getByRole('button', { name: 'feb 2027' })).toHaveClass('active');
+    expect(legend.getByRole('button', { name: 'Devoluciones', pressed: false })).toBeInTheDocument();
     expect(otherRequests()).toEqual(initialOtherRequests);
-    expect(useAccountKpis).toHaveBeenLastCalledWith('cash', { type: 'mes' });
+    expect(useAccountKpis).toHaveBeenLastCalledWith('cash', { type: 'mes' }, undefined);
     expect(vi.mocked(MovimientosSection).mock.calls.at(-1)?.[0].data).toBe(movements);
 
     fireEvent.click(screen.getByRole('button', { name: 'Histórico' }));

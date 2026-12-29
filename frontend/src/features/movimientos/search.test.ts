@@ -44,3 +44,27 @@ describe('búsqueda por importe', () => {
     expect(searchedMovs(history, { ...EMPTY_SEARCH, importe: '12,5' })).toEqual([history[0]]);
   });
 });
+
+
+describe('clasificación funcional por kind y enlace', () => {
+  const functionalRows: Movement[] = [
+    { Fecha: '2026-01-01', Tipo: 'Gasto', Concepto: 'Salida', Subconcepto: null, Total: 10, Saldo: 90, _idx: 0 },
+    { Fecha: '2026-01-02', Tipo: 'Transferencia', Concepto: 'A externa', Subconcepto: null, Total: 20, Saldo: 70, _idx: 1 },
+    { Fecha: '2026-01-03', Tipo: 'Transferencia', Concepto: 'A destino', Subconcepto: null, Total: 30, Saldo: 40, _idx: 2, transferLinked: true },
+    { Fecha: '2026-01-04', Tipo: 'Ingreso', Concepto: 'Desde origen', Subconcepto: null, Total: 30, Saldo: 70, _idx: 3, transferLinked: true },
+    { Fecha: '2026-01-05', Tipo: 'Ingreso', Concepto: 'Salario', Subconcepto: null, Total: 50, Saldo: 120, _idx: 4 },
+  ];
+
+  it('Gasto CASH incluye la Transferencia sin enlace y excluye la enlazada', () => {
+    expect(searchedMovs(functionalRows, { ...EMPTY_SEARCH, tipo: 'Gasto' }, 'CASH').map((r) => r._idx)).toEqual([1, 0]);
+  });
+
+  it('Ingreso excluye la pata entrante enlazada', () => {
+    expect(searchedMovs(functionalRows, { ...EMPTY_SEARCH, tipo: 'Ingreso' }, 'CASH').map((r) => r._idx)).toEqual([4]);
+  });
+
+  it('en INVESTMENT la Transferencia sin enlace tiene filtro propio y Gasto no la incluye', () => {
+    expect(searchedMovs(functionalRows, { ...EMPTY_SEARCH, tipo: 'Transferencia' }, 'INVESTMENT').map((r) => r._idx)).toEqual([1]);
+    expect(searchedMovs(functionalRows, { ...EMPTY_SEARCH, tipo: 'Gasto' }, 'INVESTMENT').map((r) => r._idx)).toEqual([0]);
+  });
+});

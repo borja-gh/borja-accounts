@@ -1,5 +1,6 @@
-import type { Movement } from '../../api/types';
+import type { AccountKind, Movement } from '../../api/types';
 import { parseDecimal } from '../../lib/math';
+import { matchesTipoFilter } from '../../domain/tipos';
 
 export interface MovSearch {
   tipo: string;
@@ -15,9 +16,9 @@ export function isSearchActive(search: MovSearch): boolean {
   return !!(search.tipo || search.concepto || search.subconcepto || search.fecha || search.importe.trim());
 }
 
-export function searchedMovs(rows: Movement[], search: MovSearch): Movement[] {
+export function searchedMovs(rows: Movement[], search: MovSearch, kind?: AccountKind): Movement[] {
   let res = rows;
-  if (search.tipo) res = res.filter((r) => r.Tipo === search.tipo);
+  if (search.tipo) res = res.filter((r) => matchesTipoFilter(r, search.tipo, kind));
   if (search.concepto) {
     const q = search.concepto.toLowerCase();
     res = res.filter((r) => r.Concepto.toLowerCase().includes(q));

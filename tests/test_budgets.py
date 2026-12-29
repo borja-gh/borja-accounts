@@ -51,9 +51,9 @@ def test_presupuesto_cash_se_guarda_se_actualiza_y_calcula_gasto_neto(repository
     status = GetCashBudgetStatusUseCase(repository).execute(
         account.id, "month", 2026, 9, datetime(2026, 9, 21, tzinfo=timezone.utc)
     )
-    assert status["spent"] == 150
-    assert status["remaining"] == 850
-    assert status["percentage"] == 15
+    assert status["spent"] == 650
+    assert status["remaining"] == 350
+    assert status["percentage"] == 65
     assert status["overBudget"] is False
 
     updated = save.execute(account.id, {"periodType": "month", "year": 2026, "month": 9, "amount": 100})

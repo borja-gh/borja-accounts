@@ -18,17 +18,20 @@ import { useRangeReport } from '../filters/useRangeReport';
 import { SaldoChart } from '../charts/SaldoChart';
 import { CarterasChart } from '../charts/CarterasChart';
 import type { AccountViewHandle } from '../shared/viewHandle';
-import type { AccountSummary, KpiPeriod } from '../../api/types';
+import type { AccountSummary, Currency, KpiPeriod } from '../../api/types';
 
 interface Props {
   account: AccountSummary;
+  selectedCurrency?: Currency;
   onDataChanged: () => void;
 }
 
 export const InvestmentAccountView = forwardRef<AccountViewHandle, Props>(function InvestmentAccountView(
-  { account, onDataChanged },
+  { account, selectedCurrency, onDataChanged },
   ref,
 ) {
+  const reportCurrency = account.currency === 'MIXED' ? (selectedCurrency ?? 'EUR') : undefined;
+  const currency = account.currency === 'MIXED' ? (selectedCurrency ?? 'EUR') : account.currency;
   const [period, setPeriod] = useState<KpiPeriod>('mes');
   const [rangeFilter, setRangeFilter] = useState<RangeFilter>(DEFAULT_RANGE_FILTER);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -41,17 +44,18 @@ export const InvestmentAccountView = forwardRef<AccountViewHandle, Props>(functi
     conversions: Array<{ ticker: string; fromCurrency: string; toCurrency: string; rate: number }>;
   } | null>(null);
   const showToast = useToast();
-  const { kpi, reload: reloadKpis } = useInvestmentKpis(account.id, period);
-  const { data, reload: reloadData } = useAccountData(account.id);
+  const { kpi, reload: reloadKpis } = useInvestmentKpis(account.id, period, reportCurrency);
+  const { data: accountData, reload: reloadData } = useAccountData(account.id);
+  const data = reportCurrency ? accountData?.filter((row) => row.Moneda === reportCurrency) : accountData;
   const { report: saldoReport, reload: reloadSaldo } = useRangeReport(
-    (f) => fetchSaldoEvolucion(account.id, f),
+    (f) => fetchSaldoEvolucion(account.id, f, reportCurrency),
     rangeFilter,
-    [account.id],
+    [account.id, reportCurrency],
   );
   const { report: carterasDetail, reload: reloadCarterasDetail } = useRangeReport(
-    (f) => fetchCarteras(account.id, f),
+    (f) => fetchCarteras(account.id, f, reportCurrency),
     rangeFilter,
-    [account.id],
+    [account.id, reportCurrency],
   );
   const visiblePanels = new Set(account.visiblePanels ?? defaultVisiblePanels(account.kind));
   const hasRangePanels = ['investment_balance', 'holdings'].some((panel) => visiblePanels.has(panel));
@@ -70,7 +74,7 @@ export const InvestmentAccountView = forwardRef<AccountViewHandle, Props>(functi
     setRefreshingPrices(true);
     setPriceBanner(null);
     try {
-      const result = await refreshHoldingPrices(account.id);
+      const result = await refreshHoldingPrices(account.id, reportCurrency);
       if (!result.ok) {
         showToast(result.error || 'Error al consultar precios', 'err');
         return;
@@ -135,7 +139,8 @@ export const InvestmentAccountView = forwardRef<AccountViewHandle, Props>(functi
       <CreateHoldingModal
         open={createHoldingOpen}
         account={account.id}
-        currency={account.currency}
+        currency={currency}
+        reportCurrency={reportCurrency}
         caja={kpi?.caja ?? 0}
         portfolios={carterasDetail?.openPositions.map((p) => p.concepto) ?? []}
         onClose={() => setCreateHoldingOpen(false)}
@@ -145,7 +150,7 @@ export const InvestmentAccountView = forwardRef<AccountViewHandle, Props>(functi
       {visiblePanels.has('overview') && (
         <>
           <SectionHeading title="Resumen general" />
-          <div className="kpis kpis-6">{kpi && <KpiCardsInvestment kpi={kpi} period={period} currency={account.currency} />}</div>
+          <div className="kpis kpis-6">{kpi && <KpiCardsInvestment kpi={kpi} period={period} currency={currency} />}</div>
         </>
       )}
 
@@ -161,9 +166,17 @@ export const InvestmentAccountView = forwardRef<AccountViewHandle, Props>(functi
           <div className={`charts-grid ${visiblePanels.has('investment_balance') && visiblePanels.has('portfolios') ? '' : 'single-chart'}`}>
             {visiblePanels.has('investment_balance') && (
               <div className="chart-card">
-                <div className="chart-label">{`Capital aportado · histórico (${account.currency})`}</div>
+                <div className="chart-label">
+                  {`${reportCurrency ? 'Evolución del saldo' : 'Capital aportado · histórico'} (${currency})`}
+                </div>
                 <div className="chart-plot">
-                  {saldoReport && <SaldoChart kind={account.kind} report={saldoReport} currency={account.currency} theme={account.theme} />}
+                  {saldoReport && <SaldoChart
+                    kind={account.kind}
+                    report={saldoReport}
+                    currency={currency}
+                    label={reportCurrency ? 'Saldo' : undefined}
+                    theme={account.theme}
+                  />}
                 </div>
               </div>
             )}
@@ -175,7 +188,7 @@ export const InvestmentAccountView = forwardRef<AccountViewHandle, Props>(functi
                     <p className="portfolio-distribution-copy">Carteras abiertas · capital a coste</p>
                   </div>
                 </div>
-                {carterasDetail && <CarterasChart report={carterasDetail} currency={account.currency} kind={account.kind} theme={account.theme} />}
+                {carterasDetail && <CarterasChart report={carterasDetail} currency={currency} kind={account.kind} theme={account.theme} />}
               </div>
             )}
           </div>
@@ -187,7 +200,8 @@ export const InvestmentAccountView = forwardRef<AccountViewHandle, Props>(functi
           <SectionHeading title="Inversiones" />
           <InversionesSection
             account={account.id}
-            currency={account.currency}
+            currency={currency}
+            reportCurrency={reportCurrency}
             report={carterasDetail}
             onSaved={refreshAll}
           />
@@ -199,8 +213,10 @@ export const InvestmentAccountView = forwardRef<AccountViewHandle, Props>(functi
         <MovimientosSection
           account={account.id}
           kind={account.kind}
-          currency={account.currency}
+          currency={currency}
           data={data}
+          allData={reportCurrency ? accountData ?? undefined : undefined}
+          reportCurrency={reportCurrency}
           visiblePanels={account.visiblePanels ?? defaultVisiblePanels(account.kind)}
           onDataChanged={refreshAll}
         />

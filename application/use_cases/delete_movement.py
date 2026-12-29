@@ -2,6 +2,7 @@ from .atomic import atomic_write
 
 from domain.exceptions import ProtectedInitialBalanceError
 from domain.exceptions import MovementNotFoundError
+from domain.services.currencies import MIXED, latest_balance
 from domain.services.ledger import LedgerService
 
 
@@ -28,14 +29,20 @@ class DeleteMovementUseCase:
         }
         link_id = ultimo.transfer_link_id
 
-        movements = movements[:idx] + movements[idx + 1:]
+        account = self.repository.get_account(account_id)
+        if account.currency == MIXED:
+            eliminado["currency"] = ultimo.currency
+        movements = [
+            m for m in movements
+            if m.id != ultimo.id and (link_id is None or m.transfer_link_id != link_id)
+        ]
         movements = self.ledger.recalculate_balances(movements)
         self.repository.save(account_id, movements)
 
         if link_id is not None:
             self._delete_counterpart(account_id, link_id)
 
-        return eliminado, movements[-1].balance
+        return eliminado, latest_balance(movements, ultimo.currency)
 
     def _delete_counterpart(self, origin_account_id: str, link_id) -> None:
         """La otra pata puede no ser el último movimiento de su cuenta."""

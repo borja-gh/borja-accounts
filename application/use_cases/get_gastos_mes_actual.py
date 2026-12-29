@@ -1,6 +1,9 @@
 from datetime import datetime
 
+from domain.services.currencies import in_currency, resolve_currency
 from domain.services.gastos import compute_gasto_alert
+
+from .atomic import atomic_read
 
 
 class GetGastosMesActualUseCase:
@@ -9,9 +12,12 @@ class GetGastosMesActualUseCase:
     def __init__(self, repository):
         self.repository = repository
 
-    def execute(self, account_id: str, reference: datetime) -> dict:
-        movements = self.repository.load(account_id)
-        alert = compute_gasto_alert(movements, reference)
+    @atomic_read
+    def execute(self, account_id: str, reference: datetime, currency: str | None = None) -> dict:
+        account = self.repository.get_account(account_id)
+        currency = resolve_currency(account.currency, currency)
+        movements = in_currency(self.repository.load(account_id), currency)
+        alert = compute_gasto_alert(movements, reference, account.kind)
         return {
             "alert": None if alert is None else {
                 "curTotal": alert.cur_total, "avg": alert.avg, "diff": alert.diff,

@@ -53,6 +53,45 @@ def test_ranges_keep_zero_months_and_catalog(range_type, year, months, values):
     assert result["conceptos"][0]["concepto"] == "Comida"
 
 
+def test_three_series_by_total_concept_and_subconcept_without_double_counting():
+    from domain.value_objects import AccountKind
+
+    result = compute_gastos_evolucion([
+        movement("2026-10-01", 100, subconcept="Super"),
+        movement("2026-10-02", 30, kind="Devolución", subconcept="Super"),
+        movement("2026-10-03", 10, kind="Devolución", subconcept=None),
+        movement("2026-10-04", 50, kind="Transferencia", concept="Externa"),
+        movement("2026-10-05", 20, kind="Devolución", concept="Externa"),
+    ], "1m", None, REFERENCE, kind=AccountKind.CASH)
+
+    assert result["gastosBrutos"] == [150]
+    assert result["devoluciones"] == [60]
+    assert result["gastos"] == [90]
+    food = next(item for item in result["conceptos"] if item["concepto"] == "Comida")
+    assert food["gastosBrutos"] == [100]
+    assert food["devoluciones"] == [40]
+    assert food["gastos"] == [60]
+    assert {item["subconcepto"]: (item["gastosBrutos"], item["devoluciones"], item["gastos"]) for item in food["subconceptos"]} == {
+        "Super": ([100], [30], [70]), None: ([0], [10], [-10]),
+    }
+    external = next(item for item in result["conceptos"] if item["concepto"] == "Externa")
+    assert (external["gastosBrutos"], external["devoluciones"], external["gastos"]) == ([50], [20], [30])
+
+
+def test_series_without_refunds_and_linked_transfer_is_not_gross():
+    from domain.value_objects import AccountKind
+
+    linked = movement("2026-10-01", 999, kind="Transferencia", concept="Entre cuentas")
+    linked.transfer_link_id = __import__("uuid").uuid4()
+    result = compute_gastos_evolucion([
+        movement("2026-10-01", 25, subconcept="Super"), linked,
+    ], "1m", None, REFERENCE, kind=AccountKind.CASH)
+    assert result["gastosBrutos"] == [25]
+    assert result["devoluciones"] == [0]
+    assert result["gastos"] == [25]
+    assert [item["concepto"] for item in result["conceptos"]] == ["Comida"]
+
+
 def test_year_and_empty_account():
     result = compute_gastos_evolucion([], "year", "2025", REFERENCE)
     assert result["meses"] == [f"2025-{month:02d}" for month in range(1, 13)]
@@ -96,7 +135,7 @@ def test_http_report_is_scoped_and_reflects_movement_changes(tmp_path, monkeypat
     result = client.get(path)
     assert result.status_code == 200
     assert result.json()["gastos"] == [0, 42.50]
-    assert result.json()["conceptos"][0]["subconceptos"] == [{"subconcepto": "Super", "gastos": [0, 42.50]}]
+    assert result.json()["conceptos"][0]["subconceptos"] == [{"subconcepto": "Super", "gastosBrutos": [0, 42.50], "devoluciones": [0, 0], "gastos": [0, 42.50]}]
     assert client.get(f"/api/accounts/{second}/gastos-evolucion").json()["conceptos"] == []
     item.amount = 60
     module.repository.save(first, [item])

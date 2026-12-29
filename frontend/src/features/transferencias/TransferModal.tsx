@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { submitTransfer } from '../../api/client';
-import type { AccountId, AccountSummary } from '../../api/types';
+import type { AccountId, AccountSummary, Currency } from '../../api/types';
 import { DateTimeField } from '../../components/DateTimeField';
 import { useToast } from '../../components/ToastContext';
 import { money, localISODateTime } from '../../lib/format';
@@ -12,11 +12,19 @@ interface Props {
   accounts: AccountSummary[];
   onClose: () => void;
   onSaved: () => void;
+  initial?: {
+    origen: AccountId;
+    destino: AccountId;
+    originCurrency?: Currency;
+    destinationCurrency?: Currency;
+  };
 }
 
-export function TransferModal({ open, accounts, onClose, onSaved }: Props) {
+export function TransferModal({ open, accounts, onClose, onSaved, initial }: Props) {
   const [origen, setOrigen] = useState<AccountId>('');
   const [destino, setDestino] = useState<AccountId>('');
+  const [originCurrency, setOriginCurrency] = useState<Currency | ''>('');
+  const [destinationCurrency, setDestinationCurrency] = useState<Currency | ''>('');
   const [total, setTotal] = useState('');
   const [subconcepto, setSubconcepto] = useState('');
   const [exchangeRate, setExchangeRate] = useState('');
@@ -25,8 +33,10 @@ export function TransferModal({ open, accounts, onClose, onSaved }: Props) {
 
   useEffect(() => {
     if (open) {
-      setOrigen(accounts[0]?.id ?? '');
-      setDestino(accounts[1]?.id ?? accounts[0]?.id ?? '');
+      setOrigen(initial?.origen ?? accounts[0]?.id ?? '');
+      setDestino(initial?.destino ?? accounts[1]?.id ?? accounts[0]?.id ?? '');
+      setOriginCurrency(initial?.originCurrency ?? '');
+      setDestinationCurrency(initial?.destinationCurrency ?? '');
       setTotal('');
       setSubconcepto('');
       setExchangeRate('');
@@ -48,13 +58,23 @@ export function TransferModal({ open, accounts, onClose, onSaved }: Props) {
 
   const cuentaOrigen = accounts.find((a) => a.id === origen);
   const cuentaDestino = accounts.find((a) => a.id === destino);
-  const needsRate = !!cuentaOrigen && !!cuentaDestino && cuentaOrigen.currency !== cuentaDestino.currency;
+  const from = cuentaOrigen?.currency === 'MIXED' ? originCurrency : cuentaOrigen?.currency;
+  const to = cuentaDestino?.currency === 'MIXED' ? destinationCurrency : cuentaDestino?.currency;
+  const needsRate = from && to && from !== to;
+
+  function handleDestinoChange(v: AccountId) {
+    setDestino(v);
+    setDestinationCurrency('');
+    setExchangeRate('');
+  }
 
   function handleOrigenChange(v: AccountId) {
     setOrigen(v);
-    if (v === destino) {
+    setOriginCurrency('');
+    setExchangeRate('');
+    if (v === destino && accounts.find((a) => a.id === v)?.currency !== 'MIXED') {
       const other = accounts.find((a) => a.id !== v);
-      if (other) setDestino(other.id);
+      if (other) handleDestinoChange(other.id);
     }
   }
 
@@ -68,15 +88,19 @@ export function TransferModal({ open, accounts, onClose, onSaved }: Props) {
       showToast('Introduce una fecha', 'err');
       return;
     }
-    if (origen === destino) {
-      showToast('Origen y destino deben ser distintos', 'err');
+    if (!from || !to) {
+      showToast('Elige la divisa del origen y del destino', 'err');
+      return;
+    }
+    if (origen === destino && from === to) {
+      showToast('Elige otro destino o una divisa distinta en la cuenta mixta', 'err');
       return;
     }
     let rateNum: number | undefined;
     if (needsRate) {
       rateNum = parseDecimal(exchangeRate);
       if (!rateNum || rateNum <= 0) {
-        showToast(`Introduce el tipo de cambio ${cuentaOrigen!.currency}→${cuentaDestino!.currency}`, 'err');
+        showToast(`Introduce el tipo de cambio ${from}→${to}`, 'err');
         return;
       }
     }
@@ -84,6 +108,8 @@ export function TransferModal({ open, accounts, onClose, onSaved }: Props) {
       const body = await submitTransfer({
         origen, destino, total: totalNum, fecha, exchangeRate: rateNum,
         subconcepto: subconcepto.trim() || null,
+        ...(cuentaOrigen?.currency === 'MIXED' ? { originCurrency: from } : {}),
+        ...(cuentaDestino?.currency === 'MIXED' ? { destinationCurrency: to } : {}),
       });
       if (!body.ok) {
         showToast(body.error || 'Error', 'err');
@@ -91,7 +117,7 @@ export function TransferModal({ open, accounts, onClose, onSaved }: Props) {
       }
       onClose();
       showToast(
-        `Transferencia registrada · ${money(body.saldo_origen, cuentaOrigen!.currency)} → ${money(body.saldo_destino, cuentaDestino!.currency)}`,
+        `Transferencia registrada · Saldo origen ${money(body.saldo_origen, from)} · Saldo destino ${money(body.saldo_destino, to)}`,
         'ok',
       );
       onSaved();
@@ -107,10 +133,10 @@ export function TransferModal({ open, accounts, onClose, onSaved }: Props) {
   return (
     <div className="overlay on">
       <div className="modal">
-        <h3>⇄ Transferencia entre cuentas</h3>
+        <h3>⇄ Transferencia</h3>
         <div className="fg">
-          <label>Origen</label>
-          <select value={origen} onChange={(e) => handleOrigenChange(e.target.value)}>
+          <label htmlFor="transfer-origin">Origen</label>
+          <select id="transfer-origin" value={origen} onChange={(e) => handleOrigenChange(e.target.value)}>
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
@@ -118,9 +144,22 @@ export function TransferModal({ open, accounts, onClose, onSaved }: Props) {
             ))}
           </select>
         </div>
+        {cuentaOrigen?.currency === 'MIXED' && (
+          <div className="fg">
+            <label htmlFor="transfer-origin-currency">Divisa de origen</label>
+            <select id="transfer-origin-currency" value={originCurrency} onChange={(e) => {
+              setOriginCurrency(e.target.value as Currency | '');
+              setExchangeRate('');
+            }}>
+              <option value="">Selecciona la divisa</option>
+              <option value="EUR">EUR</option>
+              <option value="USD">USD</option>
+            </select>
+          </div>
+        )}
         <div className="fg">
-          <label>Destino</label>
-          <select value={destino} onChange={(e) => setDestino(e.target.value)}>
+          <label htmlFor="transfer-destination">Destino</label>
+          <select id="transfer-destination" value={destino} onChange={(e) => handleDestinoChange(e.target.value)}>
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
@@ -128,25 +167,40 @@ export function TransferModal({ open, accounts, onClose, onSaved }: Props) {
             ))}
           </select>
         </div>
+        {cuentaDestino?.currency === 'MIXED' && (
+          <div className="fg">
+            <label htmlFor="transfer-destination-currency">Divisa de destino</label>
+            <select id="transfer-destination-currency" value={destinationCurrency} onChange={(e) => {
+              setDestinationCurrency(e.target.value as Currency | '');
+              setExchangeRate('');
+            }}>
+              <option value="">Selecciona la divisa</option>
+              <option value="EUR">EUR</option>
+              <option value="USD">USD</option>
+            </select>
+          </div>
+        )}
         <div className="fg">
-          <label>Importe ({cuentaOrigen?.currency ?? ''})</label>
+          <label>Importe{from ? ` (${from})` : ''}</label>
           <input type="text" inputMode="decimal" placeholder="0.00" value={total} onChange={(e) => setTotal(e.target.value)} />
         </div>
         <div className="fg">
           <label>Subconcepto <span className="muted">(opcional)</span></label>
           <input type="text" placeholder="Detalle compartido en origen y destino" value={subconcepto} onChange={(e) => setSubconcepto(e.target.value)} />
         </div>
-        {needsRate && (
+        {from && to && needsRate && (
           <>
             <ExchangeRateField
-              from={cuentaOrigen!.currency}
-              to={cuentaDestino!.currency}
+              key={`${origen}:${from}:${destino}:${to}`}
+              from={from}
+              to={to}
               value={exchangeRate}
               onChange={setExchangeRate}
             />
             {showPreview && (
               <span className="hint-total">
-                {money(totalNum, cuentaOrigen!.currency)} → {money(totalNum * rateNum, cuentaDestino!.currency)}
+                {money(totalNum, from)} → {money(totalNum * rateNum, to)}
+                {' '}(1 {from} = {rateNum} {to}; se confirmará al pulsar Transferir)
               </span>
             )}
           </>

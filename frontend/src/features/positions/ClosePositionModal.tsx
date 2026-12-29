@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { addMovement } from '../../api/client';
-import type { AccountId } from '../../api/types';
+import type { AccountId, Currency } from '../../api/types';
 import { DateTimeField } from '../../components/DateTimeField';
 import { useToast } from '../../components/ToastContext';
-import { eur, localISODateTime } from '../../lib/format';
+import { CURRENCY_SUFFIX, money, localISODateTime } from '../../lib/format';
 import { r2, parseDecimal } from '../../lib/math';
 
 // Solo Apuestas -- las carteras de inversión basadas en holdings ya no
@@ -17,12 +17,14 @@ export interface ClosePositionRequest {
 
 interface Props {
   account: AccountId;
+  currency?: Currency;
+  reportCurrency?: Currency;
   request: ClosePositionRequest | null;
   onClose: () => void;
   onSaved: () => void;
 }
 
-export function ClosePositionModal({ account, request, onClose, onSaved }: Props) {
+export function ClosePositionModal({ account, request, currency = 'EUR', reportCurrency, onClose, onSaved }: Props) {
   const [total, setTotal] = useState('');
   const [fecha, setFecha] = useState(localISODateTime());
   const showToast = useToast();
@@ -62,13 +64,14 @@ export function ClosePositionModal({ account, request, onClose, onSaved }: Props
       const body = await addMovement(account, {
         fecha, tipo: 'Apuestas_r', concepto: request.concepto, total: totalNum,
         subconcepto: request.subconcepto ?? null,
+        ...(reportCurrency ? { currency: reportCurrency } : {}),
       });
       if (!body.ok) {
         showToast(body.error || 'Error al guardar', 'err');
         return;
       }
       onClose();
-      showToast(`Apuesta cerrada · ${eur(bal)} · Saldo: ${eur(body.saldo)}`, 'ok');
+      showToast(`Apuesta cerrada · ${money(bal, currency)} · Saldo: ${money(body.saldo, currency)}`, 'ok');
       onSaved();
     } catch {
       showToast('Error de conexión', 'err');
@@ -86,11 +89,11 @@ export function ClosePositionModal({ account, request, onClose, onSaved }: Props
           </div>
           <div>
             <span>Banca</span>
-            <b>{eur(request.monto)}</b>
+            <b>{money(request.monto, currency)}</b>
           </div>
         </div>
         <div className="fg">
-          <label>Importe recibido (€)</label>
+          <label>Importe recibido ({reportCurrency ?? CURRENCY_SUFFIX[currency]})</label>
           <input
             type="text"
             inputMode="decimal"

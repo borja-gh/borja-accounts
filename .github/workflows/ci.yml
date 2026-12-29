@@ -6,6 +6,10 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
@@ -20,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ matrix.os == 'ubuntu-24.04' && matrix.python-version == '3.11' && '0' || '1' }}
       - name: Configure temporary state
         run: |
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/borja-accounts-venv" >> "$GITHUB_ENV"
@@ -40,15 +44,18 @@ jobs:
       - run: npm ci
         working-directory: frontend
       - run: npm test
+        if: matrix.python-version == '3.11'
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
       - run: uv sync --frozen --python '${{ matrix.python-version }}'
       - run: uv run --frozen --python '${{ matrix.python-version }}' python scripts/verify_git_history.py
+        if: matrix.os == 'ubuntu-24.04' && matrix.python-version == '3.11'
       - run: mkdir -p "$(dirname "$BORJA_ACCOUNTS_DB")"
       - run: uv run --frozen --python '${{ matrix.python-version }}' python -c "import sys; print(sys.version); import app.main"
       - run: uv run --frozen --python '${{ matrix.python-version }}' pytest tests/ -q
       - run: uv run --frozen --python '${{ matrix.python-version }}' python scripts/smoke_local_beta.py
+        if: matrix.python-version == '3.13'
 
   python-sanity:
     needs: test

@@ -1,3 +1,4 @@
+import type { Currency } from '../../api/types';
 import { useCallback, useEffect, useState } from 'react';
 import { deleteCashBudget, fetchCashBudgetStatus, saveCashBudget } from '../../api/client';
 import type { BudgetPeriodType, CashBudgetStatus } from '../../api/types';
@@ -12,10 +13,11 @@ const MONTHS = [
 interface Props {
   account: string;
   currency: string;
+  reportCurrency?: Currency;
   reloadToken: number;
 }
 
-export function CashBudgetSection({ account, currency, reloadToken }: Props) {
+export function CashBudgetSection({ account, currency, reportCurrency, reloadToken }: Props) {
   const now = new Date();
   const [periodType, setPeriodType] = useState<BudgetPeriodType>('month');
   const [year, setYear] = useState(now.getFullYear());
@@ -27,14 +29,14 @@ export function CashBudgetSection({ account, currency, reloadToken }: Props) {
 
   const reload = useCallback(async () => {
     try {
-      const result = await fetchCashBudgetStatus(account, periodType, year, month);
+      const result = await fetchCashBudgetStatus(account, periodType, year, month, reportCurrency);
       setStatus(result);
       setAmount(result.budget == null ? '' : String(result.budget));
       setError('');
     } catch {
       setError('No se pudo cargar el presupuesto');
     }
-  }, [account, periodType, year, month]);
+  }, [account, periodType, year, month, reportCurrency]);
 
   useEffect(() => {
     void reload();
@@ -49,7 +51,9 @@ export function CashBudgetSection({ account, currency, reloadToken }: Props) {
     setSaving(true);
     setError('');
     try {
-      const result = await saveCashBudget(account, { periodType, year, month: periodType === 'year' ? 0 : month, amount: parsed });
+      const result = await saveCashBudget(account, { periodType, year, month: periodType === 'year' ? 0 : month, amount: parsed,
+        ...(reportCurrency ? { currency: reportCurrency } : {}),
+      });
       if (!result.ok) {
         setError(result.error || 'No se pudo guardar el presupuesto');
         return;

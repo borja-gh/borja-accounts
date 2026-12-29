@@ -6,9 +6,9 @@ from datetime import datetime, timezone
 
 from application.agent_errors import AgentAPIError
 
-PERMISSIONS = frozenset({
-    "movements:read", "movements:create", "movements:update", "balances:read", "expenses:read",
-})
+from .agent_schema import PERMISSION_NAMES
+
+PERMISSIONS = frozenset(PERMISSION_NAMES)
 
 
 def now_utc():
@@ -106,10 +106,13 @@ class AgentTokenRepository:
             conn.execute("INSERT INTO agent_idempotency VALUES (?, ?, ?, ?, ?)",
                          (token_id, account_id, key, request_hash, json.dumps(result)))
 
-    def audit(self, token_id, account_id, movement_id, operation, fields):
+    def audit(self, token_id, account_id, resource_type, resource_id, operation, fields,
+              movement_id=None):
         with self.repository._connect() as conn:
             conn.execute(
-                "INSERT INTO agent_audit (token_id, account_id, movement_id, operation, occurred_at, changed_fields_json) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (token_id, account_id, str(movement_id), operation, now_utc().isoformat(), json.dumps(sorted(fields))),
+                "INSERT INTO agent_audit (token_id, account_id, resource_type, resource_id, movement_id, "
+                "operation, occurred_at, changed_fields_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (token_id, account_id, resource_type, str(resource_id),
+                 str(movement_id) if movement_id is not None else None,
+                 operation, now_utc().isoformat(), json.dumps(sorted(fields))),
             )

@@ -3,14 +3,25 @@ import type { Data, Layout } from 'plotly.js-dist-min';
 import type { GastosRankingEntry, GastosRankingSection, Movement } from '../../api/types';
 import { PlotlyChart } from '../../components/PlotlyChart';
 import { baseLayout } from './baseLayout';
-import { expenseAmount } from '../../domain/expenses';
+import { expenseAmount, isExternalOutflow } from '../../domain/expenses';
 
-function conceptColor(value: number, maxValue: number) {
+function signedColor(value: number, maxValue: number, text = false) {
+  if (value === 0) return text ? 'hsl(0 0% 44%)' : 'hsl(0 0% 65%)';
   const intensity = Math.abs(value) / maxValue;
-  return `hsl(170 ${35 + 35 * intensity}% ${85 - 52 * intensity}%)`;
+  const hue = value < 0 ? 145 : 4;
+  const lightness = text ? 40 - 6 * intensity : 85 - 52 * intensity;
+  return `hsl(${hue} ${35 + 35 * intensity}% ${lightness}%)`;
 }
 
-const subconceptColors = ['#8250df', '#0969da', '#bf8700', '#d1246e', '#0e7490'];
+function barGeometry(value: number, maxValue: number, signed: boolean) {
+  const width = Math.sqrt(Math.abs(value) / maxValue) * (signed ? 50 : 100);
+  return {
+    width: `${width}%`,
+    left: value < 0 ? undefined : signed ? '50%' : 0,
+    right: value < 0 ? '50%' : undefined,
+    minWidth: value === 0 ? 0 : undefined,
+  };
+}
 
 function monthDistance(from: string, to: string) {
   return (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12
@@ -23,7 +34,7 @@ function previousMonth(value: string) {
 }
 
 function comparison(movements: Movement[], concept: string, selectedMonth: string, subconcept?: string | null) {
-  const conceptExpenses = movements.filter((movement) => (movement.Tipo === 'Gasto' || movement.Tipo === 'Devolución') && movement.Concepto === concept);
+  const conceptExpenses = movements.filter((movement) => (movement.Tipo === 'Gasto' || movement.Tipo === 'Devolución' || isExternalOutflow(movement)) && movement.Concepto === concept);
   const expenses = subconcept === undefined
     ? conceptExpenses
     : conceptExpenses.filter((movement) => movement.Subconcepto === subconcept);
@@ -55,7 +66,7 @@ function comparison(movements: Movement[], concept: string, selectedMonth: strin
 
 function monthlySubconcepts(movements: Movement[], concept: string, selectedMonth: string) {
   const subconcepts = [...new Set(movements
-    .filter((movement) => (movement.Tipo === 'Gasto' || movement.Tipo === 'Devolución') && movement.Concepto === concept)
+    .filter((movement) => (movement.Tipo === 'Gasto' || movement.Tipo === 'Devolución' || isExternalOutflow(movement)) && movement.Concepto === concept)
     .map((movement) => movement.Subconcepto))];
   return subconcepts.map((subconcepto) => {
     const metrics = comparison(movements, concept, selectedMonth, subconcepto);
@@ -71,7 +82,7 @@ function monthlySubconcepts(movements: Movement[], concept: string, selectedMont
 function dailyExpenses(movements: Movement[], concept: string) {
   const totals = new Map<string, number>();
   for (const movement of movements) {
-    if (!['Gasto', 'Devolución'].includes(movement.Tipo) || movement.Concepto !== concept) continue;
+    if (!(['Gasto', 'Devolución'].includes(movement.Tipo) || isExternalOutflow(movement)) || movement.Concepto !== concept) continue;
     const day = movement.Fecha.slice(0, 10);
     totals.set(day, (totals.get(day) ?? 0) + expenseAmount(movement));
   }
@@ -95,9 +106,9 @@ export function GastosChart({
 }) {
   const [openConcepts, setOpenConcepts] = useState<Set<string>>(() => new Set());
   const [openBreakdowns, setOpenBreakdowns] = useState<Set<string>>(() => new Set());
-  const entries = showMonthComparison
-    ? ranking.entries.filter((entry) => entry.valor !== 0)
-    : ranking.entries;
+  const entries = ranking.entries
+    .filter((entry) => !showMonthComparison || entry.valor !== 0)
+    .sort((a, b) => b.valor - a.valor);
   if (!ranking.hasGastos || !entries.length) {
     return <p>No hay gastos para mostrar.</p>;
   }
@@ -111,6 +122,7 @@ export function GastosChart({
   const yearlyMetrics = aggregation === 'año' && showMonthlyMetrics;
   const scale = yearlyMetrics ? 12 : 1;
   const unit = yearlyMetrics ? '/año' : showMonthlyMetrics ? '/mes' : '';
+  const amountWidth = Math.max(...entries.map((entry) => (entry.valor * scale).toFixed(2).length)) + symbol.length;
   const now = new Date();
   const selectedMonth = comparisonMonth ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const base = baseLayout();
@@ -179,7 +191,7 @@ export function GastosChart({
       x: bins,
       y: counts,
       type: 'bar',
-      marker: { color: conceptColor(entry.valor, maxValue) },
+      marker: { color: signedColor(entry.valor, maxValue) },
       text: counts.map((count) => bins.length <= 16 && count ? String(count) : ''),
       textposition: 'outside',
       cliponaxis: false,
@@ -245,13 +257,14 @@ export function GastosChart({
       {entries.map((entry) => {
         const isOpen = openConcepts.has(entry.concepto);
         const isBreakdownOpen = openBreakdowns.has(entry.concepto);
-        const barWidth = (Math.abs(entry.valor) / maxValue) * (signedBars ? 50 : 100);
         const currentComparison = comparison(movements, entry.concepto, selectedMonth);
         const breakdown = showMonthComparison
           ? monthlySubconcepts(movements, entry.concepto, selectedMonth)
-          : entry.desglose;
+          : [...entry.desglose].sort((a, b) => b.valor - a.valor);
         const signedBreakdown = breakdown.some((group) => group.valor < 0);
         const maxSubgroupValue = Math.max(0, ...breakdown.map((group) => Math.abs(group.valor))) || 1;
+        const subgroupAmountWidth = Math.max(0, ...breakdown.map((group) => (group.valor * scale).toFixed(2).length))
+          + symbol.length + unit.length;
         const dailyCount = showDailyDetails ? dailyExpenses(movements, entry.concepto).length : 0;
         return (
           <div className="gastos-ranking-item" key={entry.concepto}>
@@ -275,14 +288,12 @@ export function GastosChart({
                 <div className={`gastos-ranking-track ${signedBars ? 'is-signed' : ''}`} aria-hidden="true">
                   <span
                     style={{
-                      width: `${barWidth}%`,
-                      marginLeft: signedBars ? `${entry.valor < 0 ? 50 - barWidth : 50}%` : undefined,
-                      minWidth: entry.valor === 0 ? 0 : undefined,
-                      backgroundColor: conceptColor(entry.valor, maxValue),
+                      ...barGeometry(entry.valor, maxValue, signedBars),
+                      backgroundColor: signedColor(entry.valor, maxValue),
                     }}
                   />
                 </div>
-                <strong>{(entry.valor * scale).toFixed(2)}{symbol}</strong>
+                <strong style={{ width: `${amountWidth}ch`, color: signedColor(entry.valor, maxValue, true) }}>{(entry.valor * scale).toFixed(2)}{symbol}</strong>
               </div>
               {showMonthlyMetrics && (
                 <span className="gastos-ranking-deviation">
@@ -315,23 +326,18 @@ export function GastosChart({
             )}
             {isBreakdownOpen && (
               <div className="gastos-subconcept-detail" aria-label={`Desglose por subconcepto de ${entry.concepto}`}>
-                {breakdown.map((group, index) => {
-                  const percentage = signedBreakdown
-                    ? (Math.abs(group.valor) / maxSubgroupValue) * 50
-                    : entry.valor > 0 ? Math.min(100, (group.valor / entry.valor) * 100) : 0;
+                {breakdown.map((group) => {
                   const subgroupComparison = comparison(movements, entry.concepto, selectedMonth, group.subconcepto);
                   return (
                     <div className={`gastos-subconcept-row ${showMonthComparison ? 'is-current-month' : ''}`} key={group.subconcepto ?? '__otros__'}>
                       <span className="gastos-subconcept-name">{group.subconcepto ?? 'Otros'}</span>
-                      <div className={`gastos-subconcept-track ${signedBreakdown ? 'is-signed' : ''}`} aria-label={signedBreakdown ? `${group.valor.toFixed(2)}${symbol}` : `${percentage.toFixed(0)} %`}>
+                      <div className={`gastos-subconcept-track ${signedBreakdown ? 'is-signed' : ''}`} aria-hidden="true">
                         <span style={{
-                          width: `${percentage}%`,
-                          marginLeft: signedBreakdown ? `${group.valor < 0 ? 50 - percentage : 50}%` : undefined,
-                          minWidth: group.valor === 0 ? 0 : undefined,
-                          backgroundColor: subconceptColors[index % subconceptColors.length],
+                          ...barGeometry(group.valor, maxSubgroupValue, signedBreakdown),
+                          backgroundColor: signedColor(group.valor, maxSubgroupValue),
                         }} />
                       </div>
-                      <strong>{(group.valor * scale).toFixed(2)}{symbol}{unit}</strong>
+                      <strong style={{ width: `${subgroupAmountWidth}ch`, color: signedColor(group.valor, maxSubgroupValue, true) }}>{(group.valor * scale).toFixed(2)}{symbol}{unit}</strong>
                       {showMonthComparison && (
                         <span className="gastos-subconcept-comparison">
                           {comparisonChips(subgroupComparison.historicalAverage, subgroupComparison.thisMonth, subgroupComparison.lastMonth, true)}

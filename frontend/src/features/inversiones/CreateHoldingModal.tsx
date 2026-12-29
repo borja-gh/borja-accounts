@@ -11,24 +11,25 @@ interface Props {
   open: boolean;
   account: AccountId;
   currency: Currency;
+  reportCurrency?: Currency;
   caja: number;
   portfolios: string[];
   onClose: () => void;
   onCreated: () => void;
 }
 
-export function CreateHoldingModal({ open, account, currency, caja, portfolios, onClose, onCreated }: Props) {
+export function CreateHoldingModal({ open, account, currency, reportCurrency, caja, portfolios, onClose, onCreated }: Props) {
   const [portfolio, setPortfolio] = useState('');
   const [ticker, setTicker] = useState('');
   const [company, setCompany] = useState('');
   const [shares, setShares] = useState('');
   const [price, setPrice] = useState('');
-  const [fee, setFee] = useState('0');
+  const [buyCommission, setBuyCommission] = useState('0');
   const [usdPrice, setUsdPrice] = useState('');
   const [exchangeRate, setExchangeRate] = useState('');
   const [fecha, setFecha] = useState(localISODateTime());
   const showToast = useToast();
-  const needsUsdHelper = currency !== 'USD';
+  const needsUsdHelper = !reportCurrency && currency !== 'USD';
 
   useEffect(() => {
     if (open) {
@@ -37,7 +38,7 @@ export function CreateHoldingModal({ open, account, currency, caja, portfolios, 
       setCompany('');
       setShares('');
       setPrice('');
-      setFee('0');
+      setBuyCommission('0');
       setUsdPrice('');
       setExchangeRate('');
       setFecha(localISODateTime());
@@ -57,9 +58,10 @@ export function CreateHoldingModal({ open, account, currency, caja, portfolios, 
   const capital = useMemo(() => {
     const s = parseDecimal(shares);
     const p = parseDecimal(price);
-    if (!(s > 0) || !(p > 0)) return null;
-    return Math.round(s * p * 100) / 100;
-  }, [shares, price]);
+    const fee = parseDecimal(buyCommission.trim() || '0');
+    if (!(s > 0) || !(p > 0) || !(fee >= 0)) return null;
+    return s * p + fee;
+  }, [shares, price, buyCommission]);
 
   function applyUsdConversion() {
     const usd = parseDecimal(usdPrice);
@@ -68,7 +70,7 @@ export function CreateHoldingModal({ open, account, currency, caja, portfolios, 
       showToast('Introduce precio en USD y tipo de cambio', 'err');
       return;
     }
-    setPrice((Math.round(usd * rate * 10000) / 10000).toFixed(4));
+    setPrice(String(Number((usd * rate).toFixed(8))));
   }
 
   if (!open) return null;
@@ -78,7 +80,7 @@ export function CreateHoldingModal({ open, account, currency, caja, portfolios, 
     const trimmedTicker = ticker.trim().toUpperCase();
     const sharesNum = parseDecimal(shares);
     const priceNum = parseDecimal(price);
-    const feeNum = fee.trim() === '' ? 0 : parseDecimal(fee);
+    const feeNum = parseDecimal(buyCommission.trim() || '0');
     if (!trimmedPortfolio) {
       showToast('Introduce el nombre de la cartera', 'err');
       return;
@@ -103,11 +105,11 @@ export function CreateHoldingModal({ open, account, currency, caja, portfolios, 
       const body = await createPortfolioHolding(account, {
         portfolio: trimmedPortfolio,
         ticker: trimmedTicker,
+        ...(reportCurrency ? { currency: reportCurrency } : {}),
         company: company.trim() || undefined,
         shares: sharesNum,
         price: priceNum,
-        capital: capital ?? undefined,
-        fee: feeNum,
+        buyCommission: feeNum,
         fecha,
       });
       if (!body.ok) {
@@ -157,12 +159,19 @@ export function CreateHoldingModal({ open, account, currency, caja, portfolios, 
           <input type="text" inputMode="decimal" placeholder="0" value={shares} onChange={(e) => setShares(e.target.value)} />
         </div>
         <div className="fg">
-          <label>{`Precio medio (${currency})`}</label>
+          <label>{`Precio de compra bruto (${currency})`}</label>
           <input type="text" inputMode="decimal" placeholder="0.0000" value={price} onChange={(e) => setPrice(e.target.value)} />
         </div>
         <div className="fg">
-          <label>{`Comisión (${currency})`}</label>
-          <input type="text" inputMode="decimal" placeholder="0.00" value={fee} onChange={(e) => setFee(e.target.value)} />
+          <label htmlFor="holding-buy-commission">{`Comisión de compra (${currency})`}</label>
+          <input
+            id="holding-buy-commission"
+            type="text"
+            inputMode="decimal"
+            placeholder="0.00"
+            value={buyCommission}
+            onChange={(e) => setBuyCommission(e.target.value)}
+          />
         </div>
         {needsUsdHelper && (
           <>
@@ -189,7 +198,7 @@ export function CreateHoldingModal({ open, account, currency, caja, portfolios, 
           <DateTimeField className="date-input" value={fecha} onChange={setFecha} />
         </div>
         {capital != null && (
-          <span className="hint-total">{`Capital (sin comisión) ${money(capital, currency)}`}</span>
+          <span className="hint-total">{`Invertido con comisión ${money(capital, currency)}`}</span>
         )}
         <div className="modal-actions">
           <button className="btn btn-ghost" onClick={onClose}>
