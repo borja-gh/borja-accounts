@@ -44,3 +44,14 @@ export function issueToken(name: string, grants: Record<string, Permission[]>, d
 export function revokeToken(id: string) {
   return request<void>(`/${encodeURIComponent(id)}/revoke`, { method: 'POST' });
 }
+
+export function updateTokenGrants(id: string, grants: Record<string, Permission[]>) {
+  return request<AgentToken>(`/${encodeURIComponent(id)}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ grants }),
+  });
+}
+
+export function rotateToken(id: string) {
+  return request<IssuedToken>(`/${encodeURIComponent(id)}/rotate`, { method: 'POST' });
+}

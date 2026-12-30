@@ -76,6 +76,50 @@ class AgentTokenRepository:
             return [dict(zip(("id", "name", "created_at", "expires_at", "revoked_at"), row),
                          grants=self.grants(row[0])) for row in rows]
 
+    def _public(self, row):
+        return dict(zip(("id", "name", "created_at", "expires_at", "revoked_at"), row),
+                     grants=self.grants(row[0]))
+
+    def _require_active(self, conn, token_id):
+        row = conn.execute(
+            "SELECT id, name, created_at, expires_at, revoked_at FROM agent_tokens WHERE id = ?",
+            (token_id,),
+        ).fetchone()
+        if row is None:
+            raise AgentAPIError(404, "token_not_found", "Token no encontrado.")
+        if row[4] is not None or datetime.fromisoformat(row[3]) <= now_utc():
+            raise AgentAPIError(409, "token_not_active", "Solo se pueden editar o rotar tokens activos.")
+        return row
+
+    def _validate_grants(self, grants):
+        if not grants:
+            raise AgentAPIError(422, "invalid_permissions", "Selecciona permisos explícitos por cuenta.")
+        for account_id, permissions in grants.items():
+            self.repository.get_account(account_id)
+            if not permissions or not set(permissions) <= PERMISSIONS:
+                raise AgentAPIError(422, "invalid_permissions", "Selecciona permisos explícitos por cuenta.")
+
+    def update_grants(self, token_id, grants):
+        with self.repository.transaction() as conn:
+            row = self._require_active(conn, token_id)
+            self._validate_grants(grants)
+            conn.execute("DELETE FROM agent_grants WHERE token_id = ?", (token_id,))
+            conn.executemany("INSERT INTO agent_grants VALUES (?, ?, ?)", [
+                (token_id, account_id, permission)
+                for account_id, permissions in grants.items() for permission in dict.fromkeys(permissions)
+            ])
+            return self._public(row)
+
+    def rotate(self, token_id):
+        secret = "ba_" + secrets.token_urlsafe(32)
+        with self.repository.transaction() as conn:
+            row = self._require_active(conn, token_id)
+            conn.execute(
+                "UPDATE agent_tokens SET secret_hash = ? WHERE id = ?",
+                (hashlib.sha256(secret.encode()).hexdigest(), token_id),
+            )
+            return {**self._public(row), "secret": secret}
+
     def revoke(self, token_id):
         with self.repository.transaction() as conn:
             result = conn.execute(

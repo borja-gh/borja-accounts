@@ -48,7 +48,7 @@ describe('AgentTokensPanel', () => {
   it('consulta la documentación con Bearer sin poner el token en la URL ni guardarlo', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(reply({ tokens: [] }))
-      .mockResolvedValueOnce(reply({ info: { version: '0.4.1' }, paths: { '/accounts': { get: { summary: 'Listar cuentas concedidas' } } } }));
+      .mockResolvedValueOnce(reply({ info: { version: '0.4.2' }, paths: { '/accounts': { get: { summary: 'Listar cuentas concedidas' } } } }));
     vi.stubGlobal('fetch', fetchMock);
     render(<AgentTokensPanel accounts={accounts} />);
     await screen.findByText('No hay tokens emitidos.');
@@ -118,6 +118,119 @@ describe('AgentTokensPanel', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('/api/agent-tokens/synthetic-id/revoke', expect.objectContaining({ method: 'POST' }));
     expect(screen.queryByRole('button', { name: 'Revocar Synthetic agent' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Copiar token' })).not.toBeInTheDocument();
+  });
+
+  it('oculta revocados en historial plegado, quita de la vista y persiste', async () => {
+    const revoked = { ...token, id: 'revoked-id', name: 'Old agent', revoked_at: '2025-02-01T10:00:00Z' };
+    const fetchMock = vi.fn().mockResolvedValue(reply({ tokens: [token, revoked] }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<AgentTokensPanel accounts={accounts} />);
+    const history = await screen.findByText('Historial de revocados (1)');
+    expect(history.closest('details')).not.toHaveAttribute('open');
+    expect(screen.getByText('Old agent')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar de la vista' }));
+    expect(screen.queryByText('Old agent')).not.toBeInTheDocument();
+    expect(screen.getByText('Historial de revocados (0)')).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem('borja-accounts:agent-tokens:hidden-revoked') || '[]')).toEqual(['revoked-id']);
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar revocados ocultos' }));
+    expect(screen.getByText('Old agent')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Limpiar todos los revocados' }));
+    expect(screen.queryByText('Old agent')).not.toBeInTheDocument();
+    expect(screen.getByText('Synthetic agent')).toBeInTheDocument();
+  });
+
+  it('edita permisos precargados y cancela sin enviar', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(reply({ tokens: [token] }))
+      .mockResolvedValueOnce(reply({ ...token, grants: { cash: ['movements:read', 'balances:read'] } }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<AgentTokensPanel accounts={accounts} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar permisos' }));
+    expect(screen.getByRole('button', { name: 'Guardar permisos' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Editar permisos' }));
+    fireEvent.click(within(screen.getAllByRole('group', { name: 'Synthetic cash' }).at(-1)!).getByLabelText('Consultar saldo'));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar permisos' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/agent-tokens/synthetic-id');
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'PUT' });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).grants).toEqual({ cash: ['movements:read', 'balances:read'] });
+    await screen.findByText(/Permisos actualizados/);
+    expect(screen.getAllByText('Consultar saldo').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('rota el secreto solo tras confirmar y lo muestra una vez', async () => {
+    const copy = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
+    const fetchMock = vi.fn().mockResolvedValueOnce(reply({ tokens: [token] }))
+      .mockResolvedValueOnce(reply({ ...token, secret: 'ba_rotated_once' }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<AgentTokensPanel accounts={accounts} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Rotar secreto de Synthetic agent' }));
+    expect(screen.getByText(/invalidará inmediatamente el actual/)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar rotación' }));
+    await screen.findByText('ba_rotated_once');
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/agent-tokens/synthetic-id/rotate');
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar nuevo secreto' }));
+    await waitFor(() => expect(copy).toHaveBeenCalledWith('ba_rotated_once'));
+    expect(screen.getByText('ba_rotated_once').closest('li')).toHaveTextContent('Synthetic agent');
+    expect(screen.queryByRole('button', { name: 'Copiar token' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ocultar secreto' }));
+    expect(screen.queryByText('ba_rotated_once')).not.toBeInTheDocument();
+    expect(window.localStorage.getItem('ba_rotated_once')).toBeNull();
+  });
+
+
+  it('muestra el secreto rotado junto a su token y hace scroll a él', async () => {
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: scroll, configurable: true });
+    const fetchMock = vi.fn().mockResolvedValueOnce(reply({ tokens: [token] }))
+      .mockResolvedValueOnce(reply({ ...token, secret: 'ba_rotated_near' }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<AgentTokensPanel accounts={accounts} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Rotar secreto de Synthetic agent' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar rotación' }));
+    await screen.findByText('ba_rotated_near');
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(screen.getByText('ba_rotated_near').closest('li')).toHaveTextContent('Synthetic agent');
+    expect(screen.getByRole('button', { name: 'Copiar nuevo secreto' })).toBeInTheDocument();
+  });
+
+  it('no abre editor y confirmación de rotación a la vez y conserva la cancelación', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply({ tokens: [token] })));
+    render(<AgentTokensPanel accounts={accounts} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar permisos' }));
+    expect(screen.getByRole('button', { name: /Rotar secreto/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('button', { name: 'Guardar permisos' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Rotar secreto de Synthetic agent' }));
+    expect(screen.getByRole('button', { name: 'Editar permisos' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('button', { name: 'Confirmar rotación' })).not.toBeInTheDocument();
+  });
+
+  it('muestra errores de guardar junto a la fila y mantiene el editor abierto', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(reply({ tokens: [token] }))
+      .mockResolvedValueOnce(reply({ error: { message: 'Permiso no válido' } }, 422));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<AgentTokensPanel accounts={accounts} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar permisos' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar permisos' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Permiso no válido');
+    expect(alert.closest('li')).toHaveTextContent('Synthetic agent');
+    expect(screen.getByRole('button', { name: 'Guardar permisos' })).toBeInTheDocument();
+  });
+
+  it('no ofrece editar ni rotar caducados', async () => {
+    const expired = { ...token, expires_at: '2020-01-01T10:00:00Z' };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply({ tokens: [expired] })));
+    render(<AgentTokensPanel accounts={accounts} />);
+    await screen.findByText('Caducado');
+    expect(screen.queryByRole('button', { name: 'Editar permisos' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Rotar secreto/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revocar Synthetic agent' })).toBeInTheDocument();
   });
 
   it('expone errores de carga y permite copiar la conexión sin secreto', async () => {

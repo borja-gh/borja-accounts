@@ -76,7 +76,7 @@ def schema(tmp_path_factory):
     assert response.status_code == 200
     assert response.headers["cache-control"] == "private, no-store"
     assert response.headers["vary"] == "Authorization"
-    assert response.json()["info"]["version"] == "0.4.1"
+    assert response.json()["info"]["version"] == "0.4.2"
     return response.json()
 
 
