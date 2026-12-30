@@ -45,6 +45,70 @@ describe('AgentTokensPanel', () => {
     expect(screen.queryByRole('button', { name: 'Copiar token' })).not.toBeInTheDocument();
   });
 
+  it('consulta la documentación con Bearer sin poner el token en la URL ni guardarlo', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(reply({ tokens: [] }))
+      .mockResolvedValueOnce(reply({ info: { version: '0.4.1' }, paths: { '/accounts': { get: { summary: 'Listar cuentas concedidas' } } } }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<AgentTokensPanel accounts={accounts} />);
+    await screen.findByText('No hay tokens emitidos.');
+    const input = screen.getByPlaceholderText('Token vigente');
+    fireEvent.change(input, { target: { value: 'ba_synthetic_docs' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ver documentación con este token' }));
+    expect(await screen.findByText(/GET/)).toBeInTheDocument();
+    expect(screen.getByText('/accounts')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith(`${window.location.origin}/api/v1/openapi.json`,
+      expect.objectContaining({ headers: { Authorization: 'Bearer ba_synthetic_docs' }, cache: 'no-store' }));
+    expect(input).toHaveValue('');
+    expect(window.localStorage.getItem('ba_synthetic_docs')).toBeNull();
+  });
+
+  it('limpia la documentación mostrada al revocar', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(reply({ tokens: [token] }))
+      .mockResolvedValueOnce(reply({ paths: { '/accounts': { get: { summary: 'Listar cuentas concedidas' } } } }))
+      .mockResolvedValueOnce(reply(null, 204));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<AgentTokensPanel accounts={accounts} />);
+    await screen.findByRole('button', { name: 'Revocar Synthetic agent' });
+    const input = screen.getByPlaceholderText('Token vigente');
+    fireEvent.change(input, { target: { value: 'ba_synthetic_docs' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ver documentación con este token' }));
+    expect(await screen.findByText('/accounts')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Revocar Synthetic agent' }));
+    await screen.findByText(/Token revocado/);
+    expect(screen.queryByText('/accounts')).not.toBeInTheDocument();
+  });
+
+  it('no repopula la documentación de una consulta en vuelo tras revocar', async () => {
+    let resolveDocs: (value: unknown) => void = () => undefined;
+    const docsResponse = new Promise((resolve) => { resolveDocs = resolve; });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(reply({ tokens: [token] }))
+      .mockImplementationOnce(() => docsResponse)
+      .mockResolvedValueOnce(reply(null, 204))
+      .mockResolvedValueOnce(reply({ paths: { '/accounts/{account_id}/balance': { get: { summary: 'Consultar el saldo de una cuenta' } } } }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<AgentTokensPanel accounts={accounts} />);
+    await screen.findByRole('button', { name: 'Revocar Synthetic agent' });
+    const input = screen.getByPlaceholderText('Token vigente');
+    fireEvent.change(input, { target: { value: 'ba_synthetic_docs' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ver documentación con este token' }));
+    expect(screen.getByText('Cargando…')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Revocar Synthetic agent' }));
+    await screen.findByText(/Token revocado/);
+    expect(screen.queryByText('Cargando…')).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'ba_synthetic_second' } });
+    expect(screen.getByRole('button', { name: 'Ver documentación con este token' })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Ver documentación con este token' }));
+    expect(await screen.findByText('/accounts/{account_id}/balance')).toBeInTheDocument();
+    resolveDocs(reply({ paths: { '/accounts': { get: { summary: 'Listar cuentas concedidas' } } } }));
+    await waitFor(() => {
+      expect(screen.getByText('/accounts/{account_id}/balance')).toBeInTheDocument();
+      expect(screen.queryByText('/accounts')).not.toBeInTheDocument();
+    });
+  });
+
   it('revoca sin volver a recibir el secreto', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(reply({ tokens: [token] })).mockResolvedValueOnce(reply(null, 204));
     vi.stubGlobal('fetch', fetchMock);

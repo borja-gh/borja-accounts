@@ -16,7 +16,7 @@ from application.use_cases.transfer_between_accounts import TransferBetweenAccou
 from domain.entities import Account, Movement
 from domain.services.ledger import LedgerService
 from domain.value_objects import AccountKind
-from infrastructure.persistence.sqlite.agent_tokens import AgentTokenRepository
+from infrastructure.persistence.sqlite.agent_tokens import AgentTokenRepository, PERMISSIONS
 from infrastructure.persistence.sqlite.repository import SQLiteMovementRepository
 
 OLD_PERMISSIONS = ["movements:read", "movements:create", "movements:update", "balances:read", "expenses:read"]
@@ -269,6 +269,7 @@ def test_monthly_report_masks_counterparty(api):
 
 def test_openapi_contract_covers_v04(api):
     client, repository = api
+    issue(client, repository, {"cash": sorted(PERMISSIONS), "investment": sorted(PERMISSIONS)})
     schema = client.get("/api/v1/openapi.json").json()
     operations = [op for methods in schema["paths"].values() for op in methods.values()]
     assert len(operations) == 32
@@ -447,6 +448,7 @@ def test_monthly_new_format_masks_linked_movements(api):
 
 def test_openapi_declares_204_and_real_response_schemas(api):
     client, repository = api
+    issue(client, repository, {"cash": sorted(PERMISSIONS), "investment": sorted(PERMISSIONS)})
     schema = client.get("/api/v1/openapi.json").json()
     operations = {}
     for path, methods in schema["paths"].items():

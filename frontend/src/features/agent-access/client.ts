@@ -19,7 +19,6 @@ export interface AgentToken {
 export interface IssuedToken extends AgentToken { secret: string }
 
 export const connectionUrl = `${window.location.origin}/api/v1`;
-export const documentationUrl = `${connectionUrl}/docs`;
 export const openApiUrl = `${connectionUrl}/openapi.json`;
 
 async function request<T>(path = '', options?: RequestInit): Promise<T> {

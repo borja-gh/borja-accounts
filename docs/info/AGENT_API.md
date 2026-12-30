@@ -12,10 +12,14 @@ export UV_PROJECT_ENVIRONMENT="$HOME/.venvs/borja-accounts"
 uv run --frozen uvicorn app.agent_api_server:app --host 127.0.0.1 --port 8002
 ```
 
-El contrato OpenAPI está en `/api/v1/openapi.json` y la documentación
-interactiva en `/api/v1/docs`. Usa la URL que imprime el launcher para un
-agente remoto. Las rutas administrativas y el frontend se sirven en el
-listener local de la aplicación.
+El contrato OpenAPI está en `/api/v1/openapi.json` y exige el mismo
+`Authorization: Bearer` que el resto de la API, en ambos listeners. La
+respuesta es el contrato filtrado para ese token: sin credenciales,
+inválidas, caducadas o revocadas responde `401` sin esquema. La página
+`/api/v1/docs` no descarga el contrato por sí sola: pide un token, lo usa
+solo en la pestaña para consultar `/openapi.json` y lo descarta. Usa la URL
+que imprime el launcher para un agente remoto. Las rutas administrativas y
+el frontend se sirven en el listener local de la aplicación.
 
 ## Contrato OpenAPI
 
@@ -34,6 +38,27 @@ el resto, de `AgentAPIError`. El FX del consolidado y de las
 transferencias entre divisas es siempre explícito en la petición: no hay
 refresco de precios ni de tipos de cambio, ni venta parcial de lotes.
 
+Cada petición genera el esquema desde la tabla y lo recorta por token: una
+operación solo aparece si el token concede su permiso en una cuenta
+existente y, cuando aplica, de ese tipo (presupuestos y mensual en `CASH`;
+cartera en `INVESTMENT`). Las transferencias de escritura exigen el
+permiso en dos cuentas distintas o en una sola `MIXED`. Se podan los
+esquemas que no quedan alcanzables por las operaciones conservadas, las
+tags que no conservan operaciones y los metadatos de `401` sin esquema.
+La respuesta lleva `Cache-Control: private, no-store` y
+`Vary: Authorization`, y no se reutiliza entre peticiones. La
+enumeración de `permissions` en `AccountResponse` y el ejemplo de
+`GET /accounts` se ajustan a los permisos otorgados en cuentas existentes
+para ese token, con ejemplo vacío y sin `enum` cuando no hay ninguno; en
+perfiles de solo lectura, la descripción global no menciona escrituras.
+No hay esquemas automáticos en la raíz ni `ReDoc`: `/api/v1/docs` es solo
+una carcasa pública sin esquema, un formulario que pide el token y
+consulta el JSON autenticado; la documentación útil en navegador vive en
+Ajustes y consulta `/api/v1/openapi.json` con el token en memoria, sin URL
+ni almacenamiento persistente. El launcher de Funnel comprueba la
+preparación y la publicación con un `401` sin esquema, no descargando el
+contrato.
+
 ## Autorización
 
 Cada petición usa `Authorization: Bearer <secret>`. El secreto aleatorio
@@ -47,10 +72,9 @@ clave foránea; recrear el mismo slug no recupera acceso. La revocación y
 caducidad se validan en cada petición, dentro de la misma transacción que
 la operación.
 
-Los permisos de v0.4.0 son opt-in: emitir un token nuevo no concede nada
-por defecto y ningún token emitido antes conserva más permisos de los que
-se le dieron. Los nuevos permisos amplían el catálogo; no hay migración
-de grants.
+Los permisos son opt-in: emitir un token nuevo no concede nada por
+defecto y ningún token emitido antes conserva más permisos de los que se
+le dieron. No hay migración de grants.
 
 | Permiso | Superficie |
 | --- | --- |
@@ -325,7 +349,9 @@ clientes locales sin Origin se consideran el propietario local.
 **Acceso para agentes** permite elegir cuentas, permisos y caducidad, y
 revocar tokens emitidos. El panel mantiene el secreto en memoria hasta que
 se cierra o confirmas que lo has guardado. Puedes copiar por separado el
-token, la URL base y el enlace OpenAPI.
+token, la URL base y el enlace OpenAPI, y consultar la documentación
+filtrada con un token vigente: el panel lo envía solo en la petición, sin
+ponerlo en la URL ni en almacenamiento persistente.
 
 La tabla local solicita `GET /api/data/{cuenta}?include_identity=true`.
 Recibe `_etag`, que incorpora la identidad y la versión de cada fila

@@ -2,9 +2,12 @@
 
 La documentación de cada operación vive aquí, no en los decoradores de
 ``agent_api.py``: una única tabla por ``operationId`` con grant exacto,
-parámetros, ejemplo sintético y el conjunto de errores realmente
-alcanzables por esa operación. ``build_openapi`` genera el esquema con
-FastAPI y lo enriquece sin tocar lógica ni persistencia.
+tipo de cuenta y requisito de pareja en transferencias, parámetros,
+ejemplo sintético y el conjunto de errores realmente alcanzables por esa
+operación. ``build_openapi`` genera el esquema con FastAPI y lo enriquece
+sin tocar lógica ni persistencia. ``filter_openapi_for_token`` lo recorta
+por token a las operaciones disponibles según esos metadatos y poda los
+esquemas no alcanzables por las operaciones conservadas.
 
 Los ejemplos son sintéticos y se validan contra los modelos Pydantic en
 ``tests/test_openapi_contract.py``. Los códigos de error ``400`` y los
@@ -184,6 +187,9 @@ GENERIC_PARAMS = {
 
 OPERATIONS = {
     "listGrantedAccounts": {
+        "grant": None,
+        "kind": None,
+        "requires_pair": False,
         "summary": "Listar cuentas concedidas",
         "description": "Sin permiso concreto: basta un token vigente. Devuelve solo las cuentas "
                        "concedidas, con sus permisos efectivos. No incluye saldos ni configuración.",
@@ -195,6 +201,9 @@ OPERATIONS = {
         }],
     },
     "listMovements": {
+        "grant": 'movements:read',
+        "kind": None,
+        "requires_pair": False,
         "summary": "Listar movimientos de una cuenta",
         "description": "Requiere `movements:read` en la cuenta. Los filtros de fecha son inclusivos, "
                        "tipo y concepto son exactos y el orden es cronológico estable. Los "
@@ -208,6 +217,9 @@ OPERATIONS = {
         "response_example": {"items": [_movement()], "total": 1, "offset": 0, "limit": 50},
     },
     "createMovement": {
+        "grant": 'movements:create',
+        "kind": None,
+        "requires_pair": False,
         "summary": "Crear un movimiento",
         "description": "Requiere `movements:create` en la cuenta e `Idempotency-Key`. Tipos: Gasto, "
                        "Devolución, Ingreso o Nómina; la cuenta puede restringirlos. En cuentas "
@@ -230,6 +242,9 @@ OPERATIONS = {
         "success": "Recibo del movimiento creado; la cabecera ETag es su versión.",
     },
     "getMovement": {
+        "grant": 'movements:read',
+        "kind": None,
+        "requires_pair": False,
         "summary": "Consultar un movimiento",
         "description": "Requiere `movements:read` en la cuenta. Devuelve el movimiento y su versión "
                        "en la cabecera `ETag`; úsala como `If-Match` al editar o borrar.",
@@ -241,6 +256,9 @@ OPERATIONS = {
         "response_example": _movement(),
     },
     "updateMovement": {
+        "grant": 'movements:update',
+        "kind": None,
+        "requires_pair": False,
         "summary": "Editar un movimiento ordinario",
         "description": "Requiere `movements:update` en la cuenta e `If-Match` con el ETag de la "
                        "lectura. Solo movimientos ordinarios sin enlace; aperturas, transferencias "
@@ -264,6 +282,9 @@ OPERATIONS = {
         "success": "Recibo con la versión nueva; la cabecera ETag la repite.",
     },
     "deleteMovement": {
+        "grant": 'movements:delete',
+        "kind": None,
+        "requires_pair": False,
         "summary": "Borrar un movimiento ordinario",
         "description": "Requiere `movements:delete` en la cuenta e `If-Match`. Borra solo "
                        "movimientos ordinarios; aperturas, patas de transferencia y movimientos "
@@ -282,6 +303,9 @@ OPERATIONS = {
         "success": "Borrado. Sin cuerpo.",
     },
     "listMovementConcepts": {
+        "grant": 'movements:read',
+        "kind": None,
+        "requires_pair": False,
         "summary": "Listar conceptos y subconceptos históricos",
         "description": "Requiere `movements:read` en la cuenta. Catálogo de todo el histórico, "
                        "agrupado por tipo; excluye transferencias y sus movimientos enlazados. "
@@ -295,6 +319,9 @@ OPERATIONS = {
             {"concept": "Synthetic market", "subconcepts": ["Market"]}]}],
     },
     "getAccountBalance": {
+        "grant": 'balances:read',
+        "kind": None,
+        "requires_pair": False,
         "summary": "Consultar el saldo de una cuenta",
         "description": "Requiere `balances:read` en la cuenta. Saldo nativo, o hasta la fecha "
                        "`at` (inclusiva) si se envía. En cuentas MIXED, `currency` es obligatoria. "
@@ -308,6 +335,9 @@ OPERATIONS = {
                              "at": "2025-01-15T12:00:00"},
     },
     "getNetExpenses": {
+        "grant": 'expenses:read',
+        "kind": None,
+        "requires_pair": False,
         "summary": "Gasto neto por concepto",
         "description": "Requiere `expenses:read` en la cuenta. Calcula Gasto menos Devolución en la "
                        "moneda seleccionada. Las transferencias enlazadas son neutras; en CASH las "
@@ -322,6 +352,9 @@ OPERATIONS = {
                                            "net_expense": 10.0}]},
     },
     "listBudgets": {
+        "grant": 'budgets:read',
+        "kind": 'CASH',
+        "requires_pair": False,
         "summary": "Listar presupuestos",
         "description": "Requiere `budgets:read` en la cuenta. Solo cuentas CASH. Cada "
                        "presupuesto incluye su `version` (hash del estado almacenado) para usar "
@@ -334,6 +367,9 @@ OPERATIONS = {
         "response_example": [_budget()],
     },
     "createBudget": {
+        "grant": 'budgets:write',
+        "kind": 'CASH',
+        "requires_pair": False,
         "summary": "Crear un presupuesto",
         "description": "Requiere `budgets:write` en la cuenta e `Idempotency-Key`. Solo cuentas "
                        "CASH. Si ya existe uno para ese periodo y divisa, devuelve 409: edítalo "
@@ -355,6 +391,9 @@ OPERATIONS = {
         "success": "Presupuesto creado; la cabecera ETag es su versión.",
     },
     "getBudgetStatus": {
+        "grant": 'budgets:read',
+        "kind": 'CASH',
+        "requires_pair": False,
         "summary": "Estado de un presupuesto",
         "description": "Requiere `budgets:read` en la cuenta. Solo cuentas CASH. Gastado, "
                        "restante y porcentaje del periodo indicado, con `reference` como fecha de "
@@ -371,6 +410,9 @@ OPERATIONS = {
         },
     },
     "getBudget": {
+        "grant": 'budgets:read',
+        "kind": 'CASH',
+        "requires_pair": False,
         "summary": "Consultar un presupuesto",
         "description": "Requiere `budgets:read` en la cuenta. Devuelve el presupuesto y su versión "
                        "en la cabecera `ETag` para editarlo o borrarlo.",
@@ -385,6 +427,9 @@ OPERATIONS = {
         "response_example": _budget(),
     },
     "updateBudget": {
+        "grant": 'budgets:write',
+        "kind": 'CASH',
+        "requires_pair": False,
         "summary": "Cambiar el importe de un presupuesto",
         "description": "Requiere `budgets:write` en la cuenta e `If-Match`. Solo cambia "
                        "`amount`: periodo y divisa son fijos tras el alta.",
@@ -398,6 +443,9 @@ OPERATIONS = {
         "success": "Presupuesto actualizado; la cabecera ETag es su versión nueva.",
     },
     "deleteBudget": {
+        "grant": 'budgets:delete',
+        "kind": 'CASH',
+        "requires_pair": False,
         "summary": "Borrar un presupuesto",
         "description": "Requiere `budgets:delete` en la cuenta (no basta `budgets:write`) e "
                        "`If-Match`. Éxito: 204 sin cuerpo.",
@@ -409,6 +457,9 @@ OPERATIONS = {
         "success": "Borrado. Sin cuerpo.",
     },
     "listTransfers": {
+        "grant": 'transfers:read',
+        "kind": None,
+        "requires_pair": False,
         "summary": "Informe de transferencias enlazadas",
         "description": "Requiere `transfers:read` en la cuenta indicada. Totales de por vida y "
                        "movimientos de la ventana, sin etiquetas ni conceptos de la contraparte. "
@@ -425,6 +476,9 @@ OPERATIONS = {
         },
     },
     "createTransfer": {
+        "grant": 'transfers:write',
+        "kind": None,
+        "requires_pair": True,
         "summary": "Crear una transferencia entre cuentas",
         "description": "Requiere `transfers:write` en el origen **y** en el destino e "
                        "`Idempotency-Key` (aislada por token y origen). Crea ambas patas en una "
@@ -454,6 +508,9 @@ OPERATIONS = {
         "success": "Ambas patas creadas. No devuelve concepto ni subconcepto.",
     },
     "updateTransfer": {
+        "grant": 'transfers:write',
+        "kind": None,
+        "requires_pair": True,
         "summary": "Editar fecha o subconcepto de una transferencia",
         "description": "Requiere `transfers:write` en ambas cuentas e `If-Match` con el ETag de "
                        "una pata. Edita fecha o subconcepto de ambas patas; importe, divisa y tipo "
@@ -476,6 +533,9 @@ OPERATIONS = {
         "success": "Pata actualizada; la cabecera ETag es su versión nueva.",
     },
     "deleteTransfer": {
+        "grant": 'transfers:delete',
+        "kind": None,
+        "requires_pair": True,
         "summary": "Borrar una transferencia",
         "description": "Requiere `transfers:delete` en ambas cuentas (no basta `transfers:write`) "
                        "e `If-Match`. Borra ambas patas en una transacción. Éxito: 204 sin cuerpo.",
@@ -494,6 +554,9 @@ OPERATIONS = {
         "success": "Ambas patas borradas. Sin cuerpo.",
     },
     "listHoldings": {
+        "grant": 'holdings:read',
+        "kind": 'INVESTMENT',
+        "requires_pair": False,
         "summary": "Listar lotes abiertos",
         "description": "Requiere `holdings:read` en la cuenta. Solo lotes sin precio de cierre; "
                        "comisión de compra y de venta separadas. Los precios y el FX nunca se "
@@ -506,6 +569,9 @@ OPERATIONS = {
         "response_example": [_holding()],
     },
     "createHolding": {
+        "grant": 'holdings:write',
+        "kind": 'INVESTMENT',
+        "requires_pair": False,
         "summary": "Registrar una compra (lote)",
         "description": "Requiere `holdings:write` en la cuenta e `Idempotency-Key`. Solo cuentas "
                        "INVESTMENT. Basta con dos de `shares`, `price` y `capital`; el tercero se "
@@ -529,6 +595,9 @@ OPERATIONS = {
         "success": "Lote creado; la cabecera ETag es su versión.",
     },
     "listClosedHoldings": {
+        "grant": 'holdings:read',
+        "kind": 'INVESTMENT',
+        "requires_pair": False,
         "summary": "Listar lotes cerrados",
         "description": "Requiere `holdings:read` en la cuenta. Lotes con precio de cierre, "
                        "comisiones separadas, importe vendido y PnL.",
@@ -547,6 +616,9 @@ OPERATIONS = {
         }],
     },
     "getPortfolioReport": {
+        "grant": 'holdings:read',
+        "kind": 'INVESTMENT',
+        "requires_pair": False,
         "summary": "Informe de carteras",
         "description": "Requiere `holdings:read` en la cuenta. Posiciones abiertas por cartera y "
                        "posiciones cerradas con PnL, en la ventana indicada.",
@@ -570,6 +642,9 @@ OPERATIONS = {
         },
     },
     "getHolding": {
+        "grant": 'holdings:read',
+        "kind": 'INVESTMENT',
+        "requires_pair": False,
         "summary": "Consultar un lote",
         "description": "Requiere `holdings:read` en la cuenta. Devuelve el lote y su versión en la "
                        "cabecera `ETag` para editarlo o cerrarlo.",
@@ -581,6 +656,9 @@ OPERATIONS = {
         "response_example": _holding(),
     },
     "updateHolding": {
+        "grant": 'holdings:write',
+        "kind": 'INVESTMENT',
+        "requires_pair": False,
         "summary": "Editar la compra o la venta de un lote",
         "description": "Requiere `holdings:write` en la cuenta e `If-Match`. Una sola operación "
                        "por petición: edición de la compra (títulos, precio, invertido, ticker, "
@@ -600,6 +678,9 @@ OPERATIONS = {
         "success": "Lote actualizado; la cabecera ETag es su versión nueva.",
     },
     "closeHolding": {
+        "grant": 'holdings:write',
+        "kind": 'INVESTMENT',
+        "requires_pair": False,
         "summary": "Cerrar un lote (venta total)",
         "description": "Requiere `holdings:write` en la cuenta e `If-Match`. Vende el lote entero "
                        "con precio de cierre, comisión de venta y fecha explícitos. Un lote ya "
@@ -621,6 +702,9 @@ OPERATIONS = {
         "success": "Lote cerrado; la cabecera ETag es su versión nueva.",
     },
     "closePortfolio": {
+        "grant": 'holdings:write',
+        "kind": 'INVESTMENT',
+        "requires_pair": False,
         "summary": "Cerrar todos los lotes abiertos de una cartera",
         "description": "Requiere `holdings:write` en la cuenta e `Idempotency-Key`. Debe incluirse "
                        "exactamente una cotización por cada lote abierto de la cartera en la "
@@ -651,6 +735,9 @@ OPERATIONS = {
         "success": "Cartera cerrada; `closed_holdings` identifica cada lote cerrado.",
     },
     "closePosition": {
+        "grant": 'holdings:write',
+        "kind": 'INVESTMENT',
+        "requires_pair": False,
         "summary": "Cerrar todos los lotes abiertos de un ticker",
         "description": "Requiere `holdings:write` en la cuenta e `Idempotency-Key`. Un único "
                        "precio de cierre y comisión para todos los lotes abiertos del ticker en "
@@ -681,6 +768,9 @@ OPERATIONS = {
         "success": "Posición cerrada; `closed_holdings` identifica cada lote cerrado.",
     },
     "renamePortfolio": {
+        "grant": 'holdings:write',
+        "kind": 'INVESTMENT',
+        "requires_pair": False,
         "summary": "Renombrar una cartera",
         "description": "Requiere `holdings:write` en la cuenta e `Idempotency-Key`. Renombra la "
                        "cartera y sus conceptos persistidos. El nuevo nombre no puede contener "
@@ -702,6 +792,9 @@ OPERATIONS = {
         "success": "Cartera renombrada; `holdings` cuenta los lotes afectados.",
     },
     "getAccountKpis": {
+        "grant": 'kpis:read',
+        "kind": None,
+        "requires_pair": False,
         "summary": "KPIs de una cuenta",
         "description": "Requiere `kpis:read` en la cuenta. KPIs CASH o de inversión según el tipo "
                        "de cuenta, en la divisa indicada (obligatoria en MIXED).",
@@ -720,6 +813,9 @@ OPERATIONS = {
         },
     },
     "getConsolidatedKpis": {
+        "grant": 'consolidated:read',
+        "kind": None,
+        "requires_pair": False,
         "summary": "KPIs consolidados de las cuentas concedidas",
         "description": "Requiere `consolidated:read` en al menos una cuenta; solo se agregan las "
                        "cuentas con ese permiso, nunca todas las del token. Para cada divisa "
@@ -756,6 +852,9 @@ OPERATIONS = {
         },
     },
     "getMonthlyReport": {
+        "grant": 'monthly:read',
+        "kind": 'CASH',
+        "requires_pair": False,
         "summary": "Informe mensual de gastos",
         "description": "Requiere `monthly:read` en la cuenta. Solo cuentas CASH. Datos del "
                        "informe (resumen, por tipo, entradas y conciliación), sin rutas de "
@@ -911,13 +1010,106 @@ def _inject_error_schemas(schema):
                                    if key != "$defs"}
 
 
-def install_openapi(api):
-    cache = {}
+def _account_value(account, attribute):
+    value = getattr(account, attribute, None)
+    return value.value if hasattr(value, "value") else value
 
-    def _openapi():
-        if "schema" not in cache:
-            cache["schema"] = build_openapi(api)
-        return cache["schema"]
 
-    api.openapi = _openapi
-    return api
+def operation_available(operation_id, grants, accounts_by_id):
+    spec = OPERATIONS.get(operation_id)
+    if spec is None:
+        return False
+    grant = spec.get("grant")
+    if grant is None:
+        return True
+    kind = spec.get("kind")
+    matching = [
+        accounts_by_id[account_id] for account_id, permissions in grants.items()
+        if grant in permissions and account_id in accounts_by_id
+        and (kind is None or _account_value(accounts_by_id[account_id], "kind") == kind)
+    ]
+    if not matching:
+        return False
+    if spec.get("requires_pair"):
+        # Una transferencia necesita el permiso en origen y destino: dos
+        # cuentas distintas, o una sola MIXED con divisas distintas.
+        return len(matching) >= 2 or any(
+            _account_value(account, "currency") == "MIXED" for account in matching)
+    return True
+
+
+def _collect_refs(node, refs):
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/components/schemas/"):
+            refs.add(ref.rsplit("/", 1)[-1])
+        for value in node.values():
+            _collect_refs(value, refs)
+    elif isinstance(node, list):
+        for value in node:
+            _collect_refs(value, refs)
+
+
+WRITE_PERMISSIONS = frozenset({
+    "movements:create", "movements:update", "movements:delete",
+    "budgets:write", "budgets:delete",
+    "transfers:write", "transfers:delete", "holdings:write",
+})
+READ_ONLY_DESCRIPTION = (
+    "API de integración con grants explícitos por cuenta. Authorization: Bearer. "
+    "Fechas locales sin zona. Las lecturas no modifican datos. Los movimientos no incluyen saldo "
+    "y las transferencias ocultan concepto y subconcepto de la contraparte."
+)
+
+
+def _granted_permissions(grants, accounts_by_id):
+    return sorted({
+        permission for account_id, permissions in grants.items()
+        if account_id in accounts_by_id for permission in permissions
+    })
+
+
+def _restrict_account_response(schema, permissions):
+    items = (schema.get("components", {}).get("schemas", {})
+             .get("AccountResponse", {}).get("properties", {})
+             .get("permissions", {}).get("items", {}))
+    if permissions:
+        items["enum"] = list(permissions)
+    else:
+        items.pop("enum", None)
+    example = [{"id": ACCOUNT, "name": "Synthetic cash", "kind": "CASH",
+                "currency": "EUR", "permissions": list(permissions)}] if permissions else []
+    response = schema.get("paths", {}).get("/accounts", {}).get("get", {}).get("responses", {}).get("200", {})
+    content = response.get("content", {}).get("application/json", {})
+    if content:
+        content["example"] = example
+
+
+def filter_openapi_for_token(schema, grants, accounts_by_id):
+    permissions = _granted_permissions(grants, accounts_by_id)
+    if not WRITE_PERMISSIONS.intersection(permissions):
+        schema.setdefault("info", {})["description"] = READ_ONLY_DESCRIPTION
+    kept_paths = {}
+    for path, methods in schema.get("paths", {}).items():
+        kept = {
+            method: operation for method, operation in methods.items()
+            if operation_available(operation.get("operationId"), grants, accounts_by_id)
+        }
+        if kept:
+            kept_paths[path] = kept
+    schema["paths"] = kept_paths
+    components = schema.get("components", {})
+    schemas = components.get("schemas", {})
+    if schemas:
+        refs = set()
+        _collect_refs(kept_paths, refs)
+        while True:
+            expanded = set(refs)
+            for name in refs:
+                _collect_refs(schemas.get(name, {}), expanded)
+            if expanded == refs:
+                break
+            refs = expanded
+        components["schemas"] = {name: node for name, node in schemas.items() if name in refs}
+    _restrict_account_response(schema, permissions)
+    return schema

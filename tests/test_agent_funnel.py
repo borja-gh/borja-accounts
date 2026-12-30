@@ -11,7 +11,7 @@ import sys
 import termios
 import time
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -23,7 +23,6 @@ SPEC = importlib.util.spec_from_file_location("agent_funnel", ROOT / "scripts/ag
 funnel = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(funnel)
 HOSTNAME = "synthetic.example.ts.net"
-SCHEMA = {"openapi": "3.1.0", "paths": {"/api/v1/accounts": {}}}
 PORT_CAPABILITY = "https://tailscale.com/cap/funnel-ports?ports=443,8443,10000"
 
 
@@ -245,10 +244,11 @@ else:
             raise URLError("the simulated API has not opened its listener")
         if os.environ.get("SHIM_MODE") in ("public-unready", "hold-verifying") and url.startswith("https:"):
             raise URLError("not reachable")
-        result = {"openapi": "3.1.0", "paths": {}} if os.environ.get("SHIM_MODE") == "mismatch" and url.startswith("https:") else SCHEMA
-        if url.startswith("https:") and result == SCHEMA:
+        if os.environ.get("SHIM_MODE") == "mismatch" and url.startswith("https:"):
+            return io.BytesIO(b'{"openapi": "3.1.0", "paths": {}}')
+        if url.startswith("https:"):
             verified.touch()
-        return io.BytesIO(json.dumps(result).encode())
+        raise HTTPError(url, 401, "Unauthorized", {"WWW-Authenticate": "Bearer"}, io.BytesIO(b'{}'))
 
     monkeypatch.setattr(funnel.HTTP, "open", open_schema)
 
@@ -425,16 +425,17 @@ import json
 import os
 import sys
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 spec = importlib.util.spec_from_file_location("agent_funnel", {str(ROOT / "scripts/agent_funnel.py")!r})
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 def open_schema(url, timeout):
+    from urllib.error import HTTPError
     if not Path(os.environ["SHIM_API_READY"]).exists():
         raise URLError("the simulated API has not opened its listener")
     if os.environ["SHIM_MODE"] == "hold-verifying" and url.startswith("https:"):
         raise URLError("DNS propagation pending")
-    return io.BytesIO(json.dumps({SCHEMA!r}).encode())
+    raise HTTPError(url, 401, "Unauthorized", {{"WWW-Authenticate": "Bearer"}}, io.BytesIO(b'ok'))
 module.HTTP.open = open_schema
 if os.environ.get("SHIM_SUPERVISOR_PID"):
     Path(os.environ["SHIM_SUPERVISOR_PID"]).write_text(str(os.getpid()))
@@ -675,34 +676,29 @@ def public_wait(monkeypatch):
 
     monkeypatch.setattr(funnel, "time", clock)
     monkeypatch.setattr(funnel, "cli_json", cli_json)
-    monkeypatch.setattr(funnel, "schema", lambda url: SCHEMA)
+    monkeypatch.setattr(funnel, "api_ready", lambda url: True)
     return {"clock": clock, "api": api, "process": process, "status": status, "calls": calls}
 
 
 def verify_public(public_wait):
-    return funnel.wait_public("synthetic-cli", public_wait["api"], public_wait["process"], {}, HOSTNAME, SCHEMA, lambda: None)
+    return funnel.wait_public("synthetic-cli", public_wait["api"], public_wait["process"], {}, HOSTNAME, lambda: None)
 
 
 def test_https_can_succeed_near_end_of_ten_minute_dns_window(public_wait, monkeypatch, capsys):
     clock = public_wait["clock"]
 
-    def schema(url):
+    def ready(url):
         assert url == "https://" + HOSTNAME
-        if clock.now < 598:
-            raise URLError("DNS propagation pending")
-        return SCHEMA
+        return clock.now >= 598
 
-    monkeypatch.setattr(funnel, "schema", schema)
+    monkeypatch.setattr(funnel, "api_ready", ready)
     assert verify_public(public_wait) == "https://" + HOSTNAME
     assert clock.now == 598
     assert "Verificando HTTPS (hasta 10 minutos" in capsys.readouterr().out
 
 
 def test_https_verification_fails_at_ten_minutes_without_real_wait(public_wait, monkeypatch):
-    def schema(url):
-        raise URLError("DNS propagation pending")
-
-    monkeypatch.setattr(funnel, "schema", schema)
+    monkeypatch.setattr(funnel, "api_ready", lambda url: False)
     with pytest.raises(ValueError, match="en 10 minutos"):
         verify_public(public_wait)
     assert public_wait["clock"].now == 600
@@ -710,11 +706,11 @@ def test_https_verification_fails_at_ten_minutes_without_real_wait(public_wait, 
 
 
 def test_http_response_after_deadline_is_not_reported_as_success(public_wait, monkeypatch):
-    def schema(url):
+    def ready(url):
         public_wait["clock"].now = 601
-        return SCHEMA
+        return True
 
-    monkeypatch.setattr(funnel, "schema", schema)
+    monkeypatch.setattr(funnel, "api_ready", ready)
     with pytest.raises(ValueError, match="en 10 minutos"):
         verify_public(public_wait)
     assert public_wait["clock"].sleeps == []
@@ -757,10 +753,7 @@ def test_lost_prerequisite_ends_https_wait_immediately(public_wait, monkeypatch,
         else:
             status["BackendState"] = "NeedsLogin"
 
-    def schema(url):
-        raise URLError("DNS propagation pending")
-
-    monkeypatch.setattr(funnel, "schema", schema)
+    monkeypatch.setattr(funnel, "api_ready", lambda url: False)
     public_wait["clock"].after_sleep = revoke
     with pytest.raises(ValueError):
         verify_public(public_wait)
@@ -791,11 +784,11 @@ def test_process_death_during_node_status_does_not_query_config_or_http(public_w
 
 @pytest.mark.parametrize("name", ["api", "process"])
 def test_process_death_during_http_never_reports_success_or_waits(public_wait, monkeypatch, name):
-    def schema(url):
+    def ready(url):
         public_wait[name].returncode = 1
-        return SCHEMA
+        return True
 
-    monkeypatch.setattr(funnel, "schema", schema)
+    monkeypatch.setattr(funnel, "api_ready", ready)
     with pytest.raises(ValueError, match="se ha detenido"):
         verify_public(public_wait)
     assert public_wait["clock"].now == 0

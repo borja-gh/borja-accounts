@@ -75,7 +75,7 @@ BASE_DIR = _REPO_ROOT
 # El harness pasa siempre su propia ruta temporal vía BORJA_ACCOUNTS_DB.
 DB_PATH = os.environ.get("BORJA_ACCOUNTS_DB", os.path.join(BASE_DIR, "accounts.db"))
 
-app = FastAPI()
+app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
 
 repository = SQLiteMovementRepository(DB_PATH)
 ledger = LedgerService()
