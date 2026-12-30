@@ -708,7 +708,7 @@ document.getElementById('form').addEventListener('submit', async (event) => {
 
 def create_agent_api(repository):
     api = FastAPI(
-        title="Borja Accounts — API de agentes", version="0.4.1", openapi_url=None, docs_url=None, redoc_url=None,
+        title="Borja Accounts — API de agentes", version="0.4.2", openapi_url=None, docs_url=None, redoc_url=None,
         description=("API de integración con grants explícitos por cuenta. Authorization: Bearer. "
                      "Fechas locales sin zona. Las lecturas no modifican datos. Los movimientos no incluyen saldo "
                      "y las transferencias ocultan concepto y subconcepto de la contraparte. "

@@ -165,7 +165,7 @@ def test_full_grants_cover_all_32_operations(api):
     client, repository = api
     token = issue(repository, {"cash": sorted(PERMISSIONS), "investment": sorted(PERMISSIONS)})
     schema = fetch(client, token["secret"]).json()
-    assert schema["info"]["version"] == "0.4.1"
+    assert schema["info"]["version"] == "0.4.2"
     assert len(operation_ids(schema)) == 32
     items = schema["components"]["schemas"]["AccountResponse"]["properties"]["permissions"]["items"]
     assert items["enum"] == sorted(PERMISSIONS)

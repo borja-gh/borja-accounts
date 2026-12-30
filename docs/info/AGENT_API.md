@@ -338,7 +338,8 @@ El cuerpo de error tiene forma `{error: {code, message}}`.
 ## Administración local e integración
 
 `create_agent_admin_router(repository)` solo se incluye en `app.main`.
-Expone `GET` y `POST /api/agent-tokens` y
+Expone `GET` y `POST /api/agent-tokens`, `PUT /api/agent-tokens/{uuid}`,
+`POST /api/agent-tokens/{uuid}/rotate` y
 `POST /api/agent-tokens/{uuid}/revoke`. El alta recibe `name`, `grants`
 como mapa de cuenta a lista de permisos y `expires_at` con zona horaria.
 La respuesta del alta incluye `secret`; el listado nunca lo incluye.
@@ -346,12 +347,32 @@ Las mutaciones de navegador exigen Host loopback y un Origin idéntico al
 de la aplicación. Se rechazan peticiones `Sec-Fetch-Site` cruzadas. Los
 clientes locales sin Origin se consideran el propietario local.
 
+`PUT /api/agent-tokens/{uuid}` sustituye los `grants` de un token activo
+en una única transacción: cada cuenta debe existir y llevar al menos un
+permiso explícito y válido. No cambia el nombre, la caducidad ni el
+secreto, y no devuelve el secreto. `POST .../rotate` genera un nuevo
+secreto con el mismo patrón (`ba_` más 32 bytes de `secrets.token_urlsafe`)
+y sustituye solo su SHA-256 en SQLite, de modo que el anterior deja de
+servir de inmediato; conserva identidad, nombre, caducidad y `grants`, y
+devuelve el nuevo secreto una sola vez. Editar o rotar un token revocado o
+caducado devuelve `409`; un identificador desconocido devuelve `404`.
+Ninguna de estas rutas existe en `/api/v1` ni en el listener de agentes.
+
 **Acceso para agentes** permite elegir cuentas, permisos y caducidad, y
-revocar tokens emitidos. El panel mantiene el secreto en memoria hasta que
-se cierra o confirmas que lo has guardado. Puedes copiar por separado el
-token, la URL base y el enlace OpenAPI, y consultar la documentación
-filtrada con un token vigente: el panel lo envía solo en la petición, sin
-ponerlo en la URL ni en almacenamiento persistente.
+revocar tokens emitidos. La lista separa los tokens vigentes de un
+historial plegado de revocados: quitar un revocado de la vista o limpiar
+todos solo oculta los IDs públicos en una preferencia local del
+navegador; las filas y los grants se conservan en SQLite y no se reactiva
+nada. En un token activo, **Editar permisos** precarga sus grants y al
+guardar los sustituye de inmediato para los endpoints y el OpenAPI
+filtrado; **Rotar secreto** exige confirmación de que el anterior dejará
+de servir y muestra el nuevo una vez. Al revocar, editar o rotar, el
+panel limpia la documentación y las consultas pendientes para que no
+queden permisos ni secretos antiguos. El panel mantiene el secreto en
+memoria hasta que se cierra o confirmas que lo has guardado. Puedes copiar
+por separado el token, la URL base y el enlace OpenAPI, y consultar la
+documentación filtrada con un token vigente: el panel lo envía solo en la
+petición, sin ponerlo en la URL ni en almacenamiento persistente.
 
 La tabla local solicita `GET /api/data/{cuenta}?include_identity=true`.
 Recibe `_etag`, que incorpora la identidad y la versión de cada fila

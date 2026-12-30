@@ -28,6 +28,11 @@ class TokenRequest(BaseModel):
         return value.astimezone(timezone.utc)
 
 
+class GrantsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    grants: dict[str, list[Permission]] = Field(min_length=1)
+
+
 def local_owner(request: Request):
     host = request.url.hostname
     if host not in {"localhost", "127.0.0.1", "::1"}:
@@ -77,5 +82,15 @@ def create_agent_admin_router(repository):
     def revoke_token(token_id: UUID):
         tokens.revoke(str(token_id))
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+    @router.put("/{token_id}")
+    def update_token_grants(token_id: UUID, body: GrantsRequest, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        return tokens.update_grants(str(token_id), body.grants)
+
+    @router.post("/{token_id}/rotate", status_code=200)
+    def rotate_token(token_id: UUID, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        return tokens.rotate(str(token_id))
 
     return router
