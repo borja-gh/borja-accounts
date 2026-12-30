@@ -489,7 +489,7 @@ for i in range(20):
                 for _ in range(200):
                     assert server.poll() is None, (tmp_path / "server.log").read_text()
                     try:
-                        if client.get("/api/v1/openapi.json").status_code == 200:
+                        if client.get("/api/v1/openapi.json").status_code == 401:
                             break
                     except httpx.ConnectError:
                         pass
@@ -525,16 +525,26 @@ for i in range(20):
 
 def test_standalone_listener_surface_and_no_gemini(tmp_path):
     code = """
-import sys
+import os, sys
+from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 from app.agent_api_server import app
+from domain.entities import Account
+from domain.value_objects import AccountKind
+from infrastructure.persistence.sqlite.agent_tokens import AgentTokenRepository, PERMISSIONS
+from infrastructure.persistence.sqlite.repository import SQLiteMovementRepository
 client = TestClient(app)
-assert client.get('/api/v1/openapi.json').status_code == 200
+assert client.get('/api/v1/openapi.json').status_code == 401
+assert client.get('/api/v1/redoc').status_code == 404
 for path in ['/', '/api/accounts', '/api/agent-tokens', '/api/assistant', '/openapi.json', '/assets/x']:
     assert client.get(path).status_code == 404, path
 assert 'app.main' not in sys.modules
 assert 'infrastructure.ai.vertex_gemini' not in sys.modules
-schema = client.get('/api/v1/openapi.json').json()
+repository = SQLiteMovementRepository(os.environ['BORJA_ACCOUNTS_DB'])
+repository.create_account(Account('cash', 'Synthetic cash', AccountKind.CASH))
+repository.create_account(Account('investment', 'Synthetic investment', AccountKind.INVESTMENT))
+token = AgentTokenRepository(repository).issue('Synthetic full', {'cash': sorted(PERMISSIONS), 'investment': sorted(PERMISSIONS)}, datetime.now(timezone.utc) + timedelta(days=1))
+schema = client.get('/api/v1/openapi.json', headers={'Authorization': 'Bearer ' + token['secret']}).json()
 assert schema['components']['securitySchemes']['AgentBearer']['scheme'] == 'bearer'
 assert all('/agent-tokens' not in path and '/assistant' not in path for path in schema['paths'])
 catalog = schema['paths']['/accounts/{account_id}/concepts']['get']

@@ -1,12 +1,13 @@
 import json
 import math
 from datetime import datetime
+from types import SimpleNamespace
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -16,7 +17,7 @@ from domain.exceptions import DomainError
 from domain.services.currencies import CURRENCIES
 from infrastructure.persistence.sqlite.agent_tokens import AgentTokenRepository
 
-from .openapi_docs import install_openapi
+from .openapi_docs import build_openapi, filter_openapi_for_token
 
 Permission = Literal[
     "movements:read", "movements:create", "movements:update", "movements:delete",
@@ -654,9 +655,60 @@ def _parse_fx_rates(raw):
     return parsed
 
 
+_DOCS_HTML = """<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Borja Accounts — API de agentes</title>
+<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:60rem;padding:0 1rem;line-height:1.5}code{overflow-wrap:anywhere}form{display:flex;gap:.5rem;flex-wrap:wrap}input[type=password]{flex:1;min-width:12rem;padding:.5rem}button{padding:.5rem 1rem}h2{margin-top:2rem}.op{border:1px solid #ccc;border-radius:.5rem;padding:.75rem 1rem;margin:.75rem 0}.op p{margin:.25rem 0}.method{font-weight:700;text-transform:uppercase}</style>
+</head><body>
+<h1>Borja Accounts — API de agentes</h1>
+<p>Introduce un token vigente. El token solo se usa en esta pestaña para consultar el contrato filtrado; no se guarda ni se incluye en la URL.</p>
+<form id="form"><label>Token <input type="password" id="token" autocomplete="off" required></label><button type="submit">Cargar documentación</button></form>
+<p id="error" role="alert"></p>
+<main id="docs"></main>
+<script>
+let requestId = 0;
+document.getElementById('form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const current = ++requestId;
+  const input = document.getElementById('token');
+  const token = input.value;
+  input.value = '';
+  const output = document.getElementById('docs');
+  const error = document.getElementById('error');
+  error.textContent = ''; output.textContent = '';
+  const response = await fetch('openapi.json', {headers: {Authorization: 'Bearer ' + token}, cache: 'no-store'});
+  if (current !== requestId) return;
+  if (!response.ok) { error.textContent = 'Token no válido o caducado. Revisa el token e inténtalo de nuevo.'; return; }
+  const schema = await response.json();
+  if (current !== requestId) return;
+  const groups = {};
+  for (const [path, methods] of Object.entries(schema.paths || {})) {
+    for (const [method, operation] of Object.entries(methods)) {
+      const tag = (operation.tags && operation.tags[0]) || 'Sin grupo';
+      (groups[tag] = groups[tag] || []).push({method, path, ...operation});
+    }
+  }
+  for (const [tag, operations] of Object.entries(groups)) {
+    const heading = document.createElement('h2'); heading.textContent = tag; output.appendChild(heading);
+    for (const operation of operations) {
+      const article = document.createElement('article'); article.className = 'op';
+      const title = document.createElement('p');
+      title.innerHTML = '';
+      const method = document.createElement('span'); method.className = 'method'; method.textContent = operation.method;
+      const path = document.createElement('code'); path.textContent = operation.path;
+      title.append(method, ' ', path); article.appendChild(title);
+      if (operation.summary) { const s = document.createElement('p'); s.textContent = operation.summary; article.appendChild(s); }
+      if (operation.description) { const d = document.createElement('p'); d.textContent = operation.description; article.appendChild(d); }
+      output.appendChild(article);
+    }
+  }
+});
+</script></body></html>"""
+
+
 def create_agent_api(repository):
     api = FastAPI(
-        title="Borja Accounts — API de agentes", version="0.4.0", docs_url="/docs", redoc_url=None,
+        title="Borja Accounts — API de agentes", version="0.4.1", openapi_url=None, docs_url=None, redoc_url=None,
         description=("API de integración con grants explícitos por cuenta. Authorization: Bearer. "
                      "Fechas locales sin zona. Las lecturas no modifican datos. Los movimientos no incluyen saldo "
                      "y las transferencias ocultan concepto y subconcepto de la contraparte. "
@@ -666,7 +718,6 @@ def create_agent_api(repository):
                      "cierre total de un lote, de un ticker o de una cartera."),
     )
     install_error_handlers(api)
-    install_openapi(api)
     integration = AgentIntegration(repository, AgentTokenRepository(repository))
     bearer = HTTPBearer(auto_error=False, scheme_name="AgentBearer")
 
@@ -698,8 +749,25 @@ def create_agent_api(repository):
     @api.middleware("http")
     async def no_store(request, call_next):
         response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store"
+        if request.url.path.endswith("/openapi.json") or request.url.path.rstrip("/").endswith("/docs"):
+            response.headers["Cache-Control"] = "private, no-store"
+            response.headers["Vary"] = "Authorization"
+        else:
+            response.headers["Cache-Control"] = "no-store"
         return response
+
+    @api.get("/openapi.json", include_in_schema=False)
+    def openapi_json(token: Secret):
+        snapshot = integration.accounts(token)
+        grants = {entry["id"]: entry["permissions"] for entry in snapshot}
+        accounts_by_id = {entry["id"]: SimpleNamespace(kind=entry["kind"], currency=entry["currency"])
+                          for entry in snapshot}
+        schema = filter_openapi_for_token(build_openapi(api), grants, accounts_by_id)
+        return JSONResponse(schema, headers={"Cache-Control": "private, no-store", "Vary": "Authorization"})
+
+    @api.get("/docs", include_in_schema=False)
+    def docs():
+        return HTMLResponse(_DOCS_HTML, headers={"Cache-Control": "private, no-store", "Vary": "Authorization"})
 
     @api.get("/accounts", operation_id="listGrantedAccounts", response_model=list[AccountResponse])
     def accounts(token: Secret):

@@ -42,6 +42,17 @@ describe('SettingsPanel', () => {
     expect(screen.getByRole('tab', { name: 'Agentes' })).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('mantiene título, pestañas y contenido como hermanos, con el scroll en el cuerpo', async () => {
+    const { container } = renderPanel();
+    const panel = container.querySelector('.settings-panel')!;
+    const children = Array.from(panel.children);
+    expect(children.map((child) => child.className)).toEqual([
+      'settings-panel-head', 'settings-tabs', 'settings-panel-body',
+    ]);
+    expect(children[0].querySelector('h2')).toHaveTextContent('Ajustes');
+    expect(children[1].querySelectorAll('.settings-tab')).toHaveLength(3);
+  });
+
   it('cierra con Escape y devuelve el foco al elemento previo', async () => {
     const onClose = vi.fn();
     const trigger = document.createElement('button');

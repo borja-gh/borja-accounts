@@ -80,6 +80,12 @@
   user-select: all;
 }
 .agent-access-hint { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.agent-access-docs { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.agent-access-docs label { display: grid; gap: 5px; flex: 1 1 240px; min-width: 0; }
+.agent-access-docs input { width: 100%; min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.agent-access-docs-list { display: grid; gap: 8px; }
+.agent-access-docs-operation { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; }
+.agent-access-docs-operation p { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .agent-access-hint code {
   padding: 1px 5px;
   border-radius: 4px;

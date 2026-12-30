@@ -1,6 +1,7 @@
 import json
 import re
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import app.agent_api as agent_api_module
 from app.agent_api import ErrorResponse, create_agent_api
+from domain.entities import Account
+from domain.value_objects import AccountKind
+from infrastructure.persistence.sqlite.agent_tokens import AgentTokenRepository, PERMISSIONS
 from infrastructure.persistence.sqlite.repository import SQLiteMovementRepository
 
 IF_MATCH_OPERATIONS = {
@@ -60,10 +64,19 @@ EXPECTED_GRANTS = {
 @pytest.fixture(scope="module")
 def schema(tmp_path_factory):
     repository = SQLiteMovementRepository(str(tmp_path_factory.mktemp("openapi") / "test.db"))
+    repository.create_account(Account("cash", "Synthetic cash", AccountKind.CASH))
+    repository.create_account(Account("investment", "Synthetic investment", AccountKind.INVESTMENT))
+    token = AgentTokenRepository(repository).issue(
+        "Synthetic full", {"cash": sorted(PERMISSIONS), "investment": sorted(PERMISSIONS)},
+        datetime.now(timezone.utc) + timedelta(days=1))
     owner = FastAPI()
     owner.mount("/api/v1", create_agent_api(repository))
-    response = TestClient(owner).get("/api/v1/openapi.json")
+    response = TestClient(owner).get(
+        "/api/v1/openapi.json", headers={"Authorization": "Bearer " + token["secret"]})
     assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["vary"] == "Authorization"
+    assert response.json()["info"]["version"] == "0.4.1"
     return response.json()
 
 

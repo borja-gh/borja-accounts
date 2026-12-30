@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import ProxyHandler, build_opener
 
@@ -110,25 +110,26 @@ def allows_funnel_443(capabilities):
     return False
 
 
-def schema(url):
-    with HTTP.open(url + DISCOVERY_PATH, timeout=2) as response:
-        result = json.load(response)
-    if not isinstance(result, dict) or "openapi" not in result or "paths" not in result:
-        raise ValueError("La ruta de descubrimiento no devuelve OpenAPI.")
-    return result
+def api_ready(url):
+    # El contrato exige Bearer: un 401 con reto es la prueba de que el
+    # listener responde sin descargar ni exponer el esquema.
+    try:
+        HTTP.open(url + DISCOVERY_PATH, timeout=2)
+    except HTTPError as error:
+        return error.code == 401 and error.headers.get("WWW-Authenticate") == "Bearer"
+    except (OSError, URLError):
+        return False
+    return False
 
 
 def wait_api(api, check_running):
     deadline = time.monotonic() + 10
     while api.poll() is None and time.monotonic() < deadline:
         check_running()
-        try:
-            result = schema(API_URL)
+        if api_ready(API_URL):
             check_running()
             if api.poll() is None:
-                return result
-        except (OSError, URLError, ValueError):
-            pass
+                return True
         time.sleep(0.2)
     check_running()
     raise ValueError("La API de agentes no está preparada en 127.0.0.1:8002.")
@@ -149,7 +150,7 @@ def session_active(config, previous, hostname):
     return False
 
 
-def wait_public(cli, api, funnel, previous, hostname, expected, check_running):
+def wait_public(cli, api, funnel, previous, hostname, check_running):
     def check_processes():
         check_running()
         if api.poll() is not None or funnel.poll() is not None:
@@ -165,15 +166,11 @@ def wait_public(cli, api, funnel, previous, hostname, expected, check_running):
         check_processes()
         config = cli_json(cli, "funnel", "status")
         check_processes()
-        actual = None
-        if session_active(config, previous, hostname):
-            try:
-                actual = schema(url)
-            except (OSError, URLError, ValueError):
-                pass
+        if session_active(config, previous, hostname) and api_ready(url):
+            check_processes()
+            if time.monotonic() <= deadline:
+                return url
         check_processes()
-        if actual == expected and time.monotonic() <= deadline:
-            return url
         remaining = deadline - time.monotonic()
         if remaining > 0:
             time.sleep(min(2, remaining))
@@ -279,7 +276,7 @@ def main(launcher_pid=None, session_timeout=SESSION_MAX_SECONDS):
                      "--host", "127.0.0.1", "--port", "8002"],
                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=launcher_pid is None,
                 )
-                expected = wait_api(api, check_running)
+                wait_api(api, check_running)
                 check_running()
                 if check_node(cli_json(cli, "status")) != hostname:
                     raise ValueError("El nombre del nodo Tailscale ha cambiado durante el arranque.")
@@ -293,7 +290,7 @@ def main(launcher_pid=None, session_timeout=SESSION_MAX_SECONDS):
                     [cli, "funnel", "--https=443", API_URL],
                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=launcher_pid is None,
                 )
-                url = wait_public(cli, api, funnel, previous, hostname, expected, check_running)
+                url = wait_public(cli, api, funnel, previous, hostname, check_running)
                 print(f"API de agentes publicada: {url}\nDescubrimiento OpenAPI: {url}{DISCOVERY_PATH}", flush=True)
                 while api.poll() is None and funnel.poll() is None:
                     check_running()

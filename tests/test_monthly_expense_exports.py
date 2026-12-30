@@ -111,8 +111,7 @@ def test_last_closed_month_backlog_gaps_history_and_integration_isolation(owner,
     restarted = runpy.run_path(str(APP_PATH))["app"]
     with TestClient(restarted) as new_client:
         assert new_client.get(export_path(cash)).json() == october
-        spec = new_client.get("/api/v1/openapi.json").json()["paths"]
-        assert not any("expense-exports" in path for path in spec)
+        assert new_client.get("/api/v1/openapi.json").status_code == 401
         assert new_client.get("/api/v1" + export_path(cash).removeprefix("/api")).status_code == 404
         assert new_client.delete(f"/api/accounts/{cash}").status_code == 200
         assert new_client.get(export_path(cash)).status_code == 404

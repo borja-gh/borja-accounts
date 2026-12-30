@@ -84,7 +84,9 @@ def test_fresh_database_does_not_create_assistant_tables(tmp_path, monkeypatch):
     with sqlite3.connect(db_path) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert tables.isdisjoint(LEGACY_TABLES)
-    assert all(not route.startswith("/api/assistant") for route in client.get("/openapi.json").json()["paths"])
+    assert client.get("/openapi.json").status_code == 404
+    assert client.get("/docs").status_code == 404
+    assert client.get("/redoc").status_code == 404
 
 
 @pytest.mark.parametrize("method,path", REMOVED_ROUTES)
